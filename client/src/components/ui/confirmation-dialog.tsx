@@ -102,7 +102,7 @@ export function ConfirmationDialog({
             <h2 id={titleId} className="text-base font-semibold text-deep">
               {title}
             </h2>
-            <p id={descriptionId} className="mt-2 text-sm leading-6 text-muted">
+            <p id={descriptionId} className="mt-2 text-sm leading-6 text-muted-foreground">
               {description}
             </p>
           </div>

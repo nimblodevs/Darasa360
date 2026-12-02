@@ -1,0 +1,601 @@
+markdown
+# Module 5 — Parents & Guardians (`PAR`)
+
+> **Status:** Implementation-ready
+> **Stack:** Next.js (App Router) · React 18+ · TypeScript · Drizzle ORM · Neon Postgres (WebSocket pool) · TanStack Query v5 · Tailwind CSS · shadcn/ui
+> **Depends on:** `SYS` (tenancy, RLS), `AUTH` (identity), `STU` (student master), `ACL` (scope resolution)
+> **Consumed by:** `ACL` (nightly `StudentAccessGrant` rebuild), `WAL` (primary fee payer lookup), `NTF` (guardian contact resolution), `FIN` (billing recipient), `RPT` (report card delivery)
+
+---
+
+## 1. Purpose
+
+The Parent/Guardian module answers three questions for the rest of the system:
+
+1. **Who is this guardian?** — `ParentProfile` extends `User` with occupation, employer, and address.
+2. **Which students do they belong to?** — `StudentParent` is the many-to-many link with rich per-link semantics.
+3. **What may this guardian see and do for each student?** — Per-link visibility flags (`canViewGrades`, `canViewAttendance`, `canViewFinance`, `canViewBehavior`) plus `isFinancialGuardian` are the **authoritative** scope signals consumed by `ACL`.
+
+Everything else — invoices, report cards, behaviour records, attendance — reads from this module to decide who gets notified and who may access what.
+
+---
+
+## 2. Data model (Drizzle)
+
+### 2.1 `ParentProfile`
+
+```typescript
+import {
+  pgTable, uuid, text, timestamp, unique, index, foreignKey,
+} from "drizzle-orm/pg-core";
+
+export const parentProfiles = pgTable(
+  "parent_profiles",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    schoolId: uuid("school_id").notNull(),
+    userId: uuid("user_id").notNull(),
+    occupation: text("occupation"),
+    address: text("address"),
+    employer: text("employer"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    unique("parent_profiles_user_school_key").on(table.userId, table.schoolId),
+    unique("parent_profiles_id_school_key").on(table.id, table.schoolId),
+    index("parent_profiles_school_idx").on(table.schoolId),
+    foreignKey({
+      columns: [table.userId, table.schoolId],
+      foreignColumns: [users.id, users.schoolId],
+    }).onDelete("cascade"),
+  ]
+);
+1:1 with User per school, enforced by @@unique([userId, schoolId]).
+
+Do not duplicate identity fields (name, email, phone) here — they live on User. ParentProfile carries only guardian-specific metadata.
+
+address is free text on purpose; structured addresses would require a migration and a country-specific model, which is out of scope for v1.
+
+2.2 StudentParent (link table, co-owned with STU)
+typescript
+import {
+  pgEnum, boolean, timestamp, primaryKey, index, foreignKey,
+} from "drizzle-orm/pg-core";
+
+export const relationshipType = pgEnum("relationship_type", [
+  "FATHER", "MOTHER", "GUARDIAN", "OTHER",
+  "SIBLING", "SPONSOR", "GRANDPARENT",
+]);
+
+export const studentParents = pgTable(
+  "student_parents",
+  {
+    schoolId: uuid("school_id").notNull(),
+    studentId: uuid("student_id").notNull(),
+    parentId: uuid("parent_id").notNull(),
+    relationship: relationshipType("relationship").notNull().default("GUARDIAN"),
+
+    // Single-holder flags — enforced by partial unique indexes (§6.2)
+    isPrimaryCommunication: boolean("is_primary_communication").notNull().default(false),
+    isPrimaryFeePayer: boolean("is_primary_fee_payer").notNull().default(false),
+
+    // Per-guardian visibility — authoritative for ACL scope resolution
+    canViewGrades: boolean("can_view_grades").notNull().default(true),
+    canViewAttendance: boolean("can_view_attendance").notNull().default(true),
+    canViewFinance: boolean("can_view_finance").notNull().default(true),
+    canViewBehavior: boolean("can_view_behavior").notNull().default(true),
+    isFinancialGuardian: boolean("is_financial_guardian").notNull().default(false),
+
+    accessRevokedAt: timestamp("access_revoked_at", { withTimezone: true }),
+
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.studentId, table.parentId] }),
+    index("student_parents_school_idx").on(table.schoolId),
+    index("student_parents_parent_idx").on(table.parentId),
+    index("student_parents_student_active_idx").on(table.studentId, table.accessRevokedAt),
+    foreignKey({
+      columns: [table.studentId, table.schoolId],
+      foreignColumns: [students.id, students.schoolId],
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [table.parentId, table.schoolId],
+      foreignColumns: [parentProfiles.id, parentProfiles.schoolId],
+    }).onDelete("cascade"),
+  ]
+);
+Design notes on the flags:
+
+Field	Meaning	Consumed by
+isPrimaryCommunication	Receives school announcements, report cards, attendance alerts	NTF, RPT
+isPrimaryFeePayer	Receives invoices and fee reminders; wallet owner for overpayments	FIN, WAL
+isFinancialGuardian	May settle invoices and view payment history	FIN, WAL
+canViewGrades	May see exam marks and report cards	ACL, EXM, RPT
+canViewAttendance	May see attendance history	ACL, ATT
+canViewFinance	May see invoices, payments, wallet	ACL, FIN, PAY, WAL
+canViewBehavior	May see behaviour records	ACL, BEH
+accessRevokedAt	Hard stop: guardian can no longer see or act on this student	ACL (cascades to StudentAccessGrant.revokedAt)
+isFinancialGuardian vs canViewFinance: canViewFinance is visibility (read). isFinancialGuardian is agency (may settle, may authorize wallet debit). A guardian can have canViewFinance = true and isFinancialGuardian = false — they see the invoice but cannot pay it from the wallet. Document this distinction in every UI that exposes finance to guardians.
+
+isPrimaryFeePayer vs isFinancialGuardian: every student has exactly one primary fee payer (isPrimaryFeePayer), but multiple guardians can be financial guardians. Invoices and wallet overpayment credits go to the primary fee payer; any financial guardian may settle.
+
+3. Invariants
+These must hold at all times. Enforced by DB constraints where possible, service layer where not.
+
+#	Invariant	Enforcement
+I1	One parent profile per (userId, schoolId)	@@unique([userId, schoolId])
+I2	One isPrimaryFeePayer per student	Partial unique student_parents_one_fee_payer (§6.2)
+I3	One isPrimaryCommunication per student	Partial unique student_parents_one_primary_comm (§6.2)
+I4	A revoked link (accessRevokedAt) must cascade into StudentAccessGrant.revokedAt	Nightly rebuild + outbox event
+I5	Per-guardian visibility flags are authoritative — no other table overrides them	Only StudentParent writes; ACL reads, never invents
+I6	Every student has at least one primary fee payer and one primary communication guardian	Service-layer guard on create/update; reconciler job alerts on violations
+I7	accessRevokedAt, once set, cannot be unset to NULL — reactivation creates a new link row	Service layer; DB trigger optional
+I8	Relationship type is immutable after creation	Service layer
+Why I7 (revocation is permanent)? Financial and academic history must remain attributable. Un-revoking a link silently would create ambiguity ("was this guardian able to see grades in March?"). If a guardian returns, create a new StudentParent row with a fresh createdAt — history stays intact.
+
+4. Write paths
+All mutations go through the service layer. No direct table writes outside these functions.
+
+4.1 linkGuardian
+ts
+async function linkGuardian(tx: DrizzleTx, input: {
+  schoolId: string;
+  studentId: string;
+  parentId: string;
+  relationship: RelationshipType;
+  isPrimaryFeePayer?: boolean;
+  isPrimaryCommunication?: boolean;
+  flags?: Partial<VisibilityFlags>;
+}): Promise<StudentParent>
+Steps (single transaction):
+
+Verify studentId and parentId belong to schoolId (RLS should already enforce, but defence in depth).
+
+Reject if an active link already exists (accessRevokedAt IS NULL).
+
+If isPrimaryFeePayer → clear the flag on any other active link for this student first (UPDATE … SET is_primary_fee_payer = false WHERE student_id = $1 AND is_primary_fee_payer = true), then insert. Same for isPrimaryCommunication.
+
+Insert the link with flags (defaults from schema).
+
+Emit parent.linked to the outbox.
+
+Enqueue an ACL rebuild for (studentId, parentId) — the guardian must see the student immediately, not after the nightly run.
+
+Idempotency: if the same (studentId, parentId) is linked twice within 5 seconds, the second call returns the existing row instead of throwing. Mobile double-tap is common during onboarding.
+
+4.2 updateGuardianFlags
+ts
+async function updateGuardianFlags(tx: DrizzleTx, input: {
+  schoolId: string;
+  studentId: string;
+  parentId: string;
+  flags: Partial<{
+    canViewGrades: boolean;
+    canViewAttendance: boolean;
+    canViewFinance: boolean;
+    canViewBehavior: boolean;
+    isFinancialGuardian: boolean;
+  }>;
+}): Promise<StudentParent>
+Rejects if accessRevokedAt IS NOT NULL (revoked links are frozen).
+
+Does not allow toggling isPrimaryFeePayer or isPrimaryCommunication — those go through transferPrimaryRole.
+
+Emits parent.flags_updated (new event, add to the module's event catalog).
+
+Enqueues ACL rebuild for the guardian.
+
+4.3 transferPrimaryRole
+ts
+async function transferPrimaryRole(tx: DrizzleTx, input: {
+  schoolId: string;
+  studentId: string;
+  role: "FEE_PAYER" | "COMMUNICATION";
+  toParentId: string;
+}): Promise<void>
+Atomic swap: clear the flag on the current holder, set it on the new holder, in one transaction. The partial unique indexes (§6.2) make the swap safe only if you clear first, set second — the reverse order throws a uniqueness violation. Document this in the migration comment.
+
+4.4 revokeGuardianAccess
+ts
+async function revokeGuardianAccess(tx: DrizzleTx, input: {
+  schoolId: string;
+  studentId: string;
+  parentId: string;
+  reason: string;
+}): Promise<void>
+Steps (single transaction):
+
+Set accessRevokedAt = now() on the StudentParent row.
+
+If the revoked link held isPrimaryFeePayer → reject with PAR_PRIMARY_FEE_PAYER_MUST_TRANSFER. The bursar must transfer the role first. This prevents a student from ending up with no fee payer.
+
+Same for isPrimaryCommunication.
+
+Emit parent.access_revoked with the reason.
+
+Immediately call the ACL rebuild for (studentId, parentId) — do not wait for the nightly job. Revocation is a security event.
+
+Write an AuditLog row with action = 'UPDATE', entity = 'StudentParent', oldValues = { accessRevokedAt: null }, newValues = { accessRevokedAt: <now>, reason }.
+
+4.5 unlinkGuardian (hard delete — admin only)
+ts
+async function unlinkGuardian(tx: DrizzleTx, input: {
+  schoolId: string;
+  studentId: string;
+  parentId: string;
+}): Promise<void>
+Forbidden if any financial or academic records reference this guardian (invoices, payments, report card deliveries, notification logs). The only path is revokeGuardianAccess.
+
+Used only for data-entry errors during onboarding (e.g., a parent was linked to the wrong student by mistake and no records exist yet).
+
+Permission: PAR_HARD_UNLINK (platform admin only, not school admin).
+
+Emits parent.unlinked and writes an audit log entry.
+
+5. Integration points
+5.1 ACL — access grant cascade (the critical one)
+The StudentAccessGrant table is a materialized cache of "can user U see student S?". It is rebuilt nightly from:
+
+StudentParent (where accessRevokedAt IS NULL and the appropriate flag is true)
+
+TeacherSubjectAssignment (for teachers)
+
+RBAC (UserRoleAssignment → Role → RolePermission)
+
+Per-guardian visibility flags map to StudentAccessGrant.scope:
+
+Guardian flag	Contributes AccessScope row
+Any active link	PARENT (base visibility — always present)
+canViewGrades	(read-scope only — enforced at query time by ACL, not a separate grant row)
+isFinancialGuardian	PARENT + BURSAR-adjacent read on Invoice, Payment, ParentWallet
+The grant table stores the relationship (PARENT); the flags are consulted at query time by the Prisma/Drizzle client extension. This avoids rebuilding grants every time a flag flips.
+
+Cascade rule: when accessRevokedAt is set, the next ACL rebuild must set StudentAccessGrant.revokedAt on the matching (studentId, userId, scope) rows. The PAR module does not write StudentAccessGrant directly — it emits the event and enqueues the rebuild. ACL owns that table.
+
+5.2 WAL — primary fee payer lookup
+When a payment exceeds the allocated invoice total, the surplus credits the primary fee payer's wallet. WAL calls:
+
+ts
+getPrimaryFeePayer(schoolId, studentId): Promise<{ parentId: string; userId: string }>
+Implementation:
+
+sql
+SELECT sp.parent_id, pp.user_id
+FROM student_parents sp
+JOIN parent_profiles pp ON pp.id = sp.parent_id AND pp.school_id = sp.school_id
+WHERE sp.school_id = $1
+  AND sp.student_id = $2
+  AND sp.is_primary_fee_payer = true
+  AND sp.access_revoked_at IS NULL
+LIMIT 1;
+If no row is found → throw PAR_NO_PRIMARY_FEE_PAYER. This is a data-integrity incident, not a normal error; the reconciler must alert.
+
+5.3 NTF — communication recipient resolution
+NTF resolves recipients by querying:
+
+Announcements: all active StudentParent rows where isPrimaryCommunication = true.
+
+Fee reminders: isPrimaryFeePayer = true.
+
+Report cards: both primary communication and primary fee payer (deduplicated).
+
+Attendance alerts: primary communication only.
+
+NTF never writes StudentParent. It reads flags and respects accessRevokedAt IS NULL.
+
+5.4 FIN — invoice recipient
+FIN uses getPrimaryFeePayer (same function as WAL) to determine the recipient of new invoices. If a student has no primary fee payer, invoice generation fails with PAR_NO_PRIMARY_FEE_PAYER — do not fall back to "any guardian" silently.
+
+5.5 STU — student lifecycle
+On student admission (STU), at least one StudentParent row must be created before the student is considered fully enrolled.
+
+On student exit (TRANSFERRED, WITHDRAWN, GRADUATED), links are not revoked automatically — guardians retain read access to historical records. Revocation is a manual, audited action.
+
+On student hard-delete (platform admin only), StudentParent cascades via FK.
+
+6. Database migration (raw SQL)
+Drizzle cannot express partial unique indexes or RLS policies inline. Add these to a hand-edited migration.
+
+6.1 Enum
+sql
+CREATE TYPE relationship_type AS ENUM (
+  'FATHER', 'MOTHER', 'GUARDIAN', 'OTHER',
+  'SIBLING', 'SPONSOR', 'GRANDPARENT'
+);
+(Drizzle's pgEnum generates this; included here for completeness.)
+
+6.2 Partial unique indexes (the invariants)
+sql
+-- One primary fee payer per student
+CREATE UNIQUE INDEX student_parents_one_fee_payer
+  ON student_parents (student_id)
+  WHERE is_primary_fee_payer AND access_revoked_at IS NULL;
+
+-- One primary communication guardian per student
+CREATE UNIQUE INDEX student_parents_one_primary_comm
+  ON student_parents (student_id)
+  WHERE is_primary_communication AND access_revoked_at IS NULL;
+Critical: the AND access_revoked_at IS NULL clause is what allows a revoked primary fee payer to coexist with a new active one. Without it, transfer-after-revoke fails.
+
+6.3 CHECK constraints
+sql
+-- A revoked link cannot have flags that imply active access
+ALTER TABLE student_parents ADD CONSTRAINT student_parents_revoked_flags_chk
+  CHECK (
+    access_revoked_at IS NULL
+    OR (
+      is_primary_fee_payer = false
+      AND is_primary_communication = false
+    )
+  );
+
+-- Relationship must be a known value (defence in depth — enum already enforces)
+-- (No additional CHECK needed; the enum type is authoritative.)
+6.4 RLS
+sql
+ALTER TABLE parent_profiles ENABLE ROW LEVEL SECURITY;
+ALTER TABLE parent_profiles FORCE ROW LEVEL SECURITY;
+CREATE POLICY parent_profiles_tenant ON parent_profiles
+  USING (school_id = current_setting('app.school_id', true)::uuid);
+
+ALTER TABLE student_parents ENABLE ROW LEVEL SECURITY;
+ALTER TABLE student_parents FORCE ROW LEVEL SECURITY;
+CREATE POLICY student_parents_tenant ON student_parents
+  USING (school_id = current_setting('app.school_id', true)::uuid);
+Guardian self-access: guardians must see their own StudentParent rows. RLS alone doesn't express "my own links", so the service layer adds an AND parent_id = $currentParentId filter for guardian-scoped queries. Do not try to encode this in RLS — it couples the policy to a session variable and complicates bursar queries.
+
+6.5 Append-only revocation (optional trigger)
+To enforce I7 at the database level:
+
+sql
+CREATE OR REPLACE FUNCTION student_parents_revocation_immutable()
+RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF OLD.access_revoked_at IS NOT NULL AND NEW.access_revoked_at IS NULL THEN
+    RAISE EXCEPTION 'access_revoked_at cannot be unset';
+  END IF;
+  RETURN NEW;
+END $$;
+
+CREATE TRIGGER student_parents_no_unrevoke
+  BEFORE UPDATE ON student_parents
+  FOR EACH ROW EXECUTE FUNCTION student_parents_revocation_immutable();
+7. Service-layer API
+ts
+// Queries
+getParentProfile(schoolId, userId): Promise<ParentProfile | null>
+listGuardiansForStudent(schoolId, studentId): Promise<StudentParentWithProfile[]>
+listStudentsForGuardian(schoolId, parentId): Promise<StudentWithLink[]>
+getPrimaryFeePayer(schoolId, studentId): Promise<{ parentId, userId }>
+getPrimaryCommunicationGuardian(schoolId, studentId): Promise<{ parentId, userId }>
+
+// Mutations (all require an existing transaction)
+linkGuardian(tx, input): Promise<StudentParent>
+updateGuardianFlags(tx, input): Promise<StudentParent>
+transferPrimaryRole(tx, input): Promise<void>
+revokeGuardianAccess(tx, input): Promise<void>
+unlinkGuardian(tx, input): Promise<void>  // platform admin only
+7.1 Typed errors
+Code	HTTP	Meaning
+PAR_LINK_EXISTS	409	Active link already exists
+PAR_LINK_REVOKED	409	Cannot update flags on a revoked link
+PAR_PRIMARY_FEE_PAYER_MUST_TRANSFER	409	Cannot revoke the current primary fee payer
+PAR_PRIMARY_COMM_MUST_TRANSFER	409	Cannot revoke the current primary communication guardian
+PAR_NO_PRIMARY_FEE_PAYER	500	Data-integrity: student has no fee payer
+PAR_NO_PRIMARY_COMMUNICATION	500	Data-integrity: student has no communication guardian
+PAR_HARD_UNLINK_FORBIDDEN	403	Records exist — use revoke instead
+PAR_FORBIDDEN	403	Caller lacks permission
+8. Client-side pages
+8.1 Route inventory
+Route	Audience	Permission	Rendering
+/profile	Guardian	PAR_READ_OWN	RSC
+/profile/children	Guardian	PAR_READ_OWN	RSC
+/profile/children/[studentId]	Guardian	PAR_READ_OWN	RSC
+/admin/students/[studentId]/guardians	Bursar / Admin	PAR_READ_ALL	RSC + client actions
+/admin/students/[studentId]/guardians/link	Bursar	PAR_LINK	Client form
+/admin/parents	Bursar / Admin	PAR_READ_ALL	RSC list
+/admin/parents/[parentId]	Bursar / Admin	PAR_READ_ALL	RSC detail
+8.2 <GuardianCard>
+Displays one guardian–student link:
+
+tsx
+type GuardianCardProps = {
+  guardian: { name: string; phone: string; email?: string; relationship: RelationshipType };
+  flags: {
+    isPrimaryFeePayer: boolean;
+    isPrimaryCommunication: boolean;
+    isFinancialGuardian: boolean;
+    canViewGrades: boolean;
+    canViewAttendance: boolean;
+    canViewFinance: boolean;
+    canViewBehavior: boolean;
+  };
+  accessRevokedAt?: string | null;
+  onEditFlags?: () => void;
+  onRevoke?: () => void;
+  onTransferPrimary?: (role: "FEE_PAYER" | "COMMUNICATION") => void;
+};
+Primary fee payer → blue "Fee payer" chip.
+
+Primary communication → purple "Primary contact" chip.
+
+Revoked → greyed out with "Access revoked on DD MMM YYYY" and a lock icon; all actions disabled.
+
+Flags shown as toggle switches in edit mode, read-only badges otherwise.
+
+8.3 /admin/students/[studentId]/guardians — Guardian management (RSC + client)
+Server fetch: GET /api/v1/admin/students/[studentId]/guardians → list with profiles and flags.
+
+UI:
+
+List of <GuardianCard>s.
+
+"Link a guardian" button → /admin/students/[studentId]/guardians/link.
+
+Data-integrity banner if getPrimaryFeePayer returns null: "This student has no primary fee payer. Link one before generating invoices."
+
+Revocation modal: mandatory reason, type-to-confirm the guardian's name (high-risk action), and a warning if the guardian holds a primary role.
+
+Invariant I6 guard: the UI must not allow revoking the last primary fee payer. The "Revoke" button is disabled with a tooltip: "Transfer the fee payer role first."
+
+8.4 /admin/students/[studentId]/guardians/link — Link form (client)
+Fields:
+
+Search existing parent by name/phone/email → GET /api/v1/admin/parents?q=.
+
+Or "Create new parent" → inline mini-form (name, phone, email) that creates a User + ParentProfile in one call.
+
+Relationship (select).
+
+Primary fee payer (toggle, disabled if one already exists — show "Transfer role instead").
+
+Primary communication (same).
+
+Visibility flags (toggles, default all true).
+
+Guardrails:
+
+Type-to-confirm the student's name before linking (prevents wrong-student links, a common data-entry error).
+
+Server re-validates everything.
+
+8.5 /profile/children — Guardian's view (RSC)
+List of children with relationship label, primary-role badges, and quick links to attendance/grades/finance only if the corresponding flag is true.
+
+If a flag is false, the tile is not rendered (not greyed out — the guardian should not know the feature exists for this child).
+
+Revoked links are not shown to the guardian at all.
+
+9. State management
+ts
+export const parKeys = {
+  all: ["par"] as const,
+  myChildren: () => [...parKeys.all, "my-children"] as const,
+  child: (studentId: string) => [...parKeys.all, "child", studentId] as const,
+  studentGuardians: (studentId: string) =>
+    [...parKeys.all, "student", studentId, "guardians"] as const,
+  adminParents: (f: ParentFilters) => [...parKeys.all, "admin", "parents", f] as const,
+  adminParent: (parentId: string) => [...parKeys.all, "admin", "parent", parentId] as const,
+};
+Mutation	Invalidate
+Link guardian	studentGuardians(studentId), adminParent(parentId), myChildren() if the caller is the guardian
+Update flags	studentGuardians(studentId), child(studentId)
+Transfer primary	studentGuardians(studentId)
+Revoke access	studentGuardians(studentId), myChildren(), and aclKeys.all() — the access grant cache is stale
+Hard unlink	Same as revoke, plus adminParent(parentId)
+Do not optimistically update flags. Revocation is a security event and must round-trip before the UI reflects it. Flag edits may optimistically update (low risk) but roll back on error.
+
+10. Error handling
+ts
+export const parErrorCopy: Record<string, string> = {
+  PAR_LINK_EXISTS: "This guardian is already linked to this student.",
+  PAR_LINK_REVOKED: "This link was revoked and cannot be modified. Link a new guardian instead.",
+  PAR_PRIMARY_FEE_PAYER_MUST_TRANSFER:
+    "Transfer the fee payer role to another guardian before revoking this one.",
+  PAR_PRIMARY_COMM_MUST_TRANSFER:
+    "Transfer the primary contact role to another guardian before revoking this one.",
+  PAR_NO_PRIMARY_FEE_PAYER:
+    "This student has no primary fee payer. Link one before continuing.",
+  PAR_HARD_UNLINK_FORBIDDEN:
+    "This guardian has financial or academic records. Revoke access instead of removing the link.",
+  PAR_FORBIDDEN: "You don't have permission to manage guardians.",
+};
+Validation errors inline.
+
+Data-integrity errors (PAR_NO_PRIMARY_*) as a persistent banner on the student page, not a toast — they block invoicing and report cards.
+
+Revocation failures as inline errors in the confirmation modal.
+
+11. Permissions matrix
+Capability	Guardian	Bursar	School Admin	Platform Admin
+View own profile	✅	—	—	—
+View own children	✅	—	—	—
+View any guardian	❌	✅	✅	✅
+Link guardian	❌	✅	✅	✅
+Update flags	❌	✅	✅	✅
+Transfer primary role	❌	✅	✅	✅
+Revoke access	❌	❌	✅	✅
+Hard unlink	❌	❌	❌	✅
+Revocation is admin-only because it has downstream financial and academic consequences. Bursars can link and edit flags during onboarding, but cannot sever access.
+
+12. Nightly reconciler (job: par.guardians.reconcile)
+Runs per school, batched. Detects and alerts (never auto-fixes):
+
+Students with no primary fee payer → PAR_NO_PRIMARY_FEE_PAYER alert.
+
+Students with no primary communication guardian → PAR_NO_PRIMARY_COMMUNICATION.
+
+Students with multiple primary fee payers → impossible if the partial unique index exists; alert if it doesn't (migration not applied).
+
+Active StudentParent rows where the User is soft-deleted → data-integrity alert; the guardian should have been revoked.
+
+StudentAccessGrant rows that exist for a revoked StudentParent → ACL drift; the nightly ACL rebuild should have caught it, so this is a bug signal.
+
+Auto-fixing any of these silently is how you lose a student's fee payer without anyone noticing. Alert, investigate, fix manually via the service layer.
+
+13. Testing
+Unit
+linkGuardian rejects duplicate active links (PAR_LINK_EXISTS).
+
+linkGuardian with isPrimaryFeePayer clears the previous holder atomically.
+
+revokeGuardianAccess rejects if the link holds isPrimaryFeePayer.
+
+updateGuardianFlags rejects on a revoked link.
+
+Integration (real Postgres)
+Partial unique: two students can each have their own primary fee payer; one student cannot have two.
+
+Transfer atomicity: transferPrimaryRole under concurrent calls — exactly one succeeds, no window where zero holders exist.
+
+Revoke cascade: revoke → run ACL rebuild → StudentAccessGrant.revokedAt is set.
+
+RLS: as School A, querying student_parents returns zero rows from School B.
+
+I7 trigger: UPDATE student_parents SET access_revoked_at = NULL raises the trigger exception.
+
+Property-based
+Generate random sequences of link / transfer / revoke / update-flags operations; assert:
+
+I2 and I3 never violated.
+
+Every student always has exactly one primary fee payer (among active links), or zero (reconciler-detected).
+
+Client (Playwright)
+Link flow: type-to-confirm required; link succeeds; guardian sees the child on /profile/children.
+
+Revoke flow: disabled for primary fee payer; enabled after transfer; guardian loses access on next page load.
+
+Flag edit: toggling canViewFinance off hides the finance tile for that child.
+
+Cross-module (critical)
+WAL overpayment: pay 5200 against 5000 → surplus credits getPrimaryFeePayer(studentId). Assert the correct guardian's wallet is credited, not the paying guardian's.
+
+NTF fee reminder: only the primary fee payer receives it; other guardians do not.
+
+14. Open questions
+Guardian self-service linking? Currently bursar-only. A future "invite guardian" flow would create a pending link that the guardian accepts via OTP. Not in v1.
+
+Relationship types for same-sex parents / non-traditional families: the enum (FATHER, MOTHER, GUARDIAN, OTHER, …) is Kenyan-context-appropriate but a OTHER + free-text field might be needed. Defer until requested.
+
+Sibling relationships: RelationshipType.SIBLING exists but is unused. Either wire it up (a sibling as a guardian is rare but legal in some contexts) or remove it in v2.
+
+Multi-school guardians: a guardian with children in two schools has two ParentProfile rows (one per school) and two User rows (since User is school-scoped). This is intentional — cross-school identity linking is out of scope.
+
+15. Change log
+v1.0 — Initial implementation guide for the Parents & Guardians module.
+
+text
+
+---
+
+## Design decisions worth calling out
+
+1. **Revocation is permanent.** `access_revoked_at` cannot be unset (DB trigger). History attribution matters more than convenience. Re-linking creates a new row.
+2. **`isFinancialGuardian` ≠ `canViewFinance`.** Visibility vs agency. This distinction is subtle and will be misunderstood by the first developer who touches it — it's called out explicitly in the schema comments and the UI.
+3. **Primary-role transfer is an explicit action, not a side effect.** Revoking a primary fee payer without transferring first is rejected. The alternative — auto-transfer to "any other guardian" — is how a student ends up with a guardian who never consented to receiving invoices.
+4. **The partial unique indexes include `AND access_revoked_at IS NULL`.** Without this, transfer-after-revoke fails with a uniqueness violation, which is the kind of bug that only shows up in production. It's called out in the migration with a comment.
+5. **`PAR` does not write `StudentAccessGrant`.** It emits events and enqueues ACL rebuilds. `ACL` owns that table. This keeps the module boundary clean and makes it obvious who to debug when access is wrong.
+6. **Guardian self-access is a service-layer filter, not RLS.** Encoding "my own links" in RLS couples the policy to a session variable and breaks bursar queries. The filter lives in the repository.

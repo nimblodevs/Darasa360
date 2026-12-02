@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
-import { ArrowLeft, ArrowRight, BookOpen, Eye, EyeOff, KeyRound, Loader2 } from 'lucide-react';
+import { ArrowLeft, ArrowRight, BookOpen, Eye, EyeOff, KeyRound, Loader2, Moon, Sun } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import {
@@ -15,6 +15,7 @@ import {
 } from '@/components/ui/form';
 import { FloatingInput } from '@/components/ui/floating-input';
 import { useAuth } from '@/contexts/AuthContext';
+import { useUiStore } from '@/stores/useUiStore';
 
 const resetPasswordSchema = z
   .object({
@@ -30,6 +31,8 @@ type ResetPasswordValues = z.infer<typeof resetPasswordSchema>;
 
 export default function ResetPasswordPage() {
   const { session, loading, updatePassword } = useAuth();
+  const theme = useUiStore((state) => state.theme);
+  const toggleTheme = useUiStore((state) => state.toggleTheme);
   const navigate = useNavigate();
   const [showPassword, setShowPassword] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
@@ -68,11 +71,21 @@ export default function ResetPasswordPage() {
           </div>
           <div>
             <p className="text-sm font-semibold tracking-tight text-ink">Darasa360°</p>
-            <p className="text-[10px] font-medium uppercase tracking-[0.18em] text-muted">
+            <p className="text-[10px] font-medium uppercase tracking-[0.18em] text-muted-foreground">
               School Management
             </p>
           </div>
         </Link>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          className="h-9 w-9 text-muted-foreground hover:text-forest"
+          onClick={toggleTheme}
+          aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+        >
+          {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+        </Button>
       </header>
 
       <main className="relative z-10 mx-auto flex w-full max-w-md flex-1 items-center justify-center px-6 py-10">
@@ -84,13 +97,13 @@ export default function ResetPasswordPage() {
             <h1 className="mt-2 font-serif text-3xl font-normal tracking-tight text-ink">
               Set new password.
             </h1>
-            <p className="mt-1.5 text-sm text-muted">
+            <p className="mt-1.5 text-sm text-muted-foreground">
               Choose a strong password of at least 8 characters.
             </p>
           </div>
 
           {loading ? (
-            <div className="flex items-center justify-center gap-2 py-8 text-sm text-muted">
+            <div className="flex items-center justify-center gap-2 py-8 text-sm text-muted-foreground">
               <Loader2 className="h-4 w-4 animate-spin text-forest" />
               Verifying recovery link…
             </div>
@@ -126,7 +139,7 @@ export default function ResetPasswordPage() {
                               type="button"
                               onClick={() => setShowPassword((prev) => !prev)}
                               aria-label={showPassword ? 'Hide password' : 'Show password'}
-                              className="rounded-md p-1 text-muted transition-colors hover:text-ink"
+                              className="rounded-md p-1 text-muted-foreground transition-colors hover:text-ink"
                             >
                               {showPassword ? (
                                 <EyeOff className="h-4 w-4" />
@@ -193,7 +206,7 @@ export default function ResetPasswordPage() {
         </div>
       </main>
 
-      <footer className="relative z-10 py-6 text-center text-xs text-muted">
+      <footer className="relative z-10 py-6 text-center text-xs text-muted-foreground">
         Copyright © {new Date().getFullYear()} Darasa360°. All rights reserved.
       </footer>
     </div>

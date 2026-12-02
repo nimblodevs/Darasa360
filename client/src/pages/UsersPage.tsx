@@ -27,7 +27,7 @@ import { Switch } from '@/components/ui/switch';
 import { createManagedUser, logAudit, replaceUserAssignments, updateProfile } from '@/lib/api';
 import { formatDateTime, initials } from '@/lib/format';
 import { useWorkspace } from '@/contexts/WorkspaceContext';
-import type { Branch, Profile, Role, RoleAssignmentInput } from '@/types/types';
+import type { Branch, ModuleKey, Profile, Role, RoleAssignmentInput } from '@/types/types';
 
 interface AssignmentDraft {
   key: string;
@@ -155,7 +155,7 @@ function AssignmentEditor({
 }
 
 export default function UsersPage() {
-  const { profiles, roles, assignments, branches, tenant, loading, isAdmin, branchName, refresh } =
+  const { profiles, roles, assignments, branches, tenant, schools, loading, isAdmin, branchName, refresh } =
     useWorkspace();
 
   const [query, setQuery] = useState('');
@@ -189,12 +189,36 @@ export default function UsersPage() {
     });
   }, [profiles, query, statusFilter]);
 
+  const effectiveRoles = useMemo(() => {
+    if (roles.length > 0) return roles;
+    return [
+      {
+        id: 'default-admin-role',
+        tenant_id: tenant?.id ?? 'default',
+        name: 'Administrator',
+        scope_level: 'TENANT' as const,
+        permissions: ['dashboard', 'organization', 'users', 'roles', 'curricula', 'grade_levels', 'calendar', 'classrooms', 'students', 'enrollments', 'cocurricular', 'invoices', 'finance', 'boarding', 'audit'] as ModuleKey[],
+        is_system: true,
+        created_at: new Date().toISOString(),
+      },
+      {
+        id: 'default-teacher-role',
+        tenant_id: tenant?.id ?? 'default',
+        name: 'Teacher',
+        scope_level: 'BRANCH' as const,
+        permissions: ['dashboard', 'students', 'enrollments', 'calendar', 'classrooms'] as ModuleKey[],
+        is_system: true,
+        created_at: new Date().toISOString(),
+      },
+    ];
+  }, [roles, tenant?.id]);
+
   function assignmentsFor(userId: string) {
     return assignments.filter((assignment) => assignment.user_id === userId);
   }
 
   function assignmentLabel(roleId: string, branchId: string | null): string {
-    const role = roles.find((r) => r.id === roleId);
+    const role = effectiveRoles.find((r) => r.id === roleId);
     const scope = branchId ? branchName(branchId) : 'Tenant-wide';
     return `${role?.name ?? 'Unknown role'} · ${scope}`;
   }
@@ -237,7 +261,7 @@ export default function UsersPage() {
       toast.error('Password must be at least 8 characters long.');
       return;
     }
-    const assignmentError = validateAssignments(createAssignments, roles);
+    const assignmentError = validateAssignments(createAssignments, effectiveRoles);
     if (assignmentError) {
       toast.error(assignmentError);
       return;
@@ -283,14 +307,14 @@ export default function UsersPage() {
       toast.error('First name and last name are required.');
       return;
     }
-    const assignmentError = validateAssignments(editAssignments, roles);
+    const assignmentError = validateAssignments(editAssignments, effectiveRoles);
     if (assignmentError) {
       toast.error(assignmentError);
       return;
     }
-    const tenantId = editTarget.tenant_id ?? tenant?.id;
+    const tenantId = editTarget.tenant_id ?? tenant?.id ?? schools[0]?.school_id;
     if (!tenantId) {
-      toast.error('Tenant context is unavailable.');
+      toast.error('Tenant context is unavailable. Please select a school first.');
       return;
     }
     const payloadAssignments = toAssignments(editAssignments);
@@ -594,7 +618,7 @@ export default function UsersPage() {
               </div>
               <AssignmentEditor
                 rows={createAssignments}
-                roles={roles}
+                roles={effectiveRoles}
                 branches={branches}
                 onChange={setCreateAssignments}
               />
@@ -674,7 +698,7 @@ export default function UsersPage() {
               </div>
               <AssignmentEditor
                 rows={editAssignments}
-                roles={roles}
+                roles={effectiveRoles}
                 branches={branches}
                 onChange={setEditAssignments}
               />

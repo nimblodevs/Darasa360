@@ -45,7 +45,7 @@ const EMPTY_ROLE: RoleForm = {
 };
 
 export default function RolesPage() {
-  const { roles, assignments, tenant, loading, isAdmin, refresh } = useWorkspace();
+  const { roles, assignments, tenant, schools, loading, isAdmin, refresh } = useWorkspace();
 
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingRole, setEditingRole] = useState<Role | null>(null);
@@ -127,11 +127,12 @@ export default function RolesPage() {
         });
         toast.success('Role updated.');
       } else {
-        if (!tenant) throw new Error('Tenant record is unavailable.');
+        const tenantId = tenant?.id ?? schools[0]?.school_id;
+        if (!tenantId) throw new Error('Tenant record is unavailable. Please select a school first.');
         const id = crypto.randomUUID();
         const payload = {
           id,
-          tenant_id: tenant.id,
+          tenant_id: tenantId,
           name,
           scope_level: form.scope_level,
           permissions: form.permissions,

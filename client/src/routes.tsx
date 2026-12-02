@@ -33,6 +33,13 @@ import AdminWalletsPage from './pages/admin/AdminWalletsPage';
 import AdminWalletDetailPage from './pages/admin/AdminWalletDetailPage';
 import AdminWalletAdjustmentModal from './pages/admin/AdminWalletAdjustmentModal';
 import AdminWalletsReconcilePage from './pages/admin/AdminWalletsReconcilePage';
+import GuardianProfilePage from './pages/profile/GuardianProfilePage';
+import GuardianChildrenPage from './pages/profile/GuardianChildrenPage';
+import GuardianChildDetailPage from './pages/profile/GuardianChildDetailPage';
+import AdminStudentGuardiansPage from './pages/admin/AdminStudentGuardiansPage';
+import AdminLinkGuardianPage from './pages/admin/AdminLinkGuardianPage';
+import AdminParentsPage from './pages/admin/AdminParentsPage';
+import AdminParentDetailPage from './pages/admin/AdminParentDetailPage';
 
 export interface RouteConfig {
   name: string;
@@ -62,6 +69,25 @@ export const routes: RouteConfig[] = [
   { name: 'Classrooms', path: '/classrooms', element: <ClassroomsPage /> },
   { name: 'Students', path: '/students', element: <StudentsPage /> },
   { name: 'Student Detail', path: '/students/:id', element: <StudentDetailPage /> },
+  {
+    name: 'Student Guardians',
+    path: '/admin/students/:studentId/guardians',
+    element: <AdminStudentGuardiansPage />,
+    visible: false,
+  },
+  {
+    name: 'Link Guardian',
+    path: '/admin/students/:studentId/guardians/link',
+    element: <AdminLinkGuardianPage />,
+    visible: false,
+  },
+  { name: 'Parents & Guardians', path: '/admin/parents', element: <AdminParentsPage /> },
+  {
+    name: 'Parent Detail',
+    path: '/admin/parents/:parentId',
+    element: <AdminParentDetailPage />,
+    visible: false,
+  },
   { name: 'Enrollments', path: '/enrollments', element: <EnrollmentsPage /> },
   { name: 'Activity Members', path: '/activities/:id/members', element: <ActivityMembersPage /> },
   { name: 'Co-curricular Activities', path: '/activities', element: <ActivitiesPage /> },
@@ -70,6 +96,14 @@ export const routes: RouteConfig[] = [
   { name: 'General Ledger', path: '/finance/ledger', element: <GeneralLedgerPage /> },
   { name: 'Chart of Accounts', path: '/finance/accounts', element: <ChartOfAccountsPage /> },
   { name: 'Finance Setup', path: '/finance/setup', element: <FinanceSetupPage /> },
+  { name: 'My Profile', path: '/profile', element: <GuardianProfilePage /> },
+  { name: 'My Children', path: '/profile/children', element: <GuardianChildrenPage /> },
+  {
+    name: 'Child Detail',
+    path: '/profile/children/:studentId',
+    element: <GuardianChildDetailPage />,
+    visible: false,
+  },
   { name: 'My Wallet', path: '/wallet', element: <WalletPage /> },
   { name: 'Wallet Transactions', path: '/wallet/transactions', element: <WalletTransactionsPage /> },
   { name: 'Settle Invoices', path: '/wallet/settle', element: <WalletSettlePage />, visible: false },

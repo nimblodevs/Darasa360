@@ -4,7 +4,7 @@ import type { ReactNode } from 'react';
 import type { Session, User } from '@supabase/supabase-js';
 import { supabase } from '@/lib/supabase';
 import { fetchProfile, fetchTenant, touchLastLogin } from '@/lib/api';
-import type { Profile } from '@/types/types';
+import type { Profile, Role } from '@/types/types';
 
 interface SignUpInput {
   email: string;
@@ -21,6 +21,7 @@ interface AuthContextValue {
   session: Session | null;
   user: User | null;
   profile: Profile | null;
+  devRole: Role | null;
   loading: boolean;
   signIn: (email: string, password: string) => Promise<void>;
   signUp: (input: SignUpInput) => Promise<SignUpResult>;
@@ -28,6 +29,7 @@ interface AuthContextValue {
   updatePassword: (newPassword: string) => Promise<void>;
   signOut: () => Promise<void>;
   refreshProfile: () => Promise<void>;
+  setDevRole: (roleType: 'platform_admin' | 'school_admin' | 'user' | string, customRole?: Role | null) => void;
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
@@ -175,17 +177,36 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (error) throw new Error(error.message);
   }, []);
 
+  const [devRole, setDevRoleState] = useState<Role | null>(null);
+
   const userId = session?.user.id;
   const refreshProfile = useCallback(async () => {
     if (!userId) return;
     await loadProfile(userId);
   }, [loadProfile, userId]);
 
+  const setDevRole = useCallback((roleType: 'platform_admin' | 'school_admin' | 'user' | string, customRole?: Role | null) => {
+    if (roleType === 'platform_admin') {
+      setDevRoleState(null);
+      setProfile((prev) => (prev ? { ...prev, is_platform_admin: true, role: 'admin' } : prev));
+    } else if (roleType === 'school_admin') {
+      setDevRoleState(null);
+      setProfile((prev) => (prev ? { ...prev, is_platform_admin: false, role: 'admin' } : prev));
+    } else if (roleType === 'user') {
+      setDevRoleState(null);
+      setProfile((prev) => (prev ? { ...prev, is_platform_admin: false, role: 'user' } : prev));
+    } else if (customRole) {
+      setDevRoleState(customRole);
+      setProfile((prev) => (prev ? { ...prev, is_platform_admin: false, role: 'user' } : prev));
+    }
+  }, []);
+
   const value = useMemo<AuthContextValue>(
     () => ({
       session,
       user: session?.user ?? null,
       profile,
+      devRole,
       loading,
       signIn,
       signUp,
@@ -193,8 +214,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       updatePassword,
       signOut,
       refreshProfile,
+      setDevRole,
     }),
-    [session, profile, loading, signIn, signUp, sendPasswordReset, updatePassword, signOut, refreshProfile]
+    [session, profile, devRole, loading, signIn, signUp, sendPasswordReset, updatePassword, signOut, refreshProfile, setDevRole]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

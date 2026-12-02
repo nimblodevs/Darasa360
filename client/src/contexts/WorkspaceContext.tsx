@@ -10,11 +10,13 @@ import {
   fetchUserBranchRoles,
   switchSchool as switchSchoolRequest,
 } from '@/lib/api';
+import { hasParPermission } from '@/lib/par-permissions';
 import { hasWalletPermission } from '@/lib/wallet-permissions';
 import { useAuth } from '@/contexts/AuthContext';
 import type {
   Branch,
   Guardian,
+  GuardianPermission,
   ModuleKey,
   Profile,
   Role,
@@ -63,6 +65,7 @@ interface WorkspaceContextValue {
   permissions: ModuleKey[];
   can: (module: ModuleKey) => boolean;
   canWallet: (permission: WalletPermission) => boolean;
+  canPar: (permission: GuardianPermission) => boolean;
   canManageTenantModule: (module: ModuleKey) => boolean;
   isAdmin: boolean;
   branchName: (id: string | null | undefined) => string;
@@ -72,7 +75,7 @@ interface WorkspaceContextValue {
 const WorkspaceContext = createContext<WorkspaceContextValue | undefined>(undefined);
 
 export function WorkspaceProvider({ children }: { children: ReactNode }) {
-  const { profile, user } = useAuth();
+  const { profile, user, devRole } = useAuth();
   const [tenant, setTenant] = useState<Tenant | null>(null);
   const [branches, setBranches] = useState<Branch[]>([]);
   const [roles, setRoles] = useState<Role[]>([]);
@@ -103,7 +106,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       const [nextBranches, nextRoles, nextAssignments, nextProfiles, nextSchools, nextGuardian] =
         await Promise.all([
           fetchBranches(),
-          fetchRoles(),
+          fetchRoles(nextTenant?.id),
           fetchUserBranchRoles(),
           fetchProfiles(nextTenant?.id),
           isPlatformAdmin ? fetchSchoolDirectory() : Promise.resolve([]),
@@ -134,7 +137,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     void refresh();
   }, [refresh]);
 
-  const isAdmin = profile?.role === 'admin' || isPlatformAdmin;
+  const isAdmin = (profile?.role === 'admin' || profile?.is_platform_admin === true) && !devRole;
 
   const myAssignments = useMemo(
     () => assignments.filter((a) => a.user_id === profile?.id),
@@ -161,6 +164,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   );
 
   const permissions = useMemo<ModuleKey[]>(() => {
+    if (profile?.is_platform_admin && !devRole) return ALL_MODULES;
+    if (devRole) return devRole.permissions ?? [];
     if (isAdmin) return ALL_MODULES;
     const set = new Set<ModuleKey>();
     myAssignments.forEach((a) => {
@@ -168,7 +173,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       role?.permissions?.forEach((p) => set.add(p));
     });
     return ALL_MODULES.filter((m) => set.has(m));
-  }, [isAdmin, myAssignments, roles]);
+  }, [profile?.is_platform_admin, devRole, isAdmin, myAssignments, roles]);
 
   useEffect(() => {
     if (currentBranchId === ALL_BRANCHES) {
@@ -192,6 +197,19 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
           isAdmin,
           can,
           hasOwnWallet: Boolean(guardian),
+        },
+        permission
+      ),
+    [isPlatformAdmin, isAdmin, can, guardian]
+  );
+  const canPar = useCallback(
+    (permission: GuardianPermission) =>
+      hasParPermission(
+        {
+          isPlatformAdmin,
+          isAdmin,
+          can,
+          hasOwnProfile: Boolean(guardian),
         },
         permission
       ),
@@ -239,6 +257,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       permissions,
       can,
       canWallet,
+      canPar,
       canManageTenantModule,
       isAdmin,
       branchName,
@@ -262,6 +281,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       permissions,
       can,
       canWallet,
+      canPar,
       canManageTenantModule,
       isAdmin,
       branchName,

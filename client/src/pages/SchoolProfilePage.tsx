@@ -1327,7 +1327,7 @@ export function SchoolProfilePage() {
             <Button
               type="button"
               onClick={() => setMode('edit')}
-              className="whitespace-nowrap bg-mint-strong font-semibold text-forest hover:bg-white"
+              className="whitespace-nowrap bg-mint-strong font-semibold text-[#0b261b] hover:bg-mint dark:text-[#081c13] dark:hover:bg-mint-strong/90"
             >
               <Pencil className="h-4 w-4" />
               Edit school profile

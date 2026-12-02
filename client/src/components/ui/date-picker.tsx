@@ -186,7 +186,7 @@ export function DatePicker({
       <span
         className={
           floatingLabel
-            ? 'pointer-events-none absolute -top-2 left-3 z-10 bg-surface px-1 text-[11px] font-semibold text-muted'
+            ? 'pointer-events-none absolute -top-2 left-3 z-10 bg-surface px-1 text-[11px] font-semibold text-muted-foreground'
             : 'mb-2 block text-xs font-bold text-ink'
         }
       >
@@ -241,10 +241,10 @@ export function DatePicker({
           controlClassName
         )}
       >
-        <span className={selectedDate ? 'font-medium text-ink' : 'text-muted'}>
+        <span className={selectedDate ? 'font-medium text-ink' : 'text-muted-foreground'}>
           {selectedDate ? formatDate(currentValue) : 'Select date'}
         </span>
-        <CalendarDays aria-hidden="true" className="h-4 w-4 shrink-0 text-muted" />
+        <CalendarDays aria-hidden="true" className="h-4 w-4 shrink-0 text-muted-foreground" />
       </button>
       {error ? (
         <p id={`${fieldId}-error`} className="mt-1.5 text-xs text-error">
@@ -276,7 +276,7 @@ export function DatePicker({
                   visibleMonth <=
                   new Date(firstAllowedMonth.getFullYear(), firstAllowedMonth.getMonth(), 1)
                 }
-                className="grid size-10 shrink-0 place-items-center rounded-md text-muted transition hover:bg-page focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest disabled:cursor-not-allowed disabled:opacity-40 sm:size-8"
+                className="grid size-10 shrink-0 place-items-center rounded-md text-muted-foreground transition hover:bg-page focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest disabled:cursor-not-allowed disabled:opacity-40 sm:size-8"
               >
                 <ChevronLeft aria-hidden="true" className="h-4 w-4" />
               </button>
@@ -327,7 +327,7 @@ export function DatePicker({
                   visibleMonth >=
                     new Date(lastAllowedMonth.getFullYear(), lastAllowedMonth.getMonth(), 1)
                 }
-                className="grid size-10 shrink-0 place-items-center rounded-md text-muted transition hover:bg-page focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest disabled:cursor-not-allowed disabled:opacity-40 sm:size-8"
+                className="grid size-10 shrink-0 place-items-center rounded-md text-muted-foreground transition hover:bg-page focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest disabled:cursor-not-allowed disabled:opacity-40 sm:size-8"
               >
                 <ChevronRight aria-hidden="true" className="h-4 w-4" />
               </button>
@@ -337,7 +337,7 @@ export function DatePicker({
               {weekdays.map((weekday) => (
                 <span
                   key={weekday}
-                  className="grid h-7 place-items-center text-[10px] font-semibold text-muted sm:h-6 sm:text-[9px]"
+                  className="grid h-7 place-items-center text-[10px] font-semibold text-muted-foreground sm:h-6 sm:text-[9px]"
                 >
                   {weekday}
                 </span>
@@ -365,7 +365,7 @@ export function DatePicker({
                         ? 'bg-forest font-bold text-on-forest hover:bg-forest-dark'
                         : inMonth
                           ? 'text-ink hover:bg-mint'
-                          : 'text-muted hover:bg-page',
+                          : 'text-muted-foreground hover:bg-page',
                       isToday && !selected && 'ring-1 ring-inset ring-mint-strong'
                     )}
                   >
@@ -378,7 +378,7 @@ export function DatePicker({
               <button
                 type="button"
                 onClick={() => selectDate('')}
-                className="min-h-10 rounded px-3 py-1.5 text-xs font-semibold text-muted hover:bg-page focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest sm:min-h-0 sm:px-2 sm:py-1 sm:text-[10px]"
+                className="min-h-10 rounded px-3 py-1.5 text-xs font-semibold text-muted-foreground hover:bg-page focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest sm:min-h-0 sm:px-2 sm:py-1 sm:text-[10px]"
               >
                 Clear date
               </button>

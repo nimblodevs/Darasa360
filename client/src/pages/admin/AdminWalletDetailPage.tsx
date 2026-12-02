@@ -218,7 +218,7 @@ export default function AdminWalletDetailPage() {
                         })
                       }
                     >
-                      <PlusCircle className="mr-2 h-4 w-4 text-emerald-600" />
+                      <PlusCircle className="mr-2 h-4 w-4 text-emerald-600 dark:text-emerald-400" />
                       Credit wallet
                     </DropdownMenuItem>
                   ) : null}
@@ -230,7 +230,7 @@ export default function AdminWalletDetailPage() {
                         })
                       }
                     >
-                      <MinusCircle className="mr-2 h-4 w-4 text-rose-600" />
+                      <MinusCircle className="mr-2 h-4 w-4 text-rose-600 dark:text-rose-400" />
                       Debit wallet
                     </DropdownMenuItem>
                   ) : null}

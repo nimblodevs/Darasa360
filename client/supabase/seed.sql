@@ -89,15 +89,21 @@ on conflict (tenant_id, code) do nothing;
 insert into public.roles (tenant_id, name, scope_level, permissions, is_system)
 select
   tenant.id,
-  'School Administrator',
-  'TENANT',
-  jsonb_build_array(
-    'dashboard', 'organization', 'users', 'roles', 'curricula', 'grade_levels',
-    'calendar', 'classrooms', 'students', 'enrollments', 'cocurricular', 'invoices', 'finance', 'boarding', 'audit'
-  ),
+  role_def.name,
+  role_def.scope_level::public.scope_level,
+  role_def.permissions::jsonb,
   true
 from seed_schools seed
 join public.tenants tenant on tenant.slug = seed.slug
+cross join (
+  values
+    ('School Administrator / Principal', 'TENANT', '["dashboard", "organization", "users", "roles", "curricula", "grade_levels", "calendar", "classrooms", "students", "enrollments", "cocurricular", "invoices", "finance", "boarding", "audit"]'),
+    ('Class Teacher', 'BRANCH', '["dashboard", "calendar", "classrooms", "students", "enrollments"]'),
+    ('Subject Teacher', 'BRANCH', '["dashboard", "curricula", "grade_levels", "students"]'),
+    ('Bursar', 'TENANT', '["dashboard", "invoices", "finance"]'),
+    ('Parent / Guardian', 'TENANT', '["dashboard", "calendar", "invoices"]'),
+    ('Student', 'BRANCH', '["dashboard", "calendar"]')
+) as role_def(name, scope_level, permissions)
 on conflict (tenant_id, name) do nothing;
 
 update public.roles school_role
@@ -105,7 +111,7 @@ set permissions = school_role.permissions || '["cocurricular"]'::jsonb
 from seed_schools seed
 join public.tenants tenant on tenant.slug = seed.slug
 where school_role.tenant_id = tenant.id
-  and school_role.name = 'School Administrator'
+  and school_role.name = 'School Administrator / Principal'
   and not (school_role.permissions ? 'cocurricular');
 
 update public.roles school_role
@@ -113,7 +119,7 @@ set permissions = school_role.permissions || '["finance"]'::jsonb
 from seed_schools seed
 join public.tenants tenant on tenant.slug = seed.slug
 where school_role.tenant_id = tenant.id
-  and school_role.name = 'School Administrator'
+  and school_role.name = 'School Administrator / Principal'
   and not (school_role.permissions ? 'finance');
 
 update public.roles school_role
@@ -121,7 +127,7 @@ set permissions = school_role.permissions || '["boarding"]'::jsonb
 from seed_schools seed
 join public.tenants tenant on tenant.slug = seed.slug
 where school_role.tenant_id = tenant.id
-  and school_role.name = 'School Administrator'
+  and school_role.name = 'School Administrator / Principal'
   and not (school_role.permissions ? 'boarding');
 
 update public.profiles profile
@@ -141,7 +147,7 @@ join public.tenants tenant on tenant.slug = seed.slug
 join public.profiles profile on lower(profile.email) = lower(seed.admin_email)
 join public.roles role
   on role.tenant_id = tenant.id
- and role.name = 'School Administrator'
+ and role.name = 'School Administrator / Principal'
 on conflict do nothing;
 
 insert into public.curricula (tenant_id, name, code, grading_type, config)
@@ -1063,22 +1069,28 @@ insert into public.guardians (
   first_name,
   last_name,
   phone,
-  email
+  email,
+  occupation,
+  employer,
+  address
 )
 select
   tenant.id,
   guardian_seed.first_name,
   guardian_seed.last_name,
   guardian_seed.phone,
-  replace(guardian_seed.email_prefix, '{slug}', tenant.slug)
+  replace(guardian_seed.email_prefix, '{slug}', tenant.slug),
+  guardian_seed.occupation,
+  guardian_seed.employer,
+  guardian_seed.address
 from seed_schools seed
 join public.tenants tenant on tenant.slug = seed.slug
 cross join (
   values
-    ('Grace', 'Mwangi', '+254712340118', 'grace.mwangi@{slug}.demo'),
-    ('Samuel', 'Njoroge', '+254722819402', 'samuel.njoroge@{slug}.demo'),
-    ('Fatuma', 'Hassan', '+254733502910', 'fatuma.hassan@{slug}.demo')
-) as guardian_seed(first_name, last_name, phone, email_prefix)
+    ('Grace', 'Mwangi', '+254712340118', 'grace.mwangi@{slug}.demo', 'Civil Engineer', 'Nairobi Infrastructure Works', 'P.O. Box 1420-00100, Kilimani, Nairobi'),
+    ('Samuel', 'Njoroge', '+254722819402', 'samuel.njoroge@{slug}.demo', 'Pharmacist', 'Rift Care Pharmacy', 'P.O. Box 884-20100, Milimani, Nakuru'),
+    ('Fatuma', 'Hassan', '+254733502910', 'fatuma.hassan@{slug}.demo', 'Logistics Manager', 'Coastline Freight Ltd', 'P.O. Box 4129-80100, Nyali, Mombasa')
+) as guardian_seed(first_name, last_name, phone, email_prefix, occupation, employer, address)
 where not exists (
   select 1
   from public.guardians existing_guardian
@@ -1091,13 +1103,31 @@ insert into public.guardian_students (
   guardian_id,
   student_id,
   relationship,
-  is_primary
+  is_primary,
+  is_primary_communication,
+  is_primary_fee_payer,
+  can_view_grades,
+  can_view_attendance,
+  can_view_finance,
+  can_view_behavior,
+  is_financial_guardian
 )
 select
   guardian.tenant_id,
   guardian.id,
   student.id,
-  'PARENT',
+  case guardian.first_name
+    when 'Grace' then 'MOTHER'::public.relationship_type
+    when 'Samuel' then 'FATHER'::public.relationship_type
+    else 'GUARDIAN'::public.relationship_type
+  end,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
   true
 from public.guardians guardian
 join public.tenants tenant on tenant.id = guardian.tenant_id
@@ -1110,7 +1140,14 @@ join public.students student
    or (guardian.first_name = 'Samuel' and split_part(student.admission_number, '-', 4)::integer = 3)
    or (guardian.first_name = 'Fatuma' and split_part(student.admission_number, '-', 4)::integer = 4)
  )
-on conflict (tenant_id, guardian_id, student_id) do nothing;
+where not exists (
+  select 1
+  from public.guardian_students existing_link
+  where existing_link.tenant_id = guardian.tenant_id
+    and existing_link.guardian_id = guardian.id
+    and existing_link.student_id = student.id
+    and existing_link.access_revoked_at is null
+);
 
 insert into public.wallets (
   tenant_id,

@@ -36,10 +36,11 @@ function parseMajorToCents(raw: string): number | null {
 }
 
 export default function AdminWalletsPage() {
-  const { canWallet } = useWorkspace();
+  const { canWallet, isPlatformAdmin, tenant } = useWorkspace();
   const { currency, timezone } = useSchoolSettings();
   const canReadAll = canWallet('WALLET_READ_ALL');
   const canReconcile = canWallet('WALLET_RECONCILE');
+  const missingTenantContext = isPlatformAdmin && !tenant;
 
   const [searchInput, setSearchInput] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
@@ -71,7 +72,7 @@ export default function AdminWalletsPage() {
   const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: walletKeys.adminList(queryParams),
     queryFn: () => fetchAdminWallets(queryParams),
-    enabled: canReadAll,
+    enabled: canReadAll && !missingTenantContext,
   });
 
   if (!canReadAll) {
@@ -81,6 +82,37 @@ export default function AdminWalletsPage() {
         fallbackTo="/wallet"
         fallbackLabel="Go to my wallet"
       />
+    );
+  }
+
+  if (missingTenantContext) {
+    return (
+      <div className="space-y-6">
+        <PageHeader
+          eyebrow="Finance · Wallets"
+          title="Student wallets"
+          description="Select a school to inspect guardian prepaid balances and transaction ledgers."
+          actions={
+            canReconcile ? (
+              <Button asChild variant="outline" size="sm">
+                <Link to="/admin/wallets/reconcile">
+                  <ShieldCheck className="h-4 w-4" />
+                  Reconcile
+                </Link>
+              </Button>
+            ) : null
+          }
+        />
+        <EmptyState
+          title="No school selected"
+          description="Choose a school from the school switcher above or open School Directory to view its student and guardian wallets."
+          action={
+            <Button asChild size="sm">
+              <Link to="/schools">Open School Directory</Link>
+            </Button>
+          }
+        />
+      </div>
     );
   }
 

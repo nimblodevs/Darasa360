@@ -957,6 +957,9 @@ function createInitialDb(): Record<string, Row[]> {
         last_name: 'Mwangi',
         phone: '+254712340118',
         email: 'guardian@darasa360.edu',
+        occupation: 'Civil Engineer',
+        employer: 'Nairobi Infrastructure Works',
+        address: 'P.O. Box 1420-00100, Kilimani, Nairobi',
         created_at: NOW,
         updated_at: NOW,
       },
@@ -968,6 +971,9 @@ function createInitialDb(): Record<string, Row[]> {
         last_name: 'Njoroge',
         phone: '+254722819402',
         email: 'samuel.njoroge@darasa360.edu',
+        occupation: 'Pharmacist',
+        employer: 'Rift Care Pharmacy',
+        address: 'P.O. Box 884-20100, Milimani, Nakuru',
         created_at: NOW,
         updated_at: NOW,
       },
@@ -979,6 +985,9 @@ function createInitialDb(): Record<string, Row[]> {
         last_name: 'Hassan',
         phone: '+254733502910',
         email: 'fatuma.hassan@darasa360.edu',
+        occupation: 'Logistics Manager',
+        employer: 'Coastline Freight Ltd',
+        address: 'P.O. Box 4129-80100, Nyali, Mombasa',
         created_at: NOW,
         updated_at: NOW,
       },
@@ -991,6 +1000,15 @@ function createInitialDb(): Record<string, Row[]> {
         student_id: DEMO_STUDENT_1_ID,
         relationship: 'MOTHER',
         is_primary: true,
+        is_primary_communication: true,
+        is_primary_fee_payer: true,
+        can_view_grades: true,
+        can_view_attendance: true,
+        can_view_finance: true,
+        can_view_behavior: true,
+        is_financial_guardian: true,
+        access_revoked_at: null,
+        revoked_reason: null,
         created_at: NOW,
       },
       {
@@ -1000,6 +1018,15 @@ function createInitialDb(): Record<string, Row[]> {
         student_id: DEMO_STUDENT_2_ID,
         relationship: 'MOTHER',
         is_primary: true,
+        is_primary_communication: true,
+        is_primary_fee_payer: true,
+        can_view_grades: true,
+        can_view_attendance: true,
+        can_view_finance: true,
+        can_view_behavior: true,
+        is_financial_guardian: true,
+        access_revoked_at: null,
+        revoked_reason: null,
         created_at: NOW,
       },
       {
@@ -1009,6 +1036,33 @@ function createInitialDb(): Record<string, Row[]> {
         student_id: DEMO_STUDENT_3_ID,
         relationship: 'FATHER',
         is_primary: true,
+        is_primary_communication: true,
+        is_primary_fee_payer: true,
+        can_view_grades: true,
+        can_view_attendance: true,
+        can_view_finance: true,
+        can_view_behavior: true,
+        is_financial_guardian: true,
+        access_revoked_at: null,
+        revoked_reason: null,
+        created_at: NOW,
+      },
+      {
+        id: uid('47000001', 4),
+        tenant_id: DEMO_TENANT_ID,
+        guardian_id: DEMO_GUARDIAN_3_ID,
+        student_id: DEMO_STUDENT_3_ID,
+        relationship: 'MOTHER',
+        is_primary: false,
+        is_primary_communication: false,
+        is_primary_fee_payer: false,
+        can_view_grades: true,
+        can_view_attendance: true,
+        can_view_finance: true,
+        can_view_behavior: true,
+        is_financial_guardian: false,
+        access_revoked_at: null,
+        revoked_reason: null,
         created_at: NOW,
       },
     ],
@@ -1814,7 +1868,14 @@ export function createMockSupabaseClient(): SupabaseClient {
           if (!guardian) return { data: [], error: null };
           const studentIds = new Set(
             tableRows('guardian_students')
-              .filter((gs) => gs.tenant_id === tenantId && gs.guardian_id === guardian.id)
+              .filter(
+                (gs) =>
+                  gs.tenant_id === tenantId &&
+                  gs.guardian_id === guardian.id &&
+                  !gs.access_revoked_at &&
+                  gs.can_view_finance !== false &&
+                  gs.is_financial_guardian !== false
+              )
               .map((gs) => String(gs.student_id))
           );
           const studentsById = new Map(
@@ -1903,7 +1964,13 @@ export function createMockSupabaseClient(): SupabaseClient {
 
           const childIds = new Set(
             tableRows('guardian_students')
-              .filter((gs) => gs.tenant_id === tenantId && gs.guardian_id === guardian.id)
+              .filter(
+                (gs) =>
+                  gs.tenant_id === tenantId &&
+                  gs.guardian_id === guardian.id &&
+                  !gs.access_revoked_at &&
+                  gs.is_financial_guardian !== false
+              )
               .map((gs) => String(gs.student_id))
           );
 
@@ -2265,6 +2332,666 @@ export function createMockSupabaseClient(): SupabaseClient {
             data: {
               checked_at: new Date().toISOString(),
               drifts,
+            },
+            error: null,
+          };
+        }
+        case 'get_my_parent_profile': {
+          const userId = currentSession?.user.id;
+          if (!userId) {
+            return { data: null, error: { message: 'PAR_FORBIDDEN: Authentication required' } };
+          }
+          const tenantId = activeTenantId ?? DEMO_TENANT_ID;
+          const guardian = tableRows('guardians').find(
+            (g) => g.tenant_id === tenantId && g.user_id === userId
+          );
+          return { data: guardian ?? null, error: null };
+        }
+        case 'list_my_children': {
+          const userId = currentSession?.user.id;
+          if (!userId) {
+            return { data: null, error: { message: 'PAR_FORBIDDEN: Authentication required' } };
+          }
+          const tenantId = activeTenantId ?? DEMO_TENANT_ID;
+          const guardian = tableRows('guardians').find(
+            (g) => g.tenant_id === tenantId && g.user_id === userId
+          );
+          if (!guardian) return { data: [], error: null };
+          const studentsById = new Map(tableRows('students').map((s) => [String(s.id), s]));
+          const branchesById = new Map(tableRows('branches').map((b) => [String(b.id), b]));
+          const items = tableRows('guardian_students')
+            .filter(
+              (gs) =>
+                gs.tenant_id === tenantId &&
+                gs.guardian_id === guardian.id &&
+                !gs.access_revoked_at
+            )
+            .map((gs) => {
+              const s = studentsById.get(String(gs.student_id));
+              const b = s ? branchesById.get(String(s.branch_id)) : undefined;
+              const canFinance = gs.can_view_finance !== false;
+              const outstandingBalance = canFinance
+                ? tableRows('invoices')
+                    .filter(
+                      (i) =>
+                        i.tenant_id === tenantId &&
+                        i.student_id === gs.student_id &&
+                        i.status !== 'VOID'
+                    )
+                    .reduce(
+                      (sum, i) =>
+                        sum + Math.max(0, Number(i.total_amount ?? 0) - Number(i.paid_amount ?? 0)),
+                      0
+                    )
+                : null;
+              return {
+                student_id: gs.student_id,
+                admission_number: String(s?.admission_number ?? ''),
+                first_name: String(s?.first_name ?? ''),
+                last_name: String(s?.last_name ?? ''),
+                status: s?.status ?? 'ACTIVE',
+                branch_id: String(s?.branch_id ?? ''),
+                branch_name: String(b?.name ?? 'Main Branch'),
+                relationship: gs.relationship,
+                is_primary_communication: Boolean(gs.is_primary_communication),
+                is_primary_fee_payer: Boolean(gs.is_primary_fee_payer),
+                can_view_grades: gs.can_view_grades !== false,
+                can_view_attendance: gs.can_view_attendance !== false,
+                can_view_finance: canFinance,
+                can_view_behavior: gs.can_view_behavior !== false,
+                is_financial_guardian: Boolean(gs.is_financial_guardian),
+                outstanding_balance: outstandingBalance,
+                currency: canFinance ? String(b?.currency ?? 'KES') : null,
+              };
+            })
+            .sort((a, b) => a.first_name.localeCompare(b.first_name));
+          return { data: items, error: null };
+        }
+        case 'get_my_child_detail': {
+          const userId = currentSession?.user.id;
+          if (!userId) {
+            return { data: null, error: { message: 'PAR_FORBIDDEN: Authentication required' } };
+          }
+          const tenantId = activeTenantId ?? DEMO_TENANT_ID;
+          const studentId = String(params.p_student_id ?? '');
+          const guardian = tableRows('guardians').find(
+            (g) => g.tenant_id === tenantId && g.user_id === userId
+          );
+          if (!guardian) {
+            return { data: null, error: { message: 'PAR_FORBIDDEN: Guardian profile not found' } };
+          }
+          const link = tableRows('guardian_students').find(
+            (gs) =>
+              gs.tenant_id === tenantId &&
+              gs.guardian_id === guardian.id &&
+              gs.student_id === studentId &&
+              !gs.access_revoked_at
+          );
+          if (!link) {
+            return { data: null, error: { message: 'PAR_FORBIDDEN: You do not have active access to this student' } };
+          }
+          const student = tableRows('students').find(
+            (s) => s.tenant_id === tenantId && s.id === studentId
+          );
+          if (!student) {
+            return { data: null, error: { message: 'PAR_FORBIDDEN: Student not found' } };
+          }
+          const branch = tableRows('branches').find((b) => b.id === student.branch_id);
+          const yearsById = new Map(tableRows('academic_years').map((y) => [String(y.id), y]));
+          const gradesById = new Map(tableRows('grade_levels').map((g) => [String(g.id), g]));
+          const roomsById = new Map(tableRows('classrooms').map((c) => [String(c.id), c]));
+          const enrollments = tableRows('enrollments')
+            .filter((e) => e.tenant_id === tenantId && e.student_id === studentId)
+            .map((e) => ({
+              id: e.id,
+              academic_year: String(yearsById.get(String(e.academic_year_id))?.name ?? 'Current Year'),
+              grade_level: String(gradesById.get(String(e.grade_level_id))?.name ?? 'Grade'),
+              classroom: roomsById.get(String(e.classroom_id))?.name
+                ? String(roomsById.get(String(e.classroom_id))?.name)
+                : null,
+              enrolled_at: e.enrolled_at,
+              is_active: Boolean(e.is_active),
+            }));
+          const canFinance = link.can_view_finance !== false;
+          const invoices = canFinance
+            ? tableRows('invoices')
+                .filter((i) => i.tenant_id === tenantId && i.student_id === studentId)
+                .map((i) => ({
+                  id: i.id,
+                  invoice_number: i.invoice_number,
+                  currency: i.currency,
+                  total_amount: i.total_amount,
+                  paid_amount: i.paid_amount,
+                  status: i.status,
+                  due_date: i.due_date,
+                  created_at: i.created_at,
+                }))
+            : [];
+          return {
+            data: {
+              student: {
+                id: student.id,
+                admission_number: student.admission_number,
+                first_name: student.first_name,
+                last_name: student.last_name,
+                date_of_birth: student.date_of_birth,
+                gender: student.gender,
+                status: student.status,
+                branch_name: String(branch?.name ?? 'Main Branch'),
+                currency: String(branch?.currency ?? 'KES'),
+              },
+              link: {
+                relationship: link.relationship,
+                is_primary_communication: Boolean(link.is_primary_communication),
+                is_primary_fee_payer: Boolean(link.is_primary_fee_payer),
+                can_view_grades: link.can_view_grades !== false,
+                can_view_attendance: link.can_view_attendance !== false,
+                can_view_finance: canFinance,
+                can_view_behavior: link.can_view_behavior !== false,
+                is_financial_guardian: Boolean(link.is_financial_guardian),
+              },
+              enrollments,
+              invoices,
+            },
+            error: null,
+          };
+        }
+        case 'get_primary_fee_payer': {
+          const tenantId = activeTenantId ?? DEMO_TENANT_ID;
+          const studentId = String(params.p_student_id ?? '');
+          const link = tableRows('guardian_students').find(
+            (gs) =>
+              gs.tenant_id === tenantId &&
+              gs.student_id === studentId &&
+              Boolean(gs.is_primary_fee_payer) &&
+              !gs.access_revoked_at
+          );
+          if (!link) {
+            return { data: null, error: { message: 'PAR_NO_PRIMARY_FEE_PAYER: This student has no primary fee payer' } };
+          }
+          const g = tableRows('guardians').find(
+            (item) => item.tenant_id === tenantId && item.id === link.guardian_id
+          );
+          return {
+            data: {
+              parent_id: link.guardian_id,
+              user_id: g?.user_id ?? null,
+              first_name: g?.first_name ?? '',
+              last_name: g?.last_name ?? '',
+            },
+            error: null,
+          };
+        }
+        case 'list_guardians_for_student': {
+          const userId = currentSession?.user.id;
+          const profile = tableRows('profiles').find((p) => p.id === userId);
+          const canRead = Boolean(
+            profile &&
+              (profile.is_platform_admin ||
+                profile.role === 'admin' ||
+                tableRows('user_branch_roles').some((ubr) => {
+                  if (ubr.user_id !== profile.id) return false;
+                  const role = tableRows('roles').find((r) => r.id === ubr.role_id);
+                  return (
+                    Array.isArray(role?.permissions) &&
+                    (role.permissions.includes('students') ||
+                      role.permissions.includes('finance') ||
+                      role.permissions.includes('invoices'))
+                  );
+                }))
+          );
+          if (!canRead) {
+            return { data: null, error: { message: 'PAR_FORBIDDEN: You do not have permission to manage guardians' } };
+          }
+          const tenantId = activeTenantId ?? DEMO_TENANT_ID;
+          const studentId = String(params.p_student_id ?? '');
+          const student = tableRows('students').find(
+            (s) => s.tenant_id === tenantId && s.id === studentId
+          );
+          if (!student) {
+            return { data: null, error: { message: 'PAR_FORBIDDEN: Student not found in current school' } };
+          }
+          const guardiansById = new Map(tableRows('guardians').map((g) => [String(g.id), g]));
+          const links = tableRows('guardian_students')
+            .filter((gs) => gs.tenant_id === tenantId && gs.student_id === studentId)
+            .map((gs): Row => ({
+              ...gs,
+              guardian: guardiansById.get(String(gs.guardian_id)) ?? null,
+            }))
+            .filter((gs) => Boolean(gs.guardian))
+            .sort((a, b) => {
+              const ar = a.access_revoked_at ? 1 : 0;
+              const br = b.access_revoked_at ? 1 : 0;
+              if (ar !== br) return ar - br;
+              if (Boolean(b.is_primary_fee_payer) !== Boolean(a.is_primary_fee_payer)) {
+                return Number(Boolean(b.is_primary_fee_payer)) - Number(Boolean(a.is_primary_fee_payer));
+              }
+              return Number(Boolean(b.is_primary_communication)) - Number(Boolean(a.is_primary_communication));
+            });
+
+          const hasFeePayer = links.some((l) => Boolean(l.is_primary_fee_payer) && !l.access_revoked_at);
+          const hasPrimaryComm = links.some((l) => Boolean(l.is_primary_communication) && !l.access_revoked_at);
+
+          return {
+            data: {
+              student: {
+                id: student.id,
+                tenant_id: student.tenant_id,
+                branch_id: student.branch_id,
+                admission_number: student.admission_number,
+                first_name: student.first_name,
+                last_name: student.last_name,
+                status: student.status,
+              },
+              links,
+              has_primary_fee_payer: hasFeePayer,
+              has_primary_communication: hasPrimaryComm,
+            },
+            error: null,
+          };
+        }
+        case 'list_admin_parents': {
+          const tenantId = activeTenantId ?? DEMO_TENANT_ID;
+          const search = String(params.p_search ?? '').trim().toLowerCase();
+          const limit = Math.min(Math.max(Number(params.p_limit ?? 25), 1), 100);
+          const offset = Math.max(Number(params.p_offset ?? 0), 0);
+          const walletsByGuardian = new Map(
+            tableRows('wallets')
+              .filter((w) => w.tenant_id === tenantId)
+              .map((w) => [String(w.guardian_id), w])
+          );
+          const links = tableRows('guardian_students').filter(
+            (gs) => gs.tenant_id === tenantId && !gs.access_revoked_at
+          );
+          const filtered = tableRows('guardians')
+            .filter((g) => g.tenant_id === tenantId)
+            .filter((g) => {
+              if (!search) return true;
+              const hay = `${String(g.first_name)} ${String(g.last_name)} ${String(g.phone ?? '')} ${String(g.email ?? '')}`.toLowerCase();
+              return hay.includes(search);
+            })
+            .map((g): Row => {
+              const gLinks = links.filter((gs) => gs.guardian_id === g.id);
+              const wallet = walletsByGuardian.get(String(g.id));
+              return {
+                ...g,
+                active_children_count: gLinks.length,
+                fee_payer_count: gLinks.filter((gs) => Boolean(gs.is_primary_fee_payer)).length,
+                wallet_balance_cents: Number(wallet?.balance_cents ?? 0),
+                wallet_currency: String(wallet?.currency ?? 'KES'),
+              };
+            })
+            .sort((a, b) =>
+              String(a.last_name).localeCompare(String(b.last_name)) ||
+              String(a.first_name).localeCompare(String(b.first_name))
+            );
+          return {
+            data: {
+              items: filtered.slice(offset, offset + limit),
+              total_count: filtered.length,
+            },
+            error: null,
+          };
+        }
+        case 'get_admin_parent_detail': {
+          const tenantId = activeTenantId ?? DEMO_TENANT_ID;
+          const parentId = String(params.p_parent_id ?? '');
+          const guardian = tableRows('guardians').find(
+            (g) => g.tenant_id === tenantId && g.id === parentId
+          );
+          if (!guardian) {
+            return { data: null, error: { message: 'PAR_FORBIDDEN: Guardian not found' } };
+          }
+          const wallet =
+            tableRows('wallets').find(
+              (w) => w.tenant_id === tenantId && w.guardian_id === parentId
+            ) ?? null;
+          const studentsById = new Map(tableRows('students').map((s) => [String(s.id), s]));
+          const children = tableRows('guardian_students')
+            .filter((gs) => gs.tenant_id === tenantId && gs.guardian_id === parentId)
+            .map((gs): Row => {
+              const st = studentsById.get(String(gs.student_id));
+              return {
+                ...gs,
+                student: {
+                  id: st?.id ?? gs.student_id,
+                  tenant_id: st?.tenant_id ?? tenantId,
+                  branch_id: st?.branch_id ?? '',
+                  admission_number: st?.admission_number ?? '',
+                  first_name: st?.first_name ?? 'Student',
+                  last_name: st?.last_name ?? '',
+                  status: st?.status ?? 'ACTIVE',
+                },
+              };
+            })
+            .sort((a, b) => Number(Boolean(a.access_revoked_at)) - Number(Boolean(b.access_revoked_at)));
+          return {
+            data: { guardian, wallet, children },
+            error: null,
+          };
+        }
+        case 'create_guardian_profile': {
+          const tenantId = activeTenantId ?? DEMO_TENANT_ID;
+          const userId = currentSession?.user.id ?? null;
+          const nowIso = new Date().toISOString();
+          const newGuardian: Row = {
+            id: nextId('46000001'),
+            tenant_id: tenantId,
+            user_id: params.p_user_id ?? null,
+            first_name: String(params.p_first_name ?? '').trim(),
+            last_name: String(params.p_last_name ?? '').trim(),
+            phone: String(params.p_phone ?? '').trim(),
+            email: String(params.p_email ?? '').trim(),
+            occupation: params.p_occupation ? String(params.p_occupation).trim() : null,
+            employer: params.p_employer ? String(params.p_employer).trim() : null,
+            address: params.p_address ? String(params.p_address).trim() : null,
+            created_at: nowIso,
+            updated_at: nowIso,
+          };
+          tableRows('guardians').push(newGuardian);
+          const branch = tableRows('branches').find((b) => b.tenant_id === tenantId);
+          tableRows('wallets').push({
+            id: nextId('45000001'),
+            tenant_id: tenantId,
+            guardian_id: newGuardian.id,
+            currency: String(branch?.currency ?? 'KES'),
+            balance_cents: 0,
+            low_balance_threshold_cents: 500000,
+            last_transaction_at: null,
+            created_at: nowIso,
+            updated_at: nowIso,
+          });
+          tableRows('audit_logs').unshift({
+            id: nextId('b0000001'),
+            tenant_id: tenantId,
+            branch_id: null,
+            actor_id: userId,
+            action: 'PARENT_CREATED',
+            entity_type: 'ParentProfile',
+            entity_id: newGuardian.id,
+            old_values: null,
+            new_values: {
+              first_name: newGuardian.first_name,
+              last_name: newGuardian.last_name,
+              email: newGuardian.email,
+            },
+            ip_address: '127.0.0.1',
+            created_at: nowIso,
+          });
+          return { data: newGuardian, error: null };
+        }
+        case 'update_guardian_profile': {
+          const tenantId = activeTenantId ?? DEMO_TENANT_ID;
+          const parentId = String(params.p_parent_id ?? '');
+          const guardian = tableRows('guardians').find(
+            (g) => g.tenant_id === tenantId && g.id === parentId
+          );
+          if (!guardian) {
+            return { data: null, error: { message: 'PAR_FORBIDDEN: Guardian profile not found' } };
+          }
+          if (params.p_first_name) guardian.first_name = String(params.p_first_name).trim();
+          if (params.p_last_name) guardian.last_name = String(params.p_last_name).trim();
+          if (params.p_phone !== undefined && params.p_phone !== null) {
+            guardian.phone = String(params.p_phone).trim();
+          }
+          if (params.p_email !== undefined && params.p_email !== null) {
+            guardian.email = String(params.p_email).trim();
+          }
+          if (params.p_occupation !== undefined) {
+            guardian.occupation = params.p_occupation ? String(params.p_occupation).trim() : null;
+          }
+          if (params.p_employer !== undefined) {
+            guardian.employer = params.p_employer ? String(params.p_employer).trim() : null;
+          }
+          if (params.p_address !== undefined) {
+            guardian.address = params.p_address ? String(params.p_address).trim() : null;
+          }
+          guardian.updated_at = new Date().toISOString();
+          return { data: { ...guardian }, error: null };
+        }
+        case 'link_guardian': {
+          const tenantId = activeTenantId ?? DEMO_TENANT_ID;
+          const userId = currentSession?.user.id ?? null;
+          const studentId = String(params.p_student_id ?? '');
+          const parentId = String(params.p_parent_id ?? '');
+          const existing = tableRows('guardian_students').find(
+            (gs) =>
+              gs.tenant_id === tenantId &&
+              gs.student_id === studentId &&
+              gs.guardian_id === parentId &&
+              !gs.access_revoked_at
+          );
+          if (existing) {
+            const ageMs = Date.now() - new Date(String(existing.created_at)).getTime();
+            if (ageMs <= 5000) {
+              return { data: existing, error: null };
+            }
+            return { data: null, error: { message: 'PAR_LINK_EXISTS: This guardian is already linked to this student' } };
+          }
+          const isFeePayer = Boolean(params.p_is_primary_fee_payer);
+          const isPrimaryComm = Boolean(params.p_is_primary_communication);
+          if (isFeePayer) {
+            for (const row of tableRows('guardian_students')) {
+              if (row.tenant_id === tenantId && row.student_id === studentId && !row.access_revoked_at) {
+                row.is_primary_fee_payer = false;
+                row.is_primary = Boolean(row.is_primary_communication);
+              }
+            }
+          }
+          if (isPrimaryComm) {
+            for (const row of tableRows('guardian_students')) {
+              if (row.tenant_id === tenantId && row.student_id === studentId && !row.access_revoked_at) {
+                row.is_primary_communication = false;
+                row.is_primary = Boolean(row.is_primary_fee_payer);
+              }
+            }
+          }
+          const nowIso = new Date().toISOString();
+          const created: Row = {
+            id: nextId('47000001'),
+            tenant_id: tenantId,
+            guardian_id: parentId,
+            student_id: studentId,
+            relationship: String(params.p_relationship ?? 'GUARDIAN').toUpperCase(),
+            is_primary: isFeePayer || isPrimaryComm,
+            is_primary_communication: isPrimaryComm,
+            is_primary_fee_payer: isFeePayer,
+            can_view_grades: params.p_can_view_grades !== false,
+            can_view_attendance: params.p_can_view_attendance !== false,
+            can_view_finance: params.p_can_view_finance !== false,
+            can_view_behavior: params.p_can_view_behavior !== false,
+            is_financial_guardian: Boolean(params.p_is_financial_guardian) || isFeePayer,
+            access_revoked_at: null,
+            revoked_reason: null,
+            created_at: nowIso,
+          };
+          tableRows('guardian_students').push(created);
+          tableRows('audit_logs').unshift({
+            id: nextId('b0000001'),
+            tenant_id: tenantId,
+            branch_id: null,
+            actor_id: userId,
+            action: 'PARENT_LINKED',
+            entity_type: 'StudentParent',
+            entity_id: created.id,
+            old_values: null,
+            new_values: { student_id: studentId, guardian_id: parentId, relationship: created.relationship },
+            ip_address: '127.0.0.1',
+            created_at: nowIso,
+          });
+          return { data: created, error: null };
+        }
+        case 'update_guardian_flags': {
+          const tenantId = activeTenantId ?? DEMO_TENANT_ID;
+          const studentId = String(params.p_student_id ?? '');
+          const parentId = String(params.p_parent_id ?? '');
+          const link = tableRows('guardian_students').find(
+            (gs) =>
+              gs.tenant_id === tenantId &&
+              gs.student_id === studentId &&
+              gs.guardian_id === parentId &&
+              !gs.access_revoked_at
+          );
+          if (!link) {
+            const revoked = tableRows('guardian_students').find(
+              (gs) =>
+                gs.tenant_id === tenantId &&
+                gs.student_id === studentId &&
+                gs.guardian_id === parentId &&
+                Boolean(gs.access_revoked_at)
+            );
+            if (revoked) {
+              return { data: null, error: { message: 'PAR_LINK_REVOKED: Revoked links cannot be modified' } };
+            }
+            return { data: null, error: { message: 'PAR_FORBIDDEN: Guardian link not found' } };
+          }
+          if (params.p_can_view_grades !== null && params.p_can_view_grades !== undefined) {
+            link.can_view_grades = Boolean(params.p_can_view_grades);
+          }
+          if (params.p_can_view_attendance !== null && params.p_can_view_attendance !== undefined) {
+            link.can_view_attendance = Boolean(params.p_can_view_attendance);
+          }
+          if (params.p_can_view_finance !== null && params.p_can_view_finance !== undefined) {
+            link.can_view_finance = Boolean(params.p_can_view_finance);
+          }
+          if (params.p_can_view_behavior !== null && params.p_can_view_behavior !== undefined) {
+            link.can_view_behavior = Boolean(params.p_can_view_behavior);
+          }
+          if (params.p_is_financial_guardian !== null && params.p_is_financial_guardian !== undefined) {
+            link.is_financial_guardian = Boolean(params.p_is_financial_guardian);
+          }
+          return { data: { ...link }, error: null };
+        }
+        case 'transfer_primary_role': {
+          const tenantId = activeTenantId ?? DEMO_TENANT_ID;
+          const studentId = String(params.p_student_id ?? '');
+          const role = String(params.p_role ?? '');
+          const toParentId = String(params.p_to_parent_id ?? '');
+          const target = tableRows('guardian_students').find(
+            (gs) =>
+              gs.tenant_id === tenantId &&
+              gs.student_id === studentId &&
+              gs.guardian_id === toParentId &&
+              !gs.access_revoked_at
+          );
+          if (!target) {
+            return { data: null, error: { message: 'PAR_LINK_REVOKED: Target guardian must have an active link' } };
+          }
+          for (const row of tableRows('guardian_students')) {
+            if (row.tenant_id === tenantId && row.student_id === studentId && !row.access_revoked_at) {
+              if (role === 'FEE_PAYER') {
+                row.is_primary_fee_payer = false;
+              } else {
+                row.is_primary_communication = false;
+              }
+              row.is_primary = Boolean(row.is_primary_fee_payer) || Boolean(row.is_primary_communication);
+            }
+          }
+          if (role === 'FEE_PAYER') {
+            target.is_primary_fee_payer = true;
+            target.is_financial_guardian = true;
+          } else {
+            target.is_primary_communication = true;
+          }
+          target.is_primary = true;
+          return { data: null, error: null };
+        }
+        case 'revoke_guardian_access': {
+          const userId = currentSession?.user.id;
+          const profile = tableRows('profiles').find((p) => p.id === userId);
+          if (!profile || (!profile.is_platform_admin && profile.role !== 'admin')) {
+            return { data: null, error: { message: 'PAR_FORBIDDEN: Only school administrators can revoke guardian access' } };
+          }
+          const tenantId = activeTenantId ?? DEMO_TENANT_ID;
+          const studentId = String(params.p_student_id ?? '');
+          const parentId = String(params.p_parent_id ?? '');
+          const reason = String(params.p_reason ?? '').trim();
+          const link = tableRows('guardian_students').find(
+            (gs) =>
+              gs.tenant_id === tenantId &&
+              gs.student_id === studentId &&
+              gs.guardian_id === parentId &&
+              !gs.access_revoked_at
+          );
+          if (!link) {
+            return { data: null, error: { message: 'PAR_LINK_REVOKED: Active guardian link not found' } };
+          }
+          if (link.is_primary_fee_payer) {
+            return { data: null, error: { message: 'PAR_PRIMARY_FEE_PAYER_MUST_TRANSFER: Transfer the fee payer role first' } };
+          }
+          if (link.is_primary_communication) {
+            return { data: null, error: { message: 'PAR_PRIMARY_COMM_MUST_TRANSFER: Transfer the primary contact role first' } };
+          }
+          const nowIso = new Date().toISOString();
+          link.access_revoked_at = nowIso;
+          link.revoked_reason = reason;
+          link.is_primary = false;
+          tableRows('audit_logs').unshift({
+            id: nextId('b0000001'),
+            tenant_id: tenantId,
+            branch_id: null,
+            actor_id: userId,
+            action: 'UPDATE',
+            entity_type: 'StudentParent',
+            entity_id: link.id,
+            old_values: { access_revoked_at: null },
+            new_values: { access_revoked_at: nowIso, reason, student_id: studentId, guardian_id: parentId },
+            ip_address: '127.0.0.1',
+            created_at: nowIso,
+          });
+          return { data: null, error: null };
+        }
+        case 'unlink_guardian': {
+          const userId = currentSession?.user.id;
+          const profile = tableRows('profiles').find((p) => p.id === userId);
+          if (!profile?.is_platform_admin) {
+            return { data: null, error: { message: 'PAR_FORBIDDEN: Only platform administrators can hard-unlink guardians' } };
+          }
+          const tenantId = activeTenantId ?? DEMO_TENANT_ID;
+          const studentId = String(params.p_student_id ?? '');
+          const parentId = String(params.p_parent_id ?? '');
+          const hasRecords =
+            tableRows('invoices').some(
+              (i) => i.tenant_id === tenantId && i.student_id === studentId && i.status !== 'VOID'
+            ) ||
+            tableRows('wallet_transactions').some(
+              (wt) => wt.tenant_id === tenantId && wt.guardian_id === parentId
+            );
+          if (hasRecords) {
+            return { data: null, error: { message: 'PAR_HARD_UNLINK_FORBIDDEN: Records exist — revoke access instead' } };
+          }
+          db.guardian_students = tableRows('guardian_students').filter(
+            (gs) => !(gs.tenant_id === tenantId && gs.student_id === studentId && gs.guardian_id === parentId)
+          );
+          return { data: null, error: null };
+        }
+        case 'reconcile_guardians': {
+          const tenantId = activeTenantId ?? DEMO_TENANT_ID;
+          const activeStudents = tableRows('students').filter(
+            (s) => s.tenant_id === tenantId && s.status === 'ACTIVE'
+          );
+          const links = tableRows('guardian_students').filter(
+            (gs) => gs.tenant_id === tenantId && !gs.access_revoked_at
+          );
+          const missingFeePayer = activeStudents
+            .filter((st) => !links.some((gs) => gs.student_id === st.id && Boolean(gs.is_primary_fee_payer)))
+            .map((st) => ({
+              student_id: st.id,
+              admission_number: st.admission_number,
+              student_name: `${String(st.first_name)} ${String(st.last_name)}`,
+            }));
+          const missingComm = activeStudents
+            .filter((st) => !links.some((gs) => gs.student_id === st.id && Boolean(gs.is_primary_communication)))
+            .map((st) => ({
+              student_id: st.id,
+              admission_number: st.admission_number,
+              student_name: `${String(st.first_name)} ${String(st.last_name)}`,
+            }));
+          return {
+            data: {
+              checked_at: new Date().toISOString(),
+              missing_primary_fee_payer: missingFeePayer,
+              missing_primary_communication: missingComm,
             },
             error: null,
           };

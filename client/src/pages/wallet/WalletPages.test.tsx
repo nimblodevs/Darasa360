@@ -6,12 +6,17 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { WALLET_ERROR_COPY, WalletApiError } from '@/lib/wallet-errors';
 import { hasWalletPermission } from '@/lib/wallet-permissions';
 import AdminWalletAdjustmentModal from '@/pages/admin/AdminWalletAdjustmentModal';
+import AdminWalletDetailPage from '@/pages/admin/AdminWalletDetailPage';
 import AdminWalletsPage from '@/pages/admin/AdminWalletsPage';
 import AdminWalletsReconcilePage from '@/pages/admin/AdminWalletsReconcilePage';
+import WalletPage from '@/pages/wallet/WalletPage';
 import WalletSettlePage from '@/pages/wallet/WalletSettlePage';
+import WalletTransactionsPage from '@/pages/wallet/WalletTransactionsPage';
 import type { WalletPermission } from '@/types/types';
 
 const mockFetchMyWalletOverview = vi.fn();
+const mockFetchMyWalletTransactions = vi.fn();
+const mockFetchAcademicTerms = vi.fn();
 const mockFetchSettleableInvoices = vi.fn();
 const mockSettleInvoicesFromWallet = vi.fn();
 const mockFetchAdminWallets = vi.fn();
@@ -75,6 +80,8 @@ vi.mock('@/contexts/WorkspaceContext', () => {
 
 vi.mock('@/lib/api', () => ({
   fetchMyWalletOverview: () => mockFetchMyWalletOverview(),
+  fetchMyWalletTransactions: (args: unknown) => mockFetchMyWalletTransactions(args),
+  fetchAcademicTerms: () => mockFetchAcademicTerms(),
   fetchSettleableInvoices: () => mockFetchSettleableInvoices(),
   settleInvoicesFromWallet: (args: unknown) => mockSettleInvoicesFromWallet(args),
   fetchAdminWallets: (args: unknown) => mockFetchAdminWallets(args),
@@ -378,5 +385,130 @@ describe('Module 18 Wallet pages', () => {
     ).toBeInTheDocument();
     expect(screen.getByText('wal-drift-1')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /fix/i })).not.toBeInTheDocument();
+  });
+
+  it('grants super admin (platform admin) access to all 8 wallet routes', async () => {
+    workspaceState.isPlatformAdmin = true;
+    workspaceState.isAdmin = true;
+    workspaceState.permissions = [];
+    workspaceState.guardian = null as unknown as typeof workspaceState.guardian;
+
+    mockFetchAcademicTerms.mockResolvedValue([]);
+    mockFetchAdminWallets.mockResolvedValue({
+      items: [
+        {
+          wallet_id: 'wal-1',
+          guardian_id: 'guard-1',
+          guardian_name: 'Grace Mwangi',
+          phone: '+254712345678',
+          email: 'grace@darasa360.edu',
+          children_count: 1,
+          balance_cents: 500_000,
+          currency: 'KES',
+          low_balance_threshold_cents: 500_000,
+          is_low_balance: false,
+          last_transaction_at: null,
+          updated_at: '2026-01-01T00:00:00Z',
+        },
+      ],
+      total_count: 1,
+    });
+    mockFetchAdminWalletDetail.mockResolvedValue({
+      guardian: {
+        id: 'guard-1',
+        tenant_id: 'ten-1',
+        user_id: null,
+        first_name: 'Grace',
+        last_name: 'Mwangi',
+        phone: '+254712345678',
+        email: 'grace@darasa360.edu',
+        created_at: '2026-01-01T00:00:00Z',
+        updated_at: '2026-01-01T00:00:00Z',
+      },
+      wallet: {
+        id: 'wal-1',
+        tenant_id: 'ten-1',
+        guardian_id: 'guard-1',
+        currency: 'KES',
+        balance_cents: 500_000,
+        low_balance_threshold_cents: 500_000,
+        last_transaction_at: null,
+        created_at: '2026-01-01T00:00:00Z',
+        updated_at: '2026-01-01T00:00:00Z',
+      },
+      children: [],
+      transactions: [],
+      hasMore: false,
+      nextCursor: null,
+    });
+    mockFetchFeePayments.mockResolvedValue([]);
+    mockReconcileWallets.mockResolvedValue({
+      checked_at: '2026-02-10T09:15:00.000Z',
+      drifts: [],
+    });
+
+    // 1. /wallet
+    const r1 = renderWithQuery('/wallet', <WalletPage />, '/wallet');
+    expect(screen.getByText('My wallet')).toBeInTheDocument();
+    expect(screen.queryByText('Access denied')).not.toBeInTheDocument();
+    r1.unmount();
+
+    // 2. /wallet/transactions
+    const r2 = renderWithQuery('/wallet/transactions', <WalletTransactionsPage />, '/wallet/transactions');
+    expect(screen.getByText('Transaction history')).toBeInTheDocument();
+    expect(screen.queryByText('Access denied')).not.toBeInTheDocument();
+    r2.unmount();
+
+    // 3. /wallet/settle
+    const r3 = renderWithQuery('/wallet/settle', <WalletSettlePage />, '/wallet/settle');
+    expect(screen.getByText('Settle invoices')).toBeInTheDocument();
+    expect(screen.queryByText('Access denied')).not.toBeInTheDocument();
+    r3.unmount();
+
+    // 4. /admin/wallets
+    const r4 = renderWithQuery('/admin/wallets', <AdminWalletsPage />, '/admin/wallets');
+    expect(await screen.findByText('Grace Mwangi')).toBeInTheDocument();
+    expect(screen.queryByText('Access denied')).not.toBeInTheDocument();
+    r4.unmount();
+
+    // 5. /admin/wallets/:parentId
+    const r5 = renderWithQuery(
+      '/admin/wallets/guard-1',
+      <AdminWalletDetailPage />,
+      '/admin/wallets/:parentId'
+    );
+    expect(await screen.findByText('Grace Mwangi')).toBeInTheDocument();
+    expect(screen.queryByText('Access denied')).not.toBeInTheDocument();
+    r5.unmount();
+
+    // 6. /admin/wallets/:parentId/credit
+    const r6 = renderWithQuery(
+      '/admin/wallets/guard-1/credit',
+      <AdminWalletAdjustmentModal mode="CREDIT" />,
+      '/admin/wallets/:parentId/credit'
+    );
+    expect(await screen.findByRole('button', { name: 'Record credit' })).toBeInTheDocument();
+    expect(screen.queryByText('Access denied')).not.toBeInTheDocument();
+    r6.unmount();
+
+    // 7. /admin/wallets/:parentId/debit
+    const r7 = renderWithQuery(
+      '/admin/wallets/guard-1/debit',
+      <AdminWalletAdjustmentModal mode="DEBIT" />,
+      '/admin/wallets/:parentId/debit'
+    );
+    expect(await screen.findByRole('button', { name: 'Record debit' })).toBeInTheDocument();
+    expect(screen.queryByText('Access denied')).not.toBeInTheDocument();
+    r7.unmount();
+
+    // 8. /admin/wallets/reconcile
+    const r8 = renderWithQuery(
+      '/admin/wallets/reconcile',
+      <AdminWalletsReconcilePage />,
+      '/admin/wallets/reconcile'
+    );
+    expect(await screen.findByText(/All wallets reconcile/i)).toBeInTheDocument();
+    expect(screen.queryByText('Access denied')).not.toBeInTheDocument();
+    r8.unmount();
   });
 });

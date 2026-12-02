@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, Pencil, RefreshCw, UserPlus } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Pencil, RefreshCw, UserPlus, Users } from 'lucide-react';
 import { toast } from 'sonner';
 import { EmptyState, LoadingBlock } from '@/components/common/EmptyState';
 import { StatusBadge, STUDENT_STATUS_TONE, INVOICE_STATUS_TONE } from '@/components/common/StatusBadge';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -31,6 +33,7 @@ import {
   fetchClassrooms,
   fetchEnrollments,
   fetchGradeLevels,
+  fetchGuardiansForStudent,
   fetchInvoices,
   fetchStudent,
   logAudit,
@@ -42,8 +45,10 @@ import {
   formatDateTime,
   INVOICE_STATUS_LABEL,
   outstanding,
+  RELATIONSHIP_LABEL,
   STUDENT_STATUS_LABEL,
 } from '@/lib/format';
+import { PAR_ERROR_COPY } from '@/lib/par-errors';
 import { useWorkspace } from '@/contexts/WorkspaceContext';
 import type {
   AcademicYear,
@@ -53,6 +58,7 @@ import type {
   GradeLevel,
   Invoice,
   Student,
+  StudentGuardiansResponse,
   StudentStatus,
 } from '@/types/types';
 
@@ -96,9 +102,10 @@ function Field({ label, value }: { label: string; value: string }) {
 
 export default function StudentDetailPage() {
   const { id } = useParams<{ id: string }>();
-  const { tenant, branchName } = useWorkspace();
+  const { tenant, branchName, canPar } = useWorkspace();
 
   const [student, setStudent] = useState<Student | null>(null);
+  const [guardiansInfo, setGuardiansInfo] = useState<StudentGuardiansResponse | null>(null);
   const [enrollments, setEnrollments] = useState<Enrollment[]>([]);
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [academicYears, setAcademicYears] = useState<AcademicYear[]>([]);
@@ -142,16 +149,25 @@ export default function StudentDetailPage() {
     setLoading(true);
     setError(null);
     try {
-      const [nextStudent, nextEnrollments, nextInvoices, nextYears, nextGrades, nextRooms, nextBranches] =
-        await Promise.all([
-          fetchStudent(id),
-          fetchEnrollments(),
-          fetchInvoices(),
-          fetchAcademicYears(),
-          fetchGradeLevels(),
-          fetchClassrooms(),
-          fetchBranches(),
-        ]);
+      const [
+        nextStudent,
+        nextEnrollments,
+        nextInvoices,
+        nextYears,
+        nextGrades,
+        nextRooms,
+        nextBranches,
+        nextGuardians,
+      ] = await Promise.all([
+        fetchStudent(id),
+        fetchEnrollments(),
+        fetchInvoices(),
+        fetchAcademicYears(),
+        fetchGradeLevels(),
+        fetchClassrooms(),
+        fetchBranches(),
+        canPar('PAR_READ_ALL') ? fetchGuardiansForStudent(id).catch(() => null) : Promise.resolve(null),
+      ]);
       setStudent(nextStudent);
       setEnrollments(nextEnrollments);
       setInvoices(nextInvoices);
@@ -159,12 +175,13 @@ export default function StudentDetailPage() {
       setGradeLevels(nextGrades);
       setClassrooms(nextRooms);
       setBranches(nextBranches);
+      setGuardiansInfo(nextGuardians);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load the student record.');
     } finally {
       setLoading(false);
     }
-  }, [id]);
+  }, [id, canPar]);
 
   useEffect(() => {
     void load();
@@ -514,6 +531,97 @@ export default function StudentDetailPage() {
           <Field label="Branch" value={branchName(student.branch_id)} />
         </CardContent>
       </Card>
+
+      {canPar('PAR_READ_ALL') ? (
+        <Card>
+          <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 pb-3">
+            <div>
+              <CardTitle className="text-base">Parents & guardians</CardTitle>
+              <p className="text-sm text-muted-foreground">
+                Linked fee payers, primary contacts, and guardian portal permissions.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button asChild variant="outline" size="sm">
+                <Link to={`/admin/students/${student.id}/guardians`}>
+                  <Users className="h-4 w-4" />
+                  Manage guardians
+                </Link>
+              </Button>
+              {canPar('PAR_LINK') ? (
+                <Button asChild size="sm">
+                  <Link to={`/admin/students/${student.id}/guardians/link`}>
+                    <UserPlus className="h-4 w-4" />
+                    Link guardian
+                  </Link>
+                </Button>
+              ) : null}
+            </div>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {guardiansInfo && !guardiansInfo.has_primary_fee_payer ? (
+              <Alert variant="destructive">
+                <AlertTriangle className="h-4 w-4" />
+                <AlertDescription>{PAR_ERROR_COPY.PAR_NO_PRIMARY_FEE_PAYER}</AlertDescription>
+              </Alert>
+            ) : null}
+
+            {!guardiansInfo || guardiansInfo.links.filter((l) => !l.access_revoked_at).length === 0 ? (
+              <EmptyState
+                title="No active guardians linked"
+                description="Link a parent or guardian to manage fee billing and portal access."
+                action={
+                  canPar('PAR_LINK') ? (
+                    <Button asChild size="sm" variant="outline">
+                      <Link to={`/admin/students/${student.id}/guardians/link`}>Link guardian</Link>
+                    </Button>
+                  ) : undefined
+                }
+              />
+            ) : (
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                {guardiansInfo.links
+                  .filter((link) => !link.access_revoked_at)
+                  .map((link) => (
+                    <div
+                      key={link.id}
+                      className="flex items-start justify-between gap-3 rounded-lg border border-border/80 bg-muted/20 p-3.5"
+                    >
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <Link
+                            to={`/admin/parents/${link.guardian_id}`}
+                            className="text-sm font-semibold text-foreground underline-offset-2 hover:text-primary hover:underline"
+                          >
+                            {link.guardian.first_name} {link.guardian.last_name}
+                          </Link>
+                          <Badge variant="outline" className="text-[11px]">
+                            {RELATIONSHIP_LABEL[link.relationship] ?? link.relationship}
+                          </Badge>
+                        </div>
+                        <p className="truncate text-xs text-muted-foreground">
+                          {link.guardian.phone} · {link.guardian.email}
+                        </p>
+                        <div className="flex flex-wrap gap-1 pt-0.5">
+                          {link.is_primary_fee_payer ? (
+                            <Badge className="border-blue-500/30 bg-blue-500/15 text-[11px] text-blue-700 dark:text-blue-300">
+                              Fee payer
+                            </Badge>
+                          ) : null}
+                          {link.is_primary_communication ? (
+                            <Badge className="border-purple-500/30 bg-purple-500/15 text-[11px] text-purple-700 dark:text-purple-300">
+                              Primary contact
+                            </Badge>
+                          ) : null}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      ) : null}
 
       <Card>
         <CardHeader className="pb-2">

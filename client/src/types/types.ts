@@ -683,6 +683,9 @@ export interface Guardian {
   last_name: string;
   phone: string;
   email: string;
+  occupation?: string | null;
+  employer?: string | null;
+  address?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -799,4 +802,134 @@ export interface WalletDriftRow {
 export interface WalletReconcileResult {
   checked_at: string;
   drifts: WalletDriftRow[];
+}
+
+export type RelationshipType =
+  | 'FATHER'
+  | 'MOTHER'
+  | 'GUARDIAN'
+  | 'OTHER'
+  | 'SIBLING'
+  | 'SPONSOR'
+  | 'GRANDPARENT';
+
+export type PrimaryGuardianRole = 'FEE_PAYER' | 'COMMUNICATION';
+
+export type GuardianPermission =
+  | 'PAR_READ_OWN'
+  | 'PAR_READ_ALL'
+  | 'PAR_LINK'
+  | 'PAR_UPDATE_FLAGS'
+  | 'PAR_TRANSFER_PRIMARY'
+  | 'PAR_REVOKE'
+  | 'PAR_HARD_UNLINK';
+
+export interface GuardianVisibilityFlags {
+  can_view_grades: boolean;
+  can_view_attendance: boolean;
+  can_view_finance: boolean;
+  can_view_behavior: boolean;
+  is_financial_guardian: boolean;
+}
+
+export interface StudentGuardianLink extends GuardianVisibilityFlags {
+  id: string;
+  tenant_id: string;
+  student_id: string;
+  guardian_id: string;
+  relationship: RelationshipType;
+  is_primary_communication: boolean;
+  is_primary_fee_payer: boolean;
+  access_revoked_at: string | null;
+  revoked_reason?: string | null;
+  created_at: string;
+  guardian: Guardian;
+}
+
+export interface StudentGuardiansResponse {
+  student: Pick<Student, 'id' | 'tenant_id' | 'branch_id' | 'admission_number' | 'first_name' | 'last_name' | 'status'>;
+  links: StudentGuardianLink[];
+  has_primary_fee_payer: boolean;
+  has_primary_communication: boolean;
+}
+
+export interface AdminParentListItem extends Guardian {
+  active_children_count: number;
+  fee_payer_count: number;
+  wallet_balance_cents: number;
+  wallet_currency: string;
+}
+
+export interface AdminParentListResponse {
+  items: AdminParentListItem[];
+  total_count: number;
+}
+
+export interface ParentLinkedStudentRow extends GuardianVisibilityFlags {
+  id: string;
+  tenant_id: string;
+  student_id: string;
+  guardian_id: string;
+  relationship: RelationshipType;
+  is_primary_communication: boolean;
+  is_primary_fee_payer: boolean;
+  access_revoked_at: string | null;
+  revoked_reason?: string | null;
+  created_at: string;
+  student: Pick<Student, 'id' | 'tenant_id' | 'branch_id' | 'admission_number' | 'first_name' | 'last_name' | 'status'>;
+}
+
+export interface AdminParentDetailResponse {
+  guardian: Guardian;
+  wallet: Wallet | null;
+  children: ParentLinkedStudentRow[];
+}
+
+export interface GuardianChildTile extends GuardianVisibilityFlags {
+  student_id: string;
+  admission_number: string;
+  first_name: string;
+  last_name: string;
+  status: StudentStatus;
+  branch_id: string;
+  branch_name: string;
+  relationship: RelationshipType;
+  is_primary_communication: boolean;
+  is_primary_fee_payer: boolean;
+  outstanding_balance: number | null;
+  currency: string | null;
+}
+
+export interface GuardianChildDetailResponse {
+  student: {
+    id: string;
+    admission_number: string;
+    first_name: string;
+    last_name: string;
+    date_of_birth: string;
+    gender: string;
+    status: StudentStatus;
+    branch_name: string;
+    currency: string;
+  };
+  link: GuardianVisibilityFlags & {
+    relationship: RelationshipType;
+    is_primary_communication: boolean;
+    is_primary_fee_payer: boolean;
+  };
+  enrollments: Array<{
+    id: string;
+    academic_year: string;
+    grade_level: string;
+    classroom: string | null;
+    enrolled_at: string;
+    is_active: boolean;
+  }>;
+  invoices: Array<Pick<Invoice, 'id' | 'invoice_number' | 'currency' | 'total_amount' | 'paid_amount' | 'status' | 'due_date' | 'created_at'>>;
+}
+
+export interface GuardianReconcileReport {
+  checked_at: string;
+  missing_primary_fee_payer: Array<{ student_id: string; admission_number: string; student_name: string }>;
+  missing_primary_communication: Array<{ student_id: string; admission_number: string; student_name: string }>;
 }

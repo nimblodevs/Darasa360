@@ -37,6 +37,8 @@ import type {
   AdminWalletAdjustmentResult,
   AdminWalletDetailResponse,
   AdminWalletListResponse,
+  AdminParentDetailResponse,
+  AdminParentListResponse,
   FeePayment,
   FeePaymentMethod,
   FinanceAccountMapping,
@@ -47,6 +49,10 @@ import type {
   GradeLevel,
   GradingScale,
   Guardian,
+  GuardianChildDetailResponse,
+  GuardianChildTile,
+  GuardianReconcileReport,
+  GuardianVisibilityFlags,
   Invoice,
   InvoiceStatus,
   JournalEntry,
@@ -54,7 +60,9 @@ import type {
   ManagedUserInput,
   OnboardSchoolInput,
   OnboardSchoolResult,
+  PrimaryGuardianRole,
   Profile,
+  RelationshipType,
   Role,
   RoleAssignmentInput,
   SchoolDirectoryEntry,
@@ -62,6 +70,8 @@ import type {
   SettleInvoicesResult,
   SettleableInvoice,
   Student,
+  StudentGuardianLink,
+  StudentGuardiansResponse,
   Subject,
   Tenant,
   UserBranchRole,
@@ -73,6 +83,7 @@ import type {
 } from '@/types/types';
 import { supabase } from '@/lib/supabase';
 import { functionErrorMessage } from '@/lib/function-error';
+import { extractParErrorCode, PAR_ERROR_COPY, ParApiError } from '@/lib/par-errors';
 import {
   extractWalletErrorCode,
   retryIdempotentWalletMutation,
@@ -183,10 +194,12 @@ export async function updateProfile(id: string, patch: Partial<Profile>): Promis
   if (error) fail(describeError(error));
 }
 
-export async function fetchRoles(): Promise<Role[]> {
-  const { data, error } = await supabase
+export async function fetchRoles(tenantId?: string): Promise<Role[]> {
+  const base = supabase
     .from('roles')
-    .select('id, tenant_id, name, scope_level, permissions, is_system, created_at')
+    .select('id, tenant_id, name, scope_level, permissions, is_system, created_at');
+  const scoped = tenantId ? base.eq('tenant_id', tenantId) : base;
+  const { data, error } = await scoped
     .order('is_system', { ascending: false })
     .order('name', { ascending: true })
     .limit(LIST_LIMIT);
@@ -1580,4 +1593,215 @@ export async function fetchFeePaymentById(paymentId: string): Promise<FeePayment
     .maybeSingle();
   if (error) return null;
   return (data as FeePayment | null) ?? null;
+}
+
+/* ------------------------------------------------------------------ */
+/* Parents & Guardians (Module 5 - PAR)                                */
+/* ------------------------------------------------------------------ */
+
+function throwParError(error: { message?: string; status?: number } | null): never {
+  const code = extractParErrorCode(error);
+  const message =
+    code !== 'UNKNOWN'
+      ? PAR_ERROR_COPY[code]
+      : error?.message?.trim() || PAR_ERROR_COPY.UNKNOWN;
+  throw new ParApiError(code, message, error?.status);
+}
+
+export async function fetchMyParentProfile(): Promise<Guardian | null> {
+  const { data, error } = await supabase.rpc('get_my_parent_profile');
+  if (error) throwParError(error);
+  return (data as Guardian | null) ?? null;
+}
+
+export async function fetchMyChildren(): Promise<GuardianChildTile[]> {
+  const { data, error } = await supabase.rpc('list_my_children');
+  if (error) throwParError(error);
+  return rows(data as GuardianChildTile[]);
+}
+
+export async function fetchMyChildDetail(studentId: string): Promise<GuardianChildDetailResponse> {
+  const { data, error } = await supabase.rpc('get_my_child_detail', {
+    p_student_id: studentId,
+  });
+  if (error) throwParError(error);
+  return data as GuardianChildDetailResponse;
+}
+
+export async function fetchGuardiansForStudent(studentId: string): Promise<StudentGuardiansResponse> {
+  const { data, error } = await supabase.rpc('list_guardians_for_student', {
+    p_student_id: studentId,
+  });
+  if (error) throwParError(error);
+  const res = data as StudentGuardiansResponse;
+  return {
+    student: res.student,
+    links: Array.isArray(res.links) ? res.links : [],
+    has_primary_fee_payer: Boolean(res.has_primary_fee_payer),
+    has_primary_communication: Boolean(res.has_primary_communication),
+  };
+}
+
+export async function fetchAdminParents(params?: {
+  search?: string;
+  limit?: number;
+  offset?: number;
+}): Promise<AdminParentListResponse> {
+  const { data, error } = await supabase.rpc('list_admin_parents', {
+    p_search: params?.search?.trim() || null,
+    p_limit: params?.limit ?? 25,
+    p_offset: params?.offset ?? 0,
+  });
+  if (error) throwParError(error);
+  const res = (data as AdminParentListResponse | null) ?? { items: [], total_count: 0 };
+  return {
+    items: Array.isArray(res.items) ? res.items : [],
+    total_count: Number(res.total_count ?? 0),
+  };
+}
+
+export async function fetchAdminParentDetail(parentId: string): Promise<AdminParentDetailResponse> {
+  const { data, error } = await supabase.rpc('get_admin_parent_detail', {
+    p_parent_id: parentId,
+  });
+  if (error) throwParError(error);
+  const res = data as AdminParentDetailResponse;
+  return {
+    guardian: res.guardian,
+    wallet: res.wallet ?? null,
+    children: Array.isArray(res.children) ? res.children : [],
+  };
+}
+
+export async function createGuardianProfile(params: {
+  firstName: string;
+  lastName: string;
+  phone: string;
+  email: string;
+  occupation?: string | null;
+  employer?: string | null;
+  address?: string | null;
+  userId?: string | null;
+}): Promise<Guardian> {
+  const { data, error } = await supabase.rpc('create_guardian_profile', {
+    p_first_name: params.firstName.trim(),
+    p_last_name: params.lastName.trim(),
+    p_phone: params.phone.trim(),
+    p_email: params.email.trim(),
+    p_occupation: params.occupation?.trim() || null,
+    p_employer: params.employer?.trim() || null,
+    p_address: params.address?.trim() || null,
+    p_user_id: params.userId ?? null,
+  });
+  if (error) throwParError(error);
+  return data as Guardian;
+}
+
+export async function updateGuardianProfile(params: {
+  parentId: string;
+  firstName?: string;
+  lastName?: string;
+  phone?: string;
+  email?: string;
+  occupation?: string | null;
+  employer?: string | null;
+  address?: string | null;
+}): Promise<Guardian> {
+  const { data, error } = await supabase.rpc('update_guardian_profile', {
+    p_parent_id: params.parentId,
+    p_first_name: params.firstName?.trim() ?? null,
+    p_last_name: params.lastName?.trim() ?? null,
+    p_phone: params.phone?.trim() ?? null,
+    p_email: params.email?.trim() ?? null,
+    p_occupation: params.occupation ?? null,
+    p_employer: params.employer ?? null,
+    p_address: params.address ?? null,
+  });
+  if (error) throwParError(error);
+  return data as Guardian;
+}
+
+export async function linkGuardianToStudent(params: {
+  studentId: string;
+  parentId: string;
+  relationship: RelationshipType;
+  isPrimaryFeePayer?: boolean;
+  isPrimaryCommunication?: boolean;
+  flags?: Partial<GuardianVisibilityFlags>;
+}): Promise<StudentGuardianLink> {
+  const { data, error } = await supabase.rpc('link_guardian', {
+    p_student_id: params.studentId,
+    p_parent_id: params.parentId,
+    p_relationship: params.relationship,
+    p_is_primary_fee_payer: Boolean(params.isPrimaryFeePayer),
+    p_is_primary_communication: Boolean(params.isPrimaryCommunication),
+    p_can_view_grades: params.flags?.can_view_grades ?? true,
+    p_can_view_attendance: params.flags?.can_view_attendance ?? true,
+    p_can_view_finance: params.flags?.can_view_finance ?? true,
+    p_can_view_behavior: params.flags?.can_view_behavior ?? true,
+    p_is_financial_guardian: params.flags?.is_financial_guardian ?? false,
+  });
+  if (error) throwParError(error);
+  return data as StudentGuardianLink;
+}
+
+export async function updateGuardianLinkFlags(params: {
+  studentId: string;
+  parentId: string;
+  flags: Partial<GuardianVisibilityFlags>;
+}): Promise<StudentGuardianLink> {
+  const { data, error } = await supabase.rpc('update_guardian_flags', {
+    p_student_id: params.studentId,
+    p_parent_id: params.parentId,
+    p_can_view_grades: params.flags.can_view_grades ?? null,
+    p_can_view_attendance: params.flags.can_view_attendance ?? null,
+    p_can_view_finance: params.flags.can_view_finance ?? null,
+    p_can_view_behavior: params.flags.can_view_behavior ?? null,
+    p_is_financial_guardian: params.flags.is_financial_guardian ?? null,
+  });
+  if (error) throwParError(error);
+  return data as StudentGuardianLink;
+}
+
+export async function transferPrimaryGuardianRole(params: {
+  studentId: string;
+  role: PrimaryGuardianRole;
+  toParentId: string;
+}): Promise<void> {
+  const { error } = await supabase.rpc('transfer_primary_role', {
+    p_student_id: params.studentId,
+    p_role: params.role,
+    p_to_parent_id: params.toParentId,
+  });
+  if (error) throwParError(error);
+}
+
+export async function revokeGuardianLinkAccess(params: {
+  studentId: string;
+  parentId: string;
+  reason: string;
+}): Promise<void> {
+  const { error } = await supabase.rpc('revoke_guardian_access', {
+    p_student_id: params.studentId,
+    p_parent_id: params.parentId,
+    p_reason: params.reason.trim(),
+  });
+  if (error) throwParError(error);
+}
+
+export async function unlinkGuardianLink(params: {
+  studentId: string;
+  parentId: string;
+}): Promise<void> {
+  const { error } = await supabase.rpc('unlink_guardian', {
+    p_student_id: params.studentId,
+    p_parent_id: params.parentId,
+  });
+  if (error) throwParError(error);
+}
+
+export async function reconcileGuardians(): Promise<GuardianReconcileReport> {
+  const { data, error } = await supabase.rpc('reconcile_guardians');
+  if (error) throwParError(error);
+  return data as GuardianReconcileReport;
 }

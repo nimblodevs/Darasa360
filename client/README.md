@@ -1,241 +1,182 @@
-# Welcome to Your Miaoda Project
+# Darasa360° — School Management Platform
 
-## Project Info
+Multi-tenant school operations, academics, finance, prepaid family wallets, boarding, co-curricular, and guardian portal platform built with React, TypeScript, Vite, Tailwind CSS, TanStack Query, and Supabase.
 
 ## Project Directory
 
-```
-├── README.md # Documentation
-├── components.json # Component library configuration
-├── .env.example # Environment variable template
-├── index.html # Entry file
-├── package.json # Package management
-├── public # Static resources directory
-│   ├── favicon.png # Icon
-│   └── images # Image resources
-├── src # Source code directory
-│   ├── App.tsx # Entry file
-│   ├── components # Components directory
-│   ├── context # Context directory
-│   ├── db # Database configuration directory
-│   ├── hooks # Common hooks directory
-│   ├── index.css # Global styles
-│   ├── layout # Layout directory
-│   ├── lib # Utility library directory
-│   ├── main.tsx # Entry file
-│   ├── routes.tsx # Routing configuration
-│   ├── pages # Pages directory
-│   ├── services # Database interaction directory
-│   ├── types # Type definitions directory
-├── tsconfig.app.json # TypeScript frontend configuration file
-├── tsconfig.json # TypeScript configuration file
-├── tsconfig.node.json # TypeScript Node.js configuration file
-└── vite.config.ts # Vite configuration file
+```text
+darasa360/
+├── package.json                  # Workspace scripts (dev, build, lint, preview)
+├── AGENTS.md                     # Schema migration & verification rules
+└── client/
+    ├── README.md                 # Application & backend documentation
+    ├── components.json           # shadcn/ui configuration
+    ├── .env.example              # Frontend environment template
+    ├── index.html                # HTML entry point
+    ├── package.json              # Client scripts (dev, build, typecheck, test, lint, db:push, seed)
+    ├── scripts/
+    │   └── seed-auth-users.mjs   # Supabase Auth seeder for demo school admins & platform admin
+    ├── supabase/
+    │   ├── config.toml           # Local Supabase CLI config
+    │   ├── seed.sql              # Idempotent demo data (10 schools, Cedar Grove Schools full fixtures)
+    │   └── migrations/           # Ordered PostgreSQL schema, RLS & RPC migrations
+    └── src/
+        ├── App.tsx               # App shell, QueryClient & Router
+        ├── routes.tsx            # Route registry
+        ├── components/           # UI primitives & domain components (parents, wallets, dashboard, etc.)
+        ├── contexts/             # AuthContext & WorkspaceContext (tenant/branch scoping & RBAC)
+        ├── hooks/                # Reusable React hooks
+        ├── layout/               # Sidebar & AppLayout
+        ├── lib/                  # Supabase client, mock-supabase fallback, API wrappers, permissions & errors
+        ├── pages/                # Feature & portal pages
+        ├── stores/               # Zustand UI store
+        └── types/                # Shared TypeScript definitions
 ```
 
 ## Tech Stack
 
-Vite, TypeScript, React, Supabase
+- **Frontend**: React 19, Vite, TypeScript, Tailwind CSS v4, shadcn/ui, TanStack Query v5, Recharts, Lucide Icons
+- **Backend / Database**: Supabase (PostgreSQL, Row-Level Security, SECURITY DEFINER RPCs, Supabase Auth)
+- **Local Fallback & Testing**: Local stateful `mock-supabase.ts` when Supabase env vars are omitted, Vitest + React Testing Library
 
-## Development Guidelines
+## Local Development
 
-### How to edit code locally?
+### Prerequisites
 
-You can choose [VSCode](https://code.visualstudio.com/Download) or any IDE you prefer. The only requirement is to have Node.js and npm installed.
+- Node.js `>= 20`
+- npm `>= 10`
 
-### Environment Requirements
+### Run the App
 
-```
-# Node.js ≥ 20
-# npm ≥ 10
-Example:
-# node -v   # v20.18.3
-# npm -v    # 10.8.2
-```
+From the repository root:
 
-### Installing Node.js on Windows
-
-```
-# Step 1: Visit the Node.js official website: https://nodejs.org/, click download. The website will automatically suggest a suitable version (32-bit or 64-bit) for your system.
-# Step 2: Run the installer: Double-click the downloaded installer to run it.
-# Step 3: Complete the installation: Follow the installation wizard to complete the process.
-# Step 4: Verify installation: Open Command Prompt (cmd) or your IDE terminal, and type `node -v` and `npm -v` to check if Node.js and npm are installed correctly.
+```bash
+npm install
+npm run dev
 ```
 
-### Installing Node.js on macOS
+Or targeting the `client` workspace directly:
 
-```
-# Step 1: Using Homebrew (Recommended method): Open Terminal. Type the command `brew install node` and press Enter. If Homebrew is not installed, you need to install it first by running the following command in Terminal:
-/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
-Alternatively, use the official installer: Visit the Node.js official website. Download the macOS .pkg installer. Open the downloaded .pkg file and follow the prompts to complete the installation.
-# Step 2: Verify installation: Open Command Prompt (cmd) or your IDE terminal, and type `node -v` and `npm -v` to check if Node.js and npm are installed correctly.
-```
-
-### After installation, follow these steps:
-
-```
-# Step 1: Download the code package
-# Step 2: Extract the code package
-# Step 3: Open the code package with your IDE and navigate into the code directory
-# Step 4: In the IDE terminal, run the command to install dependencies: npm i
-# Step 5: In the IDE terminal, run the command to start the development server: npm run dev -- --host 127.0.0.1
-# Step 6: if step 5 failed, try this command to start the development server: npx vite --host 127.0.0.1
+```bash
+npm --workspace=client run dev
+npm --workspace=client run typecheck
+npm --workspace=client run lint
+npm --workspace=client run test
+npm --workspace=client run build
 ```
 
-### How to develop backend services?
+When `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` are not configured, the client automatically runs against `src/lib/mock-supabase.ts` with pre-seeded demo tenants, roles, invoices, wallets, and guardian links.
 
-Copy `.env.example` to `.env.local` and set `VITE_SUPABASE_URL` and
-`VITE_SUPABASE_ANON_KEY` from your Supabase project settings. Do not commit
-`.env.local`. If you need a database, use the official Supabase service.
+### Environment Variables
 
-For hosted Supabase email confirmation, configure a verified SMTP provider in
-the project dashboard. The settings in `supabase/config.toml` apply only to
-a local Supabase stack and do not change hosted project email limits.
+For hosted Supabase, set frontend variables in `client/.env.local` (or root `.env`, never commit secrets):
 
-### Apply the school schema and seed data
+- `VITE_SUPABASE_URL` — Supabase project URL (`https://<project-ref>.supabase.co`)
+- `VITE_SUPABASE_ANON_KEY` — Supabase public anon key
 
-The migrations are in the standard `supabase/migrations` folder and must be
-deployed in timestamp order. Supabase CLI v3 targets local projects by default,
-so the database scripts explicitly target the linked hosted project:
+For remote database migrations and auth seeding:
 
-```powershell
+- `SUPABASE_ACCESS_TOKEN` — Supabase CLI access token (or `npx supabase login`)
+- `SUPABASE_URL` — Supabase project URL
+- `SUPABASE_SERVICE_ROLE_KEY` — Service-role key used strictly by `scripts/seed-auth-users.mjs`
+- Optional platform admin seeding: `PLATFORM_ADMIN_EMAIL`, `PLATFORM_ADMIN_FIRST_NAME`, `PLATFORM_ADMIN_LAST_NAME`
+
+## Database Migrations & Seeding
+
+Migrations live in `client/supabase/migrations/` and run in timestamp order:
+
+1. `20261121170000_create_profiles.sql`
+2. `20261121171000_create_school_schema.sql`
+3. `20261129135416_create_cocurricular_module.sql`
+4. `20261129135421_refresh_cocurricular_api_schema.sql`
+5. `20261129182000_create_accounting_foundation.sql`
+6. `20261129193000_create_boarding_foundation.sql`
+7. `20261129193005_refresh_boarding_api_schema.sql`
+8. `20261201032500_grant_school_admin_all_modules.sql`
+9. `20261202031500_create_wallets_module.sql`
+10. `20261202060000_allow_preledger_invoice_payments.sql`
+11. `20261202090000_create_parents_guardians_module.sql`
+
+Apply migrations and sync seed data to the linked hosted project from `client/` (or via `--workspace=client`):
+
+```bash
 npx supabase login
 npx supabase link --project-ref YOUR_PROJECT_REF
-npm run seed
+npm --workspace=client run db:push   # Apply pending migrations only
+npm --workspace=client run seed      # Apply migrations + seed auth accounts + push supabase/seed.sql
 ```
 
-Use only the 20-character project reference before `.supabase.co` in
-`VITE_SUPABASE_URL`—omit `https://` and `.supabase.co`. For example,
-`https://abcdefghijklmnopqrst.supabase.co` maps to
-`abcdefghijklmnopqrst`. The CLI requires the project's database password for
-remote migrations; enter it when prompted, and do not put it in source control.
-Review and confirm both hosted operations when the CLI prompts. `npm run seed`
-applies migrations, creates missing Auth users, and then applies the configured
-`supabase/seed.sql`. Use `npm run db:push` if you only want to apply migrations.
-Automatic local seeding is disabled because the SQL fixtures depend on Auth
-profiles; the `seed` command explicitly applies them to the linked project
-after creating those profiles.
+### Seed Data Overview
 
-The idempotent SQL seed uses the ten schools listed in
-`src/tasks/onboard-10-schools.log`. It creates tenants, branches, administrator
-roles, and assignments, plus demo curricula, grading, academic calendars,
-classrooms, students, enrollments, invoices, and audit entries. Student records
-are explicitly synthetic and use `DEMO-` admission numbers; do not treat them
-as real student data.
+`client/supabase/seed.sql` is idempotent and seeds ten demo schools (including **Cedar Grove Schools** with complete data across organization, branches, role templates, users, curricula, grade levels, academic calendar, classrooms, students, enrollments, co-curricular activities, boarding hostels/beds, fee structures/invoices/payments, accounting journals, prepaid guardian wallets, and parent-guardian links). Demo students use synthetic `DEMO-` admission numbers.
 
-The all-in-one `npm run seed` command requires the hosted project URL and
-service-role key in `.env` or the process environment. The Auth seeder loads
-`.env` and accepts `VITE_SUPABASE_URL` as the project URL:
+The Auth seeder (`scripts/seed-auth-users.mjs`) skips existing users, creates missing accounts with confirmed email, and stores generated demo passwords locally in git-ignored `client/seed-auth-credentials.local.json`.
 
-```powershell
-$env:SUPABASE_URL = "https://your-project.supabase.co"
-$env:SUPABASE_SERVICE_ROLE_KEY = "your-service-role-key"
-```
-
-The Auth seeder skips existing users and creates new accounts with email
-already confirmed, so it does not send confirmation emails. It writes generated
-passwords to the git-ignored `seed-auth-credentials.local.json`; handle that
-file as sensitive and distribute credentials securely. `npm run seed:auth`
-can be run separately to create accounts only. The SQL fixtures require all
-ten school administrator profiles, so `seed:platform-admin` alone is not
-sufficient. Never put the service-role key or generated credentials in source
-control.
-
-To create a separate platform administrator in the same run, also set
-`PLATFORM_ADMIN_EMAIL`, `PLATFORM_ADMIN_FIRST_NAME`, and
-`PLATFORM_ADMIN_LAST_NAME`. The script only creates a new Auth user; if that
-email already belongs to a non-platform user, it stops without elevating the
-existing account. A platform administrator can view the school directory,
-switch schools, and onboard schools; school seed accounts remain tenant admins.
-Run `npm run seed:platform-admin` to create only the platform account, or
-`npm run seed:auth` to create it alongside any missing school administrator
-accounts. These account-only commands do not run the SQL fixtures.
-
-```powershell
-$env:PLATFORM_ADMIN_EMAIL = "admin@example.com"
-$env:PLATFORM_ADMIN_FIRST_NAME = "Platform"
-$env:PLATFORM_ADMIN_LAST_NAME = "Administrator"
-npm run seed:platform-admin
-```
-
-If the seeder reports that `public.profiles` is missing from the schema cache,
-check the hosted database in the SQL Editor:
-
-```sql
-select to_regclass('public.profiles');
-```
-
-If that returns `null`, apply the migrations above in order. If it returns
-`public.profiles`, refresh PostgREST and retry:
+If PostgREST reports a missing table or column in the schema cache after manual SQL changes, refresh the schema cache:
 
 ```sql
 notify pgrst, 'reload schema';
 ```
 
-`public` is exposed by default in Supabase. If PostgREST still cannot find the
-table after the cache reload, verify that `public` remains in the project's
-Data API exposed schemas and that the migration's grants were applied.
+## Roles & Access Scopes
 
-## Finance foundation
+- **Platform Admin (`is_platform_admin`)**: Creates/suspends schools, switches tenant context, views cross-school directories, and accesses reconciliation & hard-unlink tools.
+- **School Admin / Principal (`ADMIN`)**: Full tenant-wide administration across staff, roles, academics, students, guardians, finance, boarding, and reports.
+- **Class Teacher (`CLASS_TEACHER`)**: Stream-level student attendance, behaviour, and report card approvals.
+- **Subject Teacher (`SUBJECT_TEACHER`)**: Exam marks and SBA outcomes for assigned subjects and streams.
+- **Bursar (`BURSAR`)**: Fee structures, invoices, ledger adjustments, M-Pesa/fee payments, guardian wallets (`WALLET_READ_ALL`, `WALLET_CREDIT`, `WALLET_DEBIT`), and guardian linking/transfers.
+- **Parent / Guardian (`PARENT`)**: Guardian portal (`/profile`, `/profile/children`, `/wallet`) scoped strictly to active non-revoked linked children and visibility flags.
+- **Student (`SELF`)**: Self-scoped timetable, results, and attendance.
 
-The accounting foundation is managed by
-`supabase/migrations/20261129182000_create_accounting_foundation.sql`. It adds
-school-scoped fiscal years and periods, a seeded chart of accounts, cost
-centres, immutable double-entry journals, and durable fee-payment records.
-Issuing a fee invoice posts its receivable and generic fees income; recording a
-payment stores its method and optional reference and posts the settlement and
-receivable entries atomically. The Fees screen requires the `invoices`
-permission, while ledger data is readable by staff granted the `finance`
-permission.
+## Core Feature Modules
 
-The ledger currency is taken from the school's first branch, with KES as the
-fallback. Currency conversion is not supported. Existing aggregate payment
-balances are not reconstructed as historical payments. Outstanding invoices
-that predate the ledger require an accountant-approved opening-balance
-conversion before new payments can be recorded; complete that conversion
-before relying on ledger reports.
+### Dashboard & Fee Analytics
 
-## Co-curricular activities
+- Live KPI cards (**Students on roll**, **Classrooms**, **Fees billed**, **Outstanding**) compute insights directly from database enrollments, fee payments, due dates, and branch currency settings with semantic status icons.
+- **Fee collection** summary aligns Collected, Outstanding, and Total billed figures dynamically.
 
-The co-curricular schema is managed by
-`supabase/migrations/20261129120000_create_cocurricular_module.sql`. It adds
-school- and branch-scoped activities, their academic-term links, assigned staff,
-term memberships, sessions and attendance, events and participants, and
-achievements. Row-level policies use the `cocurricular` role permission; staff
-assigned to an activity can manage its terms, memberships, sessions, attendance,
-events, and achievements. Membership creation requires an active student, a
-scheduled activity term, and available capacity.
+### Finance Foundation
 
-The first UI slice is available under **Student life → Activities**. Admins and
-staff with the `cocurricular` permission can create activities, schedule terms,
-and enrol or withdraw active students. The migration must be applied before
-using this page. The demo seed creates four sample activities per demo branch,
-term history and memberships, plus a session, attendance, event, participants,
-and an achievement for each sample activity.
+Managed by `20261129182000_create_accounting_foundation.sql` and `20261202060000_allow_preledger_invoice_payments.sql`:
 
-Student/parent portals, session and event management screens, attendance entry,
-reports, report-card integration, and event notifications are not yet wired to
-the app. Parent visibility also needs a parent-to-student relationship, which
-is not part of the current identity schema. Fee collection is managed
-separately and is not part of the co-curricular module.
+- School-scoped fiscal years/periods, chart of accounts, cost centres, immutable double-entry journals, and fee payment records.
+- Issuing an invoice posts receivable and fee income journals; recording cash, bank, or M-Pesa payments posts settlements atomically (with support for pre-ledger invoices).
+- Branch currency (default `KES`) is used consistently across ledgers and wallets.
 
-## Boarding foundation
+### Student & Guardian Wallets (`WAL`)
 
-The optional boarding foundation is managed by
-`supabase/migrations/20261129193000_create_boarding_foundation.sql`. It adds
-school-level enablement, single-gender hostels, rooms and beds, full-boarder and
-day-student profiles, bed allocation history, and hostel staff assignments.
-Active occupancy is derived from allocations; allocation changes and setup
-actions are audited. Staff with the Boarding permission are limited to their
-assigned hostels, while tenant-wide Boarding access is required to enable the
-module and manage hostel and staff setup.
+Managed by `20261202031500_create_wallets_module.sql`:
 
-The first UI slice is available under **Student life → Boarding**. It supports
-module enablement, hostel and room setup, bed status, student profiles,
-allocations and transfers, bed swaps, and staff assignments. Day-only schools
-can leave Boarding disabled. Weekly boarding, roll calls, exeats, fees, property
-tracking, incidents, maintenance, parent/student views, and reports are not yet
-implemented. Apply the migration before using the page; do not enable Boarding
-until the school has granted the module permission to the appropriate roles.
+- Prepaid family wallets with integer minor-unit (`cents`) arithmetic, append-only `wallet_transactions` ledger, idempotent `settle_invoices_from_wallet` and `admin_adjust_wallet` RPCs, and active + `is_financial_guardian` enforcement.
+- **Routes**:
+  - `/wallet` — Guardian wallet overview (`WALLET_READ_OWN`)
+  - `/wallet/transactions` — Cursor-paginated ledger with CSV export (`WALLET_READ_OWN`)
+  - `/wallet/settle` — Multi-invoice wallet settlement flow (`WALLET_SETTLE_OWN`)
+  - `/admin/wallets` — School guardian wallet directory (`WALLET_READ_ALL`)
+  - `/admin/wallets/:parentId` — Guardian wallet detail & transaction ledger (`WALLET_READ_ALL`)
+  - `/admin/wallets/:parentId/credit` & `/debit` — Audited manual wallet adjustments (`WALLET_CREDIT`, `WALLET_DEBIT`)
+  - `/admin/wallets/reconcile` — Platform Admin read-only ledger vs cache drift diagnostics (`WALLET_RECONCILE`)
 
-## Learn More
+### Parents & Guardians (`PAR`)
+
+Managed by `20261202090000_create_parents_guardians_module.sql`:
+
+- Extends `guardians` (`occupation`, `employer`, `address`) and `guardian_students` (`relationship_type` enum, `is_primary_communication`, `is_primary_fee_payer`, `can_view_grades`, `can_view_attendance`, `can_view_finance`, `can_view_behavior`, `is_financial_guardian`, `access_revoked_at`, `revoked_reason`).
+- **Domain Invariants**:
+  - Partial unique indexes enforce at most one active `is_primary_fee_payer` and one active `is_primary_communication` per student.
+  - Primary roles cannot be revoked directly—they must be transferred to another guardian first (`transfer_primary_role`).
+  - Revocation is terminal and immutable (`student_parents_no_unrevoke` trigger clears all flags and sets `access_revoked_at`).
+  - Clear separation between `can_view_finance` (read-only statements) and `is_financial_guardian` (payment/wallet agency).
+- **Routes**:
+  - `/profile` — Guardian contact & metadata self-service (`PAR_READ_OWN`)
+  - `/profile/children` — Active linked children with strict visibility-flag tile omission (`PAR_READ_OWN`)
+  - `/profile/children/:studentId` — Child detail & conditional finance settlement (`PAR_READ_OWN`)
+  - `/admin/students/:studentId/guardians` — Student guardians management, primary transfer & revocation modal (`PAR_READ_ALL`)
+  - `/admin/students/:studentId/guardians/link` — Search/create parent + link with student-name confirmation guardrail (`PAR_LINK`)
+  - `/admin/parents` — Searchable parent directory & creation (`PAR_READ_ALL`)
+  - `/admin/parents/:parentId` — Parent detail, wallet summary & linked students (`PAR_READ_ALL`)
+
+### Co-curricular & Boarding
+
+- **Co-curricular** (`20261129135416_create_cocurricular_module.sql`): School/branch activities, term memberships, staff assignments, attendance sessions, events, and achievements under **Student life → Activities**.
+- **Boarding** (`20261129193000_create_boarding_foundation.sql`): Optional school-level enablement, single-gender hostels, rooms/beds, day/boarder profiles, allocations, transfers, bed swaps, and hostel staff assignments under **Boarding**.

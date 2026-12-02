@@ -30,7 +30,7 @@ const FloatingInput = React.forwardRef<HTMLInputElement, FloatingInputProps>(
     return (
       <div className={cn('group relative', containerClassName)}>
         {startIcon ? (
-          <span className="pointer-events-none absolute left-3.5 top-1/2 z-10 -translate-y-1/2 text-muted transition-colors group-focus-within:text-forest">
+          <span className="pointer-events-none absolute left-3.5 top-1/2 z-10 -translate-y-1/2 text-muted-foreground transition-colors group-focus-within:text-forest">
             {startIcon}
           </span>
         ) : null}
@@ -56,7 +56,7 @@ const FloatingInput = React.forwardRef<HTMLInputElement, FloatingInputProps>(
         <label
           htmlFor={inputId}
           className={cn(
-            'pointer-events-none absolute top-1/2 z-10 -translate-y-1/2 px-1 text-sm text-muted transition-all duration-150',
+            'pointer-events-none absolute top-1/2 z-10 -translate-y-1/2 px-1 text-sm text-muted-foreground transition-all duration-150',
             startIcon ? 'left-9' : 'left-3',
             labelBgClassName,
             'peer-focus:top-0 peer-focus:left-3 peer-focus:text-xs peer-focus:font-medium peer-focus:text-forest',

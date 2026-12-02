@@ -16,21 +16,24 @@ import {
   Settings,
   ShieldCheck,
   Trophy,
+  User,
   Users,
   Wallet,
 } from 'lucide-react';
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
 import { useWorkspace } from '@/contexts/WorkspaceContext';
+import { hasParPermission } from '@/lib/par-permissions';
 import { cn } from '@/lib/utils';
 import { hasWalletPermission } from '@/lib/wallet-permissions';
 import { useUiStore } from '@/stores/useUiStore';
-import type { ModuleKey, WalletPermission } from '@/types/types';
+import type { GuardianPermission, ModuleKey, WalletPermission } from '@/types/types';
 
 interface NavItem {
   label: string;
   to: string;
   module?: ModuleKey;
   walletPermission?: WalletPermission;
+  parPermission?: GuardianPermission;
   icon: typeof LayoutDashboard;
   platformOnly?: boolean;
   exact?: boolean;
@@ -82,6 +85,7 @@ const NAV_GROUPS: NavGroup[] = [
     label: 'Students',
     items: [
       { label: 'Student Records', to: '/students', module: 'students', icon: Users },
+      { label: 'Parents & Guardians', to: '/admin/parents', parPermission: 'PAR_READ_ALL', icon: Users },
       { label: 'Enrollments', to: '/enrollments', module: 'enrollments', icon: ClipboardList },
     ],
   },
@@ -108,8 +112,10 @@ const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
-    label: 'Guardian Wallet',
+    label: 'Guardian Portal',
     items: [
+      { label: 'My Profile', to: '/profile', parPermission: 'PAR_READ_OWN', icon: User, exact: true },
+      { label: 'My Children', to: '/profile/children', parPermission: 'PAR_READ_OWN', icon: Users },
       { label: 'My Wallet', to: '/wallet', walletPermission: 'WALLET_READ_OWN', icon: Wallet, exact: true },
       {
         label: 'Transactions',
@@ -160,6 +166,7 @@ function NavList({
   const {
     can,
     canWallet,
+    canPar,
     canManageTenantModule,
     guardian,
     isAdmin,
@@ -190,6 +197,20 @@ function NavList({
                   );
               if (!allowed) return false;
             }
+            if (item.parPermission) {
+              const allowed = canPar
+                ? canPar(item.parPermission)
+                : hasParPermission(
+                    {
+                      isPlatformAdmin: Boolean(isPlatformAdmin),
+                      isAdmin: Boolean(isAdmin),
+                      can,
+                      hasOwnProfile: Boolean(guardian),
+                    },
+                    item.parPermission
+                  );
+              if (!allowed) return false;
+            }
             if (item.module) {
               if (!can(item.module)) return false;
               if (
@@ -208,7 +229,7 @@ function NavList({
               : item
           ),
       })).filter((group) => group.items.length > 0),
-    [boardingEnabled, can, canWallet, canManageTenantModule, guardian, isAdmin, isPlatformAdmin]
+    [boardingEnabled, can, canWallet, canPar, canManageTenantModule, guardian, isAdmin, isPlatformAdmin]
   );
 
   return (

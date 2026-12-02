@@ -30,7 +30,8 @@
   --color-sidebar: #0f3325;
   --color-deep: #0b261b;
   --color-ink: #141d19;
-  --color-muted: #526059;
+  --color-ink-muted: #526059;
+  --color-muted: var(--color-soft);
   --color-line: #d4dfd8;
   --color-line-soft: #e5ece7;
   --color-line-strong: #bccbc2;
@@ -61,7 +62,7 @@
   --color-primary-foreground: var(--color-on-forest);
   --color-secondary: var(--color-soft);
   --color-secondary-foreground: var(--color-ink);
-  --color-muted-foreground: var(--color-muted);
+  --color-muted-foreground: var(--color-ink-muted);
   --color-accent-foreground: var(--color-on-accent);
   --color-destructive: var(--color-error);
   --color-destructive-foreground: var(--color-on-error);
@@ -159,7 +160,9 @@ html[data-theme="dark"] {
   --color-sidebar: #101715;
   --color-deep: #e7ecea;
   --color-ink: #e7ecea;
-  --color-muted: #99a8a1;
+  --color-ink-muted: #99a8a1;
+  --color-muted: var(--color-soft);
+  --color-muted-foreground: var(--color-ink-muted);
   --color-line: #2c3833;
   --color-line-soft: #222c28;
   --color-line-strong: #3b4a44;
@@ -235,7 +238,7 @@ html[data-theme="dark"] [class~="bg-[#f0f4ed]"] {
 
 html[data-theme="dark"] [class~="text-[#66756b]"],
 html[data-theme="dark"] [class~="text-[#63746a]"] {
-  color: var(--color-muted);
+  color: var(--color-ink-muted);
 }
 
 .outfit-font {
@@ -382,6 +385,15 @@ html[data-theme="dark"] .admission-status-pending {
   .album-card:hover {
     border-color: var(--color-line-strong);
     box-shadow: 0 8px 24px -6px rgb(20 29 25 / 0.08), 0 2px 6px -2px rgb(20 29 25 / 0.04);
+  }
+
+  html[data-theme="dark"] .paper-surface,
+  html[data-theme="dark"] .album-card {
+    box-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.35), 0 1px 3px 0 rgb(0 0 0 / 0.25);
+  }
+
+  html[data-theme="dark"] .album-card:hover {
+    box-shadow: 0 10px 26px -6px rgb(0 0 0 / 0.48), 0 3px 8px -2px rgb(0 0 0 / 0.3);
   }
 
   .seal-stamp {

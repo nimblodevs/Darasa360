@@ -26,14 +26,22 @@ import {
   YAxis,
 } from 'recharts';
 import {
+  AlertTriangle,
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
   ArrowUpRight,
+  CheckCircle2,
+  Clock,
   DoorOpen,
+  Gauge,
   Receipt,
+  TrendingUp,
+  UserCheck,
+  UserPlus,
   Users,
   Wallet,
+  type LucideIcon,
 } from 'lucide-react';
 import { PageHeader } from '@/components/common/PageHeader';
 import { LoadingBlock } from '@/components/common/EmptyState';
@@ -41,11 +49,20 @@ import { StatusBadge, INVOICE_STATUS_TONE } from '@/components/common/StatusBadg
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { fetchAuditLogs, fetchClassrooms, fetchInvoices, fetchStudents } from '@/lib/api';
+import {
+  fetchAuditLogs,
+  fetchClassrooms,
+  fetchEnrollments,
+  fetchFeePayments,
+  fetchInvoices,
+  fetchStudents,
+} from '@/lib/api';
 import {
   formatCurrency,
   formatDateTime,
+  formatNumber,
   INVOICE_STATUS_LABEL,
+  isPastDue,
   outstanding,
   STUDENT_STATUS_LABEL,
 } from '@/lib/format';
@@ -53,6 +70,8 @@ import { ALL_BRANCHES, inScope, useWorkspace } from '@/contexts/WorkspaceContext
 import type {
   AuditLog,
   Classroom,
+  Enrollment,
+  FeePayment,
   Invoice,
   InvoiceStatus,
   Student,
@@ -67,12 +86,12 @@ const invoiceFilterSchema = z.object({
 type InvoiceFilterValues = z.infer<typeof invoiceFilterSchema>;
 
 const CHART_COLORS = [
-  'hsl(var(--chart-1))',
-  'hsl(var(--chart-2))',
-  'hsl(var(--chart-3))',
-  'hsl(var(--chart-4))',
-  'hsl(var(--chart-5))',
-  'hsl(var(--muted-foreground))',
+  'var(--color-chart-1)',
+  'var(--color-chart-2)',
+  'var(--color-chart-3)',
+  'var(--color-chart-4)',
+  'var(--color-chart-5)',
+  'var(--color-muted-foreground)',
 ];
 
 const INVOICE_STATUSES: InvoiceStatus[] = [
@@ -94,7 +113,9 @@ const STUDENT_STATUSES: StudentStatus[] = [
 
 const EMPTY_STUDENTS: Student[] = [];
 const EMPTY_CLASSROOMS: Classroom[] = [];
+const EMPTY_ENROLLMENTS: Enrollment[] = [];
 const EMPTY_INVOICES: Invoice[] = [];
+const EMPTY_PAYMENTS: FeePayment[] = [];
 const EMPTY_LOGS: AuditLog[] = [];
 
 function KpiCard({
@@ -102,12 +123,14 @@ function KpiCard({
   value,
   hint,
   icon: Icon,
+  hintIcon: HintIcon,
   tone = 'default',
 }: {
   label: string;
   value: string;
   hint: string;
-  icon: typeof Users;
+  icon: LucideIcon;
+  hintIcon?: LucideIcon;
   tone?: 'default' | 'featured' | 'warning';
 }) {
   const featured = tone === 'featured';
@@ -155,8 +178,21 @@ function KpiCard({
         >
           {value}
         </p>
-        <p className={`mt-auto text-xs ${featured ? 'text-on-forest/75' : 'text-muted-foreground'}`}>
-          {hint}
+        <p
+          className={`mt-auto flex items-start gap-1.5 text-xs leading-snug ${
+            featured ? 'text-on-forest/80' : 'text-muted-foreground'
+          }`}
+        >
+          {HintIcon ? (
+            <HintIcon
+              aria-hidden="true"
+              className={`mt-0.5 h-3.5 w-3.5 shrink-0 ${
+                featured ? 'text-on-forest/80' : warning ? 'text-accent' : 'text-primary/80'
+              }`}
+              strokeWidth={1.75}
+            />
+          ) : null}
+          <span className="min-w-0">{hint}</span>
         </p>
       </CardContent>
     </Card>
@@ -164,7 +200,7 @@ function KpiCard({
 }
 
 export default function DashboardPage() {
-  const { currentBranchId, branchName, tenant, permissions, guardian } = useWorkspace();
+  const { currentBranchId, branchName, scopedBranches, tenant, permissions, guardian } = useWorkspace();
   const [sorting, setSorting] = useState<SortingState>([{ id: 'created_at', desc: true }]);
   const filters = useForm<InvoiceFilterValues>({
     resolver: zodResolver(invoiceFilterSchema),
@@ -178,36 +214,68 @@ export default function DashboardPage() {
   const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['dashboard-overview', tenant?.id ?? 'none'],
     queryFn: async () => {
-      const [students, classrooms, invoices, logs] = await Promise.all([
+      const [students, classrooms, invoices, logs, enrollments, feePayments] = await Promise.all([
         fetchStudents(),
         fetchClassrooms(),
         fetchInvoices(),
         fetchAuditLogs(12),
+        fetchEnrollments().catch(() => EMPTY_ENROLLMENTS),
+        fetchFeePayments().catch(() => EMPTY_PAYMENTS),
       ]);
-      return { students, classrooms, invoices, logs };
+      return { students, classrooms, invoices, logs, enrollments, feePayments };
     },
   });
 
   const students = data?.students ?? EMPTY_STUDENTS;
   const classrooms = data?.classrooms ?? EMPTY_CLASSROOMS;
+  const enrollments = data?.enrollments ?? EMPTY_ENROLLMENTS;
   const invoices = data?.invoices ?? EMPTY_INVOICES;
+  const feePayments = data?.feePayments ?? EMPTY_PAYMENTS;
   const logs = data?.logs ?? EMPTY_LOGS;
 
   const scopedStudents = useMemo(
-    () => students.filter((s) => inScope(s.branch_id, currentBranchId)),
-    [students, currentBranchId]
+    () =>
+      students.filter(
+        (s) => (!tenant?.id || s.tenant_id === tenant.id) && inScope(s.branch_id, currentBranchId)
+      ),
+    [students, tenant?.id, currentBranchId]
   );
   const scopedClassrooms = useMemo(
-    () => classrooms.filter((c) => inScope(c.branch_id, currentBranchId)),
-    [classrooms, currentBranchId]
+    () =>
+      classrooms.filter(
+        (c) => (!tenant?.id || c.tenant_id === tenant.id) && inScope(c.branch_id, currentBranchId)
+      ),
+    [classrooms, tenant?.id, currentBranchId]
+  );
+  const scopedEnrollments = useMemo(
+    () =>
+      enrollments.filter(
+        (e) => (!tenant?.id || e.tenant_id === tenant.id) && inScope(e.branch_id, currentBranchId)
+      ),
+    [enrollments, tenant?.id, currentBranchId]
   );
   const scopedInvoices = useMemo(
-    () => invoices.filter((i) => inScope(i.branch_id, currentBranchId)),
-    [invoices, currentBranchId]
+    () =>
+      invoices.filter(
+        (i) => (!tenant?.id || i.tenant_id === tenant.id) && inScope(i.branch_id, currentBranchId)
+      ),
+    [invoices, tenant?.id, currentBranchId]
+  );
+  const scopedPayments = useMemo(
+    () =>
+      feePayments.filter(
+        (p) => (!tenant?.id || p.tenant_id === tenant.id) && inScope(p.branch_id, currentBranchId)
+      ),
+    [feePayments, tenant?.id, currentBranchId]
   );
   const scopedLogs = useMemo(
-    () => logs.filter((l) => inScope(l.branch_id, currentBranchId)).slice(0, 6),
-    [logs, currentBranchId]
+    () =>
+      logs
+        .filter(
+          (l) => (!tenant?.id || l.tenant_id === tenant.id) && inScope(l.branch_id, currentBranchId)
+        )
+        .slice(0, 6),
+    [logs, tenant?.id, currentBranchId]
   );
 
   const filteredInvoices = useMemo(() => {
@@ -277,19 +345,66 @@ export default function DashboardPage() {
     getSortedRowModel: getSortedRowModel(),
   });
 
+  const displayCurrency = useMemo(() => {
+    if (currentBranchId !== ALL_BRANCHES) {
+      return (
+        scopedBranches.find((b) => b.id === currentBranchId)?.currency ??
+        scopedInvoices[0]?.currency ??
+        'KES'
+      );
+    }
+    return scopedBranches[0]?.currency ?? scopedInvoices[0]?.currency ?? 'KES';
+  }, [currentBranchId, scopedBranches, scopedInvoices]);
+
   const activeStudents = scopedStudents.filter((s) => s.status === 'ACTIVE').length;
-  const billed = scopedInvoices
-    .filter((i) => i.status !== 'VOID')
-    .reduce((sum, i) => sum + Number(i.total_amount), 0);
-  const collected = scopedInvoices
-    .filter((i) => i.status !== 'VOID')
-    .reduce((sum, i) => sum + Number(i.paid_amount), 0);
-  const receivable = scopedInvoices
-    .filter((i) => i.status !== 'VOID')
-    .reduce((sum, i) => sum + outstanding(i.total_amount, i.paid_amount), 0);
-  const overdue = scopedInvoices
-    .filter((i) => i.status === 'OVERDUE')
-    .reduce((sum, i) => sum + outstanding(i.total_amount, i.paid_amount), 0);
+  const applicantStudents = scopedStudents.filter((s) => s.status === 'APPLICANT').length;
+  const activeEnrolledStudentIds = useMemo(() => {
+    const ids = new Set<string>();
+    scopedEnrollments.forEach((e) => {
+      if (e.is_active) ids.add(e.student_id);
+    });
+    return ids;
+  }, [scopedEnrollments]);
+  const enrolledStudentsCount = scopedStudents.filter((s) =>
+    activeEnrolledStudentIds.has(s.id)
+  ).length;
+  const unplacedActiveCount = scopedStudents.filter(
+    (s) => s.status === 'ACTIVE' && !activeEnrolledStudentIds.has(s.id)
+  ).length;
+
+  const totalSeats = scopedClassrooms.reduce((sum, c) => sum + Number(c.capacity ?? 0), 0);
+  const scopedClassroomIds = useMemo(
+    () => new Set(scopedClassrooms.map((c) => c.id)),
+    [scopedClassrooms]
+  );
+  const occupiedSeats = scopedEnrollments.filter(
+    (e) => e.is_active && e.classroom_id && scopedClassroomIds.has(e.classroom_id)
+  ).length;
+  const seatUtilization = totalSeats > 0 ? Math.round((occupiedSeats / totalSeats) * 100) : 0;
+
+  const liveInvoices = useMemo(
+    () => scopedInvoices.filter((i) => i.status !== 'VOID'),
+    [scopedInvoices]
+  );
+  const billed = liveInvoices.reduce((sum, i) => sum + Number(i.total_amount), 0);
+  const collected = liveInvoices.reduce((sum, i) => sum + Number(i.paid_amount), 0);
+  const receivable = liveInvoices.reduce(
+    (sum, i) => sum + outstanding(i.total_amount, i.paid_amount),
+    0
+  );
+  const settledInvoicesCount = liveInvoices.filter(
+    (i) => i.status === 'PAID' || outstanding(i.total_amount, i.paid_amount) === 0
+  ).length;
+  const openInvoices = liveInvoices.filter(
+    (i) => outstanding(i.total_amount, i.paid_amount) > 0
+  );
+  const pastDueInvoices = openInvoices.filter(
+    (i) => i.status === 'OVERDUE' || isPastDue(i.due_date)
+  );
+  const overdue = pastDueInvoices.reduce(
+    (sum, i) => sum + outstanding(i.total_amount, i.paid_amount),
+    0
+  );
 
   const chartData = useMemo(() => {
     const order: Invoice['status'][] = ['DRAFT', 'ISSUED', 'PARTIALLY_PAID', 'PAID', 'OVERDUE', 'VOID'];
@@ -319,6 +434,59 @@ export default function DashboardPage() {
 
   const collectionRate = billed > 0 ? Math.round((collected / billed) * 100) : 0;
   const scopeName = branchName(currentBranchId === ALL_BRANCHES ? null : currentBranchId);
+
+  const studentsInsight =
+    scopedStudents.length === 0
+      ? 'No students in this scope yet'
+      : applicantStudents > 0
+        ? `${formatNumber(activeStudents)} active · ${formatNumber(applicantStudents)} ${applicantStudents === 1 ? 'applicant' : 'applicants'}`
+        : unplacedActiveCount > 0
+          ? `${formatNumber(activeStudents)} active · ${formatNumber(unplacedActiveCount)} awaiting placement`
+          : `${formatNumber(activeStudents)} active · ${formatNumber(enrolledStudentsCount)} placed in classes`;
+
+  const classroomsInsight =
+    scopedClassrooms.length === 0
+      ? 'No classrooms configured yet'
+      : totalSeats === 0
+        ? 'No seat capacity configured'
+        : `${formatNumber(occupiedSeats)}/${formatNumber(totalSeats)} seats filled (${seatUtilization}%)`;
+
+  const feesBilledInsight =
+    liveInvoices.length === 0
+      ? 'No active invoices billed yet'
+      : scopedPayments.length > 0
+        ? `${collectionRate}% collected · ${formatNumber(scopedPayments.length)} ${scopedPayments.length === 1 ? 'payment' : 'payments'}`
+        : `${collectionRate}% collected · ${formatNumber(settledInvoicesCount)}/${formatNumber(liveInvoices.length)} settled`;
+
+  const outstandingInsight =
+    liveInvoices.length === 0
+      ? 'No open receivables'
+      : receivable === 0
+        ? `All ${formatNumber(liveInvoices.length)} ${liveInvoices.length === 1 ? 'invoice' : 'invoices'} settled`
+        : overdue > 0
+          ? `${formatCurrency(overdue, displayCurrency)} past due · ${formatNumber(pastDueInvoices.length)} ${pastDueInvoices.length === 1 ? 'invoice' : 'invoices'}`
+          : `Across ${formatNumber(openInvoices.length)} open ${openInvoices.length === 1 ? 'invoice' : 'invoices'} · none overdue`;
+
+  const studentsInsightIcon =
+    applicantStudents > 0 || unplacedActiveCount > 0 ? UserPlus : UserCheck;
+
+  const classroomsInsightIcon = Gauge;
+
+  const feesBilledInsightIcon =
+    liveInvoices.length === 0
+      ? Clock
+      : collectionRate >= 100
+        ? CheckCircle2
+        : TrendingUp;
+
+  const outstandingInsightIcon =
+    liveInvoices.length === 0
+      ? Clock
+      : receivable === 0
+        ? CheckCircle2
+        : overdue > 0
+          ? AlertTriangle
+          : Clock;
 
   if (permissions.length === 0 && guardian) {
     return <Navigate to="/wallet" replace />;
@@ -401,28 +569,32 @@ export default function DashboardPage() {
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <KpiCard
           label="Students on roll"
-          value={String(scopedStudents.length)}
-          hint={`${activeStudents} currently active`}
+          value={formatNumber(scopedStudents.length)}
+          hint={studentsInsight}
           icon={Users}
+          hintIcon={studentsInsightIcon}
           tone="featured"
         />
         <KpiCard
           label="Classrooms"
-          value={String(scopedClassrooms.length)}
-          hint={`${scopedClassrooms.reduce((sum, c) => sum + c.capacity, 0)} seats configured`}
+          value={formatNumber(scopedClassrooms.length)}
+          hint={classroomsInsight}
           icon={DoorOpen}
+          hintIcon={classroomsInsightIcon}
         />
         <KpiCard
           label="Fees billed"
-          value={formatCurrency(billed)}
-          hint={`${collectionRate}% collected to date`}
+          value={formatCurrency(billed, displayCurrency)}
+          hint={feesBilledInsight}
           icon={Receipt}
+          hintIcon={feesBilledInsightIcon}
         />
         <KpiCard
           label="Outstanding"
-          value={formatCurrency(receivable)}
-          hint={`${formatCurrency(overdue)} past due`}
+          value={formatCurrency(receivable, displayCurrency)}
+          hint={outstandingInsight}
           icon={Wallet}
+          hintIcon={outstandingInsightIcon}
           tone={overdue > 0 ? 'warning' : 'default'}
         />
       </div>
@@ -464,6 +636,14 @@ export default function DashboardPage() {
                           typeof value === 'number' ? value : 0,
                           'Students',
                         ]}
+                        contentStyle={{
+                          background: 'var(--color-popover)',
+                          border: '1px solid var(--color-border)',
+                          borderRadius: 8,
+                          fontSize: 12,
+                          color: 'var(--color-popover-foreground)',
+                        }}
+                        itemStyle={{ color: 'var(--color-popover-foreground)' }}
                       />
                     </PieChart>
                   </ResponsiveContainer>
@@ -511,29 +691,38 @@ export default function DashboardPage() {
               <div className="w-full min-w-0 overflow-hidden">
                 <ResponsiveContainer width="100%" height={230}>
                   <BarChart data={chartData} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" vertical={false} />
+                    <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border)" vertical={false} />
                     <XAxis
                       dataKey="status"
-                      tick={{ fontSize: 12, fill: 'hsl(var(--muted-foreground))' }}
+                      tick={{ fontSize: 12, fill: 'var(--color-muted-foreground)' }}
                       tickLine={false}
-                      axisLine={{ stroke: 'hsl(var(--border))' }}
+                      axisLine={{ stroke: 'var(--color-border)' }}
                       interval={0}
                     />
                     <YAxis
-                      tick={{ fontSize: 12, fill: 'hsl(var(--muted-foreground))' }}
+                      tick={{ fontSize: 12, fill: 'var(--color-muted-foreground)' }}
                       tickLine={false}
                       axisLine={false}
                       width={64}
                       tickFormatter={(value: number) => `${Math.round(value / 1000)}k`}
                     />
                     <Tooltip
-                      formatter={(value) => formatCurrency(typeof value === 'number' || typeof value === 'string' ? value : 0)}
+                      cursor={{ fill: 'var(--color-soft)', opacity: 0.5 }}
+                      formatter={(value) =>
+                        formatCurrency(
+                          typeof value === 'number' || typeof value === 'string' ? value : 0,
+                          displayCurrency
+                        )
+                      }
                       contentStyle={{
-                        background: 'hsl(var(--popover))',
-                        border: '1px solid hsl(var(--border))',
+                        background: 'var(--color-popover)',
+                        border: '1px solid var(--color-border)',
                         borderRadius: 8,
                         fontSize: 12,
+                        color: 'var(--color-popover-foreground)',
                       }}
+                      itemStyle={{ color: 'var(--color-popover-foreground)' }}
+                      labelStyle={{ color: 'var(--color-popover-foreground)' }}
                     />
                     <Bar dataKey="amount" radius={[6, 6, 0, 0]} maxBarSize={56}>
                       {chartData.map((entry, index) => (
@@ -581,9 +770,18 @@ export default function DashboardPage() {
                       <Tooltip
                         formatter={(value) =>
                           formatCurrency(
-                            typeof value === 'number' || typeof value === 'string' ? value : 0
+                            typeof value === 'number' || typeof value === 'string' ? value : 0,
+                            displayCurrency
                           )
                         }
+                        contentStyle={{
+                          background: 'var(--color-popover)',
+                          border: '1px solid var(--color-border)',
+                          borderRadius: 8,
+                          fontSize: 12,
+                          color: 'var(--color-popover-foreground)',
+                        }}
+                        itemStyle={{ color: 'var(--color-popover-foreground)' }}
                       />
                     </PieChart>
                   </ResponsiveContainer>
@@ -594,24 +792,34 @@ export default function DashboardPage() {
                     <span className="text-xs text-muted-foreground">Collected</span>
                   </div>
                 </div>
-                <div className="space-y-3">
+                <div className="space-y-2.5">
                   {[
                     { label: 'Collected', value: collected, color: CHART_COLORS[0] },
                     { label: 'Outstanding', value: receivable, color: CHART_COLORS[1] },
                     { label: 'Total billed', value: billed, color: null },
                   ].map((item) => (
-                    <div key={item.label} className="flex items-center justify-between gap-3 text-xs">
-                      <span className="flex items-center gap-2 text-muted-foreground">
-                        {item.color ? (
-                          <span
-                            className="h-2 w-2 rounded-full"
-                            style={{ backgroundColor: item.color }}
-                          />
-                        ) : null}
-                        {item.label}
+                    <div
+                      key={item.label}
+                      className={
+                        item.color === null
+                          ? 'flex items-center justify-between gap-3 border-t border-border/60 pt-2.5 text-xs'
+                          : 'flex items-center justify-between gap-3 text-xs'
+                      }
+                    >
+                      <span className="flex min-w-0 items-center gap-2 text-muted-foreground">
+                        <span
+                          aria-hidden="true"
+                          className={
+                            item.color
+                              ? 'h-2 w-2 shrink-0 rounded-full'
+                              : 'h-2 w-2 shrink-0 rounded-full bg-transparent'
+                          }
+                          style={item.color ? { backgroundColor: item.color } : undefined}
+                        />
+                        <span className="truncate">{item.label}</span>
                       </span>
-                      <span className="tabular font-semibold text-foreground">
-                        {formatCurrency(item.value)}
+                      <span className="tabular tabular-nums shrink-0 whitespace-nowrap text-right font-semibold text-foreground">
+                        {formatCurrency(item.value, displayCurrency)}
                       </span>
                     </div>
                   ))}

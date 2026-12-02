@@ -4,6 +4,7 @@ import type {
   FinanceMappingKey,
   InvoiceStatus,
   JournalSourceType,
+  RelationshipType,
   StudentStatus,
   TenantStatus,
 } from '@/types/types';
@@ -207,3 +208,13 @@ export function isPastDue(dueDate: string): boolean {
   if (Number.isNaN(due.getTime())) return false;
   return due.getTime() < Date.now();
 }
+
+export const RELATIONSHIP_LABEL: Record<RelationshipType, string> = {
+  FATHER: 'Father',
+  MOTHER: 'Mother',
+  GUARDIAN: 'Guardian',
+  OTHER: 'Other',
+  SIBLING: 'Sibling',
+  SPONSOR: 'Sponsor',
+  GRANDPARENT: 'Grandparent',
+};

@@ -11,8 +11,10 @@ import {
   EyeOff,
   KeyRound,
   Mail,
+  Moon,
   ShieldCheck,
   Sparkles,
+  Sun,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { AuthActionButton } from '@/components/common/AuthActionButton';
@@ -28,6 +30,7 @@ import {
 import { FloatingInput } from '@/components/ui/floating-input';
 import { useAuth } from '@/contexts/AuthContext';
 import { isSupabaseMock } from '@/lib/supabase';
+import { useUiStore } from '@/stores/useUiStore';
 
 const signInSchema = z.object({
   email: z.string().trim().email('Enter a valid email address.'),
@@ -66,6 +69,8 @@ const HIGHLIGHTS = [
 
 export default function LoginPage() {
   const { signIn, signUp, sendPasswordReset } = useAuth();
+  const theme = useUiStore((state) => state.theme);
+  const toggleTheme = useUiStore((state) => state.toggleTheme);
   const navigate = useNavigate();
   const location = useLocation();
   const redirectTo = (location.state as { from?: string } | null)?.from ?? '/';
@@ -190,11 +195,21 @@ export default function LoginPage() {
           </div>
           <div>
             <p className="text-sm font-semibold tracking-tight text-ink">Darasa360°</p>
-            <p className="text-[10px] font-medium uppercase tracking-[0.18em] text-muted">
+            <p className="text-[10px] font-medium uppercase tracking-[0.18em] text-muted-foreground">
               School Management
             </p>
           </div>
         </div>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          className="h-9 w-9 text-muted-foreground hover:text-forest"
+          onClick={toggleTheme}
+          aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+        >
+          {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+        </Button>
       </header>
 
       <main className="relative z-10 mx-auto grid w-full max-w-6xl flex-1 grid-cols-1 items-center gap-12 px-6 py-10 md:px-10 lg:grid-cols-2 lg:gap-16">
@@ -210,7 +225,7 @@ export default function LoginPage() {
             manage school life.
           </h1>
 
-          <p className="max-w-md text-pretty text-sm leading-relaxed text-muted md:text-base">
+          <p className="max-w-md text-pretty text-sm leading-relaxed text-muted-foreground md:text-base">
             Bring your school&apos;s people, places, and daily work together in one thoughtful
             workspace.
           </p>
@@ -240,7 +255,7 @@ export default function LoginPage() {
                     ? 'Reset password.'
                     : 'Create account.'}
               </h2>
-              <p className="mt-1.5 text-sm text-muted">
+              <p className="mt-1.5 text-sm text-muted-foreground">
                 {mode === 'signin'
                   ? 'Sign in to continue to your school workspace.'
                   : mode === 'forgot'
@@ -291,7 +306,7 @@ export default function LoginPage() {
                                 type="button"
                                 onClick={() => setShowPassword((prev) => !prev)}
                                 aria-label={showPassword ? 'Hide password' : 'Show password'}
-                                className="rounded-md p-1 text-muted transition-colors hover:text-ink"
+                                className="rounded-md p-1 text-muted-foreground transition-colors hover:text-ink"
                               >
                                 {showPassword ? (
                                   <EyeOff className="h-4 w-4" />
@@ -480,7 +495,7 @@ export default function LoginPage() {
                                 type="button"
                                 onClick={() => setShowRegPassword((prev) => !prev)}
                                 aria-label={showRegPassword ? 'Hide password' : 'Show password'}
-                                className="rounded-md p-1 text-muted transition-colors hover:text-ink"
+                                className="rounded-md p-1 text-muted-foreground transition-colors hover:text-ink"
                               >
                                 {showRegPassword ? (
                                   <EyeOff className="h-4 w-4" />
@@ -515,7 +530,7 @@ export default function LoginPage() {
                                 aria-label={
                                   showRegConfirm ? 'Hide confirm password' : 'Show confirm password'
                                 }
-                                className="rounded-md p-1 text-muted transition-colors hover:text-ink"
+                                className="rounded-md p-1 text-muted-foreground transition-colors hover:text-ink"
                               >
                                 {showRegConfirm ? (
                                   <EyeOff className="h-4 w-4" />
@@ -545,7 +560,7 @@ export default function LoginPage() {
                               className="mt-0.5"
                             />
                           </FormControl>
-                          <span className="text-pretty text-xs leading-relaxed text-muted">
+                          <span className="text-pretty text-xs leading-relaxed text-muted-foreground">
                             I agree to the User Agreement and Privacy Policy. Account data is
                             processed for school administration purposes only.
                           </span>
@@ -575,7 +590,7 @@ export default function LoginPage() {
             )}
           </div>
 
-          <p className="mt-5 text-center text-xs text-muted">
+          <p className="mt-5 text-center text-xs text-muted-foreground">
             {mode === 'signin' ? (
               <>
                 New to Darasa360°?{' '}
@@ -603,7 +618,7 @@ export default function LoginPage() {
         </div>
       </main>
 
-      <footer className="relative z-10 mx-auto flex w-full max-w-7xl flex-col items-center justify-between gap-2 px-6 pb-6 text-xs text-muted sm:flex-row md:px-10">
+      <footer className="relative z-10 mx-auto flex w-full max-w-7xl flex-col items-center justify-between gap-2 px-6 pb-6 text-xs text-muted-foreground sm:flex-row md:px-10">
         <span className="inline-flex items-center gap-1.5">
           <ShieldCheck className="h-3.5 w-3.5 text-forest" />
           A thoughtful foundation for your school

@@ -32,7 +32,7 @@ export function OnboardingStepper({
                 className={cn(
                   'flex size-8 shrink-0 items-center justify-center rounded-full border text-xs font-semibold tabular-nums transition-colors',
                   complete && 'border-mint-strong bg-mint-strong text-[#0b261b]',
-                  active && 'border-white bg-white text-[#146343] shadow-sm',
+                  active && 'border-white bg-white text-[#146343] shadow-sm dark:border-mint-strong dark:bg-mint-strong dark:text-[#081c13]',
                   !complete && !active && 'border-white/30 bg-white/5 text-white/70'
                 )}
               >

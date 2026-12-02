@@ -64,9 +64,9 @@ function ImagePreview({ url, fileName }: { url: string; fileName: string }) {
   if (failed) {
     return (
       <div className="max-w-md px-6 py-12 text-center">
-        <FileText aria-hidden="true" className="mx-auto size-10 text-muted/50" />
+        <FileText aria-hidden="true" className="mx-auto size-10 text-muted-foreground/50" />
         <h2 className="mt-4 text-base font-semibold text-deep">Image preview unavailable</h2>
-        <p className="mt-2 text-sm leading-6 text-muted">
+        <p className="mt-2 text-sm leading-6 text-muted-foreground">
           This image could not be rendered here. Download the file to open it.
         </p>
       </div>
@@ -176,7 +176,7 @@ export function DocumentPreviewPage() {
               {fileName}
             </h1>
             {doc?.label ? (
-              <p className="mt-0.5 truncate text-xs text-muted">{doc.label}</p>
+              <p className="mt-0.5 truncate text-xs text-muted-foreground">{doc.label}</p>
             ) : null}
           </div>
           {url ? (
@@ -198,7 +198,7 @@ export function DocumentPreviewPage() {
             type="button"
             onClick={closePreview}
             aria-label="Close document preview"
-            className="grid size-11 shrink-0 place-items-center rounded-xl border border-line text-muted transition hover:bg-page hover:text-deep focus-visible:ring-4 focus-visible:ring-mint focus-visible:outline-none sm:size-10"
+            className="grid size-11 shrink-0 place-items-center rounded-xl border border-line text-muted-foreground transition hover:bg-page hover:text-deep focus-visible:ring-4 focus-visible:ring-mint focus-visible:outline-none sm:size-10"
           >
             <X aria-hidden="true" className="size-5" />
           </button>
@@ -209,7 +209,7 @@ export function DocumentPreviewPage() {
           className="grid min-h-0 flex-1 place-items-center overflow-auto bg-page"
         >
           {!doc ? (
-            <p className="max-w-md px-6 py-12 text-center text-sm text-muted">
+            <p className="max-w-md px-6 py-12 text-center text-sm text-muted-foreground">
               Preview unavailable. Open a document from a school profile or application.
             </p>
           ) : !url ? (
@@ -227,9 +227,9 @@ export function DocumentPreviewPage() {
             <ImagePreview key={url} url={url} fileName={fileName} />
           ) : (
             <div className="max-w-md px-6 py-12 text-center">
-              <FileText aria-hidden="true" className="mx-auto size-10 text-muted/50" />
+              <FileText aria-hidden="true" className="mx-auto size-10 text-muted-foreground/50" />
               <h2 className="mt-4 text-base font-semibold text-deep">Preview not supported</h2>
-              <p className="mt-2 text-sm leading-6 text-muted">
+              <p className="mt-2 text-sm leading-6 text-muted-foreground">
                 This file type can’t be displayed here. Download the file to open it.
               </p>
             </div>

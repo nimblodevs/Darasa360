@@ -6,7 +6,7 @@ export function Footer() {
   const year = new Date().getFullYear();
 
   return (
-    <footer className="border-t border-line-soft bg-surface/70 px-4 py-3.5 text-xs text-muted md:px-8 print:hidden">
+    <footer className="border-t border-line-soft bg-surface/70 px-4 py-3.5 text-xs text-muted-foreground md:px-8 print:hidden">
       <div className="mx-auto flex max-w-7xl flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex flex-wrap items-center gap-2">
           <span className="font-medium text-ink">
@@ -27,7 +27,7 @@ export function Footer() {
           <Link to="/invoices" className="transition-colors hover:text-forest">
             Invoices
           </Link>
-          <span className="text-muted/80">© {year} Darasa360°</span>
+          <span className="text-muted-foreground/80">© {year} Darasa360°</span>
         </div>
       </div>
     </footer>

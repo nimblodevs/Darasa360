@@ -201,6 +201,88 @@ function UserMenu() {
   );
 }
 
+function DevRoleSwitcher() {
+  const { profile, devRole, setDevRole } = useAuth();
+  const { roles = [] } = useWorkspace();
+
+  if (!profile) return null;
+
+  const currentRoleLabel = devRole
+    ? devRole.name
+    : profile.is_platform_admin
+    ? 'Platform Admin'
+    : profile.role === 'admin'
+    ? 'School Admin'
+    : 'Teacher / User';
+
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          variant="outline"
+          size="sm"
+          className="h-9 gap-1.5 border-dashed border-primary/50 bg-mint/40 px-2.5 text-xs font-medium text-primary hover:bg-mint"
+          title="Development Role Switcher"
+        >
+          <span className="inline-block h-2 w-2 rounded-full bg-accent animate-pulse" />
+          <span className="hidden sm:inline">Role:</span>
+          <span className="max-w-[8rem] truncate">{currentRoleLabel}</span>
+          <ChevronsUpDown className="h-3 w-3 opacity-75" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-56 max-h-80 overflow-y-auto">
+        <DropdownMenuLabel className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+          System Roles
+        </DropdownMenuLabel>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem
+          onSelect={() => setDevRole('platform_admin')}
+          className={cn('gap-2 text-xs', profile.is_platform_admin && !devRole && 'font-bold text-primary')}
+        >
+          {profile.is_platform_admin && !devRole && <Check className="h-3.5 w-3.5" />}
+          <span>Platform Admin</span>
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          onSelect={() => setDevRole('school_admin')}
+          className={cn('gap-2 text-xs', !profile.is_platform_admin && profile.role === 'admin' && !devRole && 'font-bold text-primary')}
+        >
+          {!profile.is_platform_admin && profile.role === 'admin' && !devRole && <Check className="h-3.5 w-3.5" />}
+          <span>School Admin</span>
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          onSelect={() => setDevRole('user')}
+          className={cn('gap-2 text-xs', !profile.is_platform_admin && profile.role === 'user' && !devRole && 'font-bold text-primary')}
+        >
+          {!profile.is_platform_admin && profile.role === 'user' && !devRole && <Check className="h-3.5 w-3.5" />}
+          <span>Teacher / User</span>
+        </DropdownMenuItem>
+
+        {roles.length > 0 && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuLabel className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+              School Roles ({roles.length})
+            </DropdownMenuLabel>
+            {roles.map((r) => {
+              const active = devRole?.id === r.id;
+              return (
+                <DropdownMenuItem
+                  key={r.id}
+                  onSelect={() => setDevRole(r.id, r)}
+                  className={cn('gap-2 text-xs', active && 'font-bold text-primary')}
+                >
+                  {active && <Check className="h-3.5 w-3.5" />}
+                  <span className="truncate">{r.name} ({r.scope_level})</span>
+                </DropdownMenuItem>
+              );
+            })}
+          </>
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
 export function Navbar() {
   const { sidebarCollapsed, toggleSidebar, setMobileNavOpen, theme, toggleTheme } = useUiStore();
 
@@ -232,6 +314,7 @@ export function Navbar() {
         <SchoolSwitcher />
         <BranchSwitcher />
       </div>
+      <DevRoleSwitcher />
       <Button
         variant="ghost"
         size="icon"
