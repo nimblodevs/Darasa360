@@ -1,0 +1,314 @@
+import { useMemo } from 'react';
+import { Link, NavLink, useLocation } from 'react-router-dom';
+import {
+  BookOpen,
+  Building2,
+  CalendarDays,
+  ClipboardList,
+  DoorOpen,
+  GraduationCap,
+  Landmark,
+  LayoutDashboard,
+  Receipt,
+  Scale,
+  School,
+  ScrollText,
+  Settings,
+  ShieldCheck,
+  Trophy,
+  Users,
+  Wallet,
+} from 'lucide-react';
+import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
+import { useWorkspace } from '@/contexts/WorkspaceContext';
+import { cn } from '@/lib/utils';
+import { hasWalletPermission } from '@/lib/wallet-permissions';
+import { useUiStore } from '@/stores/useUiStore';
+import type { ModuleKey, WalletPermission } from '@/types/types';
+
+interface NavItem {
+  label: string;
+  to: string;
+  module?: ModuleKey;
+  walletPermission?: WalletPermission;
+  icon: typeof LayoutDashboard;
+  platformOnly?: boolean;
+  exact?: boolean;
+}
+
+interface NavGroup {
+  label: string;
+  items: NavItem[];
+}
+
+const NAV_GROUPS: NavGroup[] = [
+  {
+    label: 'Overview',
+    items: [{ label: 'Dashboard', to: '/', module: 'dashboard', icon: LayoutDashboard }],
+  },
+  {
+    label: 'Organisation',
+    items: [
+      {
+        label: 'School Directory',
+        to: '/schools',
+        module: 'organization',
+        icon: Landmark,
+        platformOnly: true,
+      },
+      { label: 'School Profile', to: '/school-profile', module: 'organization', icon: School },
+      { label: 'Branches & Tenant', to: '/organization', module: 'organization', icon: Building2 },
+      {
+        label: 'Onboard School',
+        to: '/onboard',
+        module: 'organization',
+        icon: School,
+        platformOnly: true,
+      },
+      { label: 'Users', to: '/users', module: 'users', icon: Users },
+      { label: 'Roles & Permissions', to: '/roles', module: 'roles', icon: ShieldCheck },
+    ],
+  },
+  {
+    label: 'Academics',
+    items: [
+      { label: 'Curricula', to: '/curricula', module: 'curricula', icon: BookOpen },
+      { label: 'Grade Levels', to: '/grade-levels', module: 'grade_levels', icon: GraduationCap },
+      { label: 'Academic Calendar', to: '/calendar', module: 'calendar', icon: CalendarDays },
+      { label: 'Classrooms', to: '/classrooms', module: 'classrooms', icon: DoorOpen },
+    ],
+  },
+  {
+    label: 'Students',
+    items: [
+      { label: 'Student Records', to: '/students', module: 'students', icon: Users },
+      { label: 'Enrollments', to: '/enrollments', module: 'enrollments', icon: ClipboardList },
+    ],
+  },
+  {
+    label: 'Student life',
+    items: [{ label: 'Activities', to: '/activities', module: 'cocurricular', icon: Trophy }],
+  },
+  {
+    label: 'Finance',
+    items: [
+      { label: 'Invoices', to: '/invoices', module: 'invoices', icon: Receipt },
+      { label: 'Fee Payments', to: '/finance/payments', module: 'finance', icon: Wallet },
+      { label: 'Student Wallets', to: '/admin/wallets', walletPermission: 'WALLET_READ_ALL', icon: Wallet },
+      {
+        label: 'Wallet Reconcile',
+        to: '/admin/wallets/reconcile',
+        walletPermission: 'WALLET_RECONCILE',
+        platformOnly: true,
+        icon: ShieldCheck,
+      },
+      { label: 'General Ledger', to: '/finance/ledger', module: 'finance', icon: BookOpen },
+      { label: 'Chart of Accounts', to: '/finance/accounts', module: 'finance', icon: Scale },
+      { label: 'Finance Setup', to: '/finance/setup', module: 'finance', icon: Settings },
+    ],
+  },
+  {
+    label: 'Guardian Wallet',
+    items: [
+      { label: 'My Wallet', to: '/wallet', walletPermission: 'WALLET_READ_OWN', icon: Wallet, exact: true },
+      {
+        label: 'Transactions',
+        to: '/wallet/transactions',
+        walletPermission: 'WALLET_READ_OWN',
+        icon: Receipt,
+      },
+    ],
+  },
+  {
+    label: 'Boarding',
+    items: [{ label: 'Hostels & beds', to: '/boarding', module: 'boarding', icon: Building2 }],
+  },
+  {
+    label: 'System',
+    items: [{ label: 'Audit Logs', to: '/audit-logs', module: 'audit', icon: ScrollText }],
+  },
+];
+
+function BrandMark({ compact = false }: { compact?: boolean }) {
+  const { tenant } = useWorkspace();
+  return (
+    <div className={cn('flex items-center gap-3', compact && 'justify-center')}>
+      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-mint/15 text-sm font-bold text-mint-strong ring-1 ring-white/15">
+        D
+      </div>
+      {!compact ? (
+        <div className="min-w-0">
+          <p className="truncate text-sm font-semibold leading-tight text-white">
+            {tenant?.name ?? 'Darasa360°'}
+          </p>
+          <p className="mt-0.5 truncate text-[11px] font-medium text-mint-strong/75">
+            School Platform
+          </p>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function NavList({
+  onNavigate,
+  collapsed = false,
+}: {
+  onNavigate?: () => void;
+  collapsed?: boolean;
+}) {
+  const {
+    can,
+    canWallet,
+    canManageTenantModule,
+    guardian,
+    isAdmin,
+    isPlatformAdmin,
+    tenant,
+  } = useWorkspace();
+  const location = useLocation();
+  const boardingEnabled = tenant?.settings?.boardingEnabled === true;
+
+  const groups = useMemo(
+    () =>
+      NAV_GROUPS.map((group) => ({
+        ...group,
+        items: group.items
+          .filter((item) => {
+            if (item.platformOnly && !isPlatformAdmin) return false;
+            if (item.walletPermission) {
+              const allowed = canWallet
+                ? canWallet(item.walletPermission)
+                : hasWalletPermission(
+                    {
+                      isPlatformAdmin: Boolean(isPlatformAdmin),
+                      isAdmin: Boolean(isAdmin),
+                      can,
+                      hasOwnWallet: Boolean(guardian),
+                    },
+                    item.walletPermission
+                  );
+              if (!allowed) return false;
+            }
+            if (item.module) {
+              if (!can(item.module)) return false;
+              if (
+                item.module === 'boarding' &&
+                !boardingEnabled &&
+                !canManageTenantModule('boarding')
+              ) {
+                return false;
+              }
+            }
+            return true;
+          })
+          .map((item) =>
+            item.module === 'boarding' && !boardingEnabled
+              ? { ...item, label: 'Set up boarding' }
+              : item
+          ),
+      })).filter((group) => group.items.length > 0),
+    [boardingEnabled, can, canWallet, canManageTenantModule, guardian, isAdmin, isPlatformAdmin]
+  );
+
+  return (
+    <nav aria-label="Primary navigation" className="flex flex-1 flex-col gap-5 overflow-y-auto px-3 py-4">
+      {groups.map((group) => (
+        <div key={group.label}>
+          {!collapsed ? (
+            <p className="mb-1.5 px-2.5 text-[11px] font-semibold uppercase tracking-wider text-mint-strong/60">
+              {group.label}
+            </p>
+          ) : null}
+          <ul className="space-y-0.5">
+            {group.items.map((item) => {
+              const active =
+                item.to === '/' || item.exact
+                  ? location.pathname === item.to
+                  : item.to === '/admin/wallets'
+                    ? location.pathname === '/admin/wallets' ||
+                      (location.pathname.startsWith('/admin/wallets/') &&
+                        !location.pathname.startsWith('/admin/wallets/reconcile'))
+                    : location.pathname.startsWith(item.to);
+              const Icon = item.icon;
+              return (
+                <li key={item.to}>
+                  <NavLink
+                    to={item.to}
+                    onClick={onNavigate}
+                    title={collapsed ? item.label : undefined}
+                    className={cn(
+                      'group relative flex h-9 items-center gap-3 rounded-lg px-2.5 text-sm transition-colors',
+                      collapsed && 'justify-center px-0',
+                      active
+                        ? 'bg-white/12 font-medium text-white'
+                        : 'text-white/70 hover:bg-white/8 hover:text-white'
+                    )}
+                  >
+                    <Icon
+                      className={cn(
+                        'h-4 w-4 shrink-0 transition-colors',
+                        active ? 'text-mint-strong' : 'text-white/60 group-hover:text-white'
+                      )}
+                      strokeWidth={1.75}
+                    />
+                    {!collapsed ? <span className="min-w-0 flex-1 truncate">{item.label}</span> : null}
+                  </NavLink>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      ))}
+    </nav>
+  );
+}
+
+export function Sidebar() {
+  const { sidebarCollapsed, mobileNavOpen, setMobileNavOpen } = useUiStore();
+  const { currentBranchId, branchName } = useWorkspace();
+
+  return (
+    <>
+      <aside
+        className={cn(
+          'sticky top-0 hidden h-screen shrink-0 flex-col border-r border-sidebar-border bg-sidebar transition-[width] duration-200 md:flex print:hidden',
+          sidebarCollapsed ? 'w-[70px]' : 'w-64'
+        )}
+      >
+        <div
+          className={cn(
+            'flex h-16 items-center border-b border-sidebar-border px-4',
+            sidebarCollapsed && 'justify-center px-2'
+          )}
+        >
+          <Link to="/" className="min-w-0">
+            <BrandMark compact={sidebarCollapsed} />
+          </Link>
+        </div>
+        <NavList collapsed={sidebarCollapsed} />
+        {!sidebarCollapsed ? (
+          <div className="m-3 rounded-lg border border-white/15 bg-white/8 px-3 py-2.5">
+            <p className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-mint-strong/80">
+              <span className="h-1.5 w-1.5 rounded-full bg-mint-strong" />
+              Active scope
+            </p>
+            <p className="mt-1 truncate text-xs font-medium text-white">
+              {branchName(currentBranchId)}
+            </p>
+          </div>
+        ) : null}
+      </aside>
+
+      <Sheet open={mobileNavOpen} onOpenChange={setMobileNavOpen}>
+        <SheetContent side="left" className="flex w-72 flex-col bg-sidebar p-0 text-white">
+          <SheetTitle className="sr-only">Navigation</SheetTitle>
+          <div className="flex h-16 items-center border-b border-sidebar-border px-4">
+            <BrandMark />
+          </div>
+          <NavList onNavigate={() => setMobileNavOpen(false)} />
+        </SheetContent>
+      </Sheet>
+    </>
+  );
+}

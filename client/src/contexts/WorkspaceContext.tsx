@@ -1,0 +1,289 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import type { ReactNode } from 'react';
+import {
+  fetchBranches,
+  fetchMyGuardianProfile,
+  fetchProfiles,
+  fetchRoles,
+  fetchSchoolDirectory,
+  fetchTenant,
+  fetchUserBranchRoles,
+  switchSchool as switchSchoolRequest,
+} from '@/lib/api';
+import { hasWalletPermission } from '@/lib/wallet-permissions';
+import { useAuth } from '@/contexts/AuthContext';
+import type {
+  Branch,
+  Guardian,
+  ModuleKey,
+  Profile,
+  Role,
+  SchoolDirectoryEntry,
+  Tenant,
+  UserBranchRole,
+  WalletPermission,
+} from '@/types/types';
+
+export const ALL_MODULES: ModuleKey[] = [
+  'dashboard',
+  'organization',
+  'users',
+  'roles',
+  'curricula',
+  'grade_levels',
+  'calendar',
+  'classrooms',
+  'students',
+  'enrollments',
+  'cocurricular',
+  'invoices',
+  'finance',
+  'boarding',
+  'audit',
+];
+
+export const ALL_BRANCHES = 'all';
+
+interface WorkspaceContextValue {
+  tenant: Tenant | null;
+  branches: Branch[];
+  roles: Role[];
+  assignments: UserBranchRole[];
+  profiles: Profile[];
+  schools: SchoolDirectoryEntry[];
+  guardian: Guardian | null;
+  homeTenantId: string | null;
+  isPlatformAdmin: boolean;
+  switchSchool: (tenantId: string | null) => Promise<void>;
+  loading: boolean;
+  currentBranchId: string;
+  setCurrentBranchId: (id: string) => void;
+  allowedBranchIds: string[];
+  scopedBranches: Branch[];
+  permissions: ModuleKey[];
+  can: (module: ModuleKey) => boolean;
+  canWallet: (permission: WalletPermission) => boolean;
+  canManageTenantModule: (module: ModuleKey) => boolean;
+  isAdmin: boolean;
+  branchName: (id: string | null | undefined) => string;
+  refresh: () => Promise<void>;
+}
+
+const WorkspaceContext = createContext<WorkspaceContextValue | undefined>(undefined);
+
+export function WorkspaceProvider({ children }: { children: ReactNode }) {
+  const { profile, user } = useAuth();
+  const [tenant, setTenant] = useState<Tenant | null>(null);
+  const [branches, setBranches] = useState<Branch[]>([]);
+  const [roles, setRoles] = useState<Role[]>([]);
+  const [assignments, setAssignments] = useState<UserBranchRole[]>([]);
+  const [profiles, setProfiles] = useState<Profile[]>([]);
+  const [schools, setSchools] = useState<SchoolDirectoryEntry[]>([]);
+  const [guardian, setGuardian] = useState<Guardian | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [currentBranchId, setCurrentBranchId] = useState<string>(ALL_BRANCHES);
+
+  const isPlatformAdmin = profile?.is_platform_admin === true;
+
+  const refresh = useCallback(async () => {
+    if (!user) {
+      setTenant(null);
+      setBranches([]);
+      setRoles([]);
+      setAssignments([]);
+      setProfiles([]);
+      setSchools([]);
+      setGuardian(null);
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    try {
+      const nextTenant = await fetchTenant();
+      const [nextBranches, nextRoles, nextAssignments, nextProfiles, nextSchools, nextGuardian] =
+        await Promise.all([
+          fetchBranches(),
+          fetchRoles(),
+          fetchUserBranchRoles(),
+          fetchProfiles(nextTenant?.id),
+          isPlatformAdmin ? fetchSchoolDirectory() : Promise.resolve([]),
+          fetchMyGuardianProfile(user.id),
+        ]);
+      setTenant(nextTenant);
+      setBranches(nextBranches);
+      setRoles(nextRoles);
+      setAssignments(nextAssignments);
+      setProfiles(nextProfiles);
+      setSchools(nextSchools);
+      setGuardian(nextGuardian);
+    } finally {
+      setLoading(false);
+    }
+  }, [user, isPlatformAdmin]);
+
+  const switchSchool = useCallback(
+    async (tenantId: string | null) => {
+      await switchSchoolRequest(tenantId);
+      setCurrentBranchId(ALL_BRANCHES);
+      await refresh();
+    },
+    [refresh]
+  );
+
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+
+  const isAdmin = profile?.role === 'admin' || isPlatformAdmin;
+
+  const myAssignments = useMemo(
+    () => assignments.filter((a) => a.user_id === profile?.id),
+    [assignments, profile?.id]
+  );
+
+  const allowedBranchIds = useMemo(() => {
+    if (isAdmin) return branches.map((b) => b.id);
+    const tenantScoped = myAssignments.some((a) => {
+      const role = roles.find((r) => r.id === a.role_id);
+      return role?.scope_level === 'TENANT';
+    });
+    if (tenantScoped) return branches.map((b) => b.id);
+    const ids = new Set<string>();
+    myAssignments.forEach((a) => {
+      if (a.branch_id) ids.add(a.branch_id);
+    });
+    return Array.from(ids);
+  }, [isAdmin, myAssignments, roles, branches]);
+
+  const scopedBranches = useMemo(
+    () => branches.filter((b) => allowedBranchIds.includes(b.id)),
+    [branches, allowedBranchIds]
+  );
+
+  const permissions = useMemo<ModuleKey[]>(() => {
+    if (isAdmin) return ALL_MODULES;
+    const set = new Set<ModuleKey>();
+    myAssignments.forEach((a) => {
+      const role = roles.find((r) => r.id === a.role_id);
+      role?.permissions?.forEach((p) => set.add(p));
+    });
+    return ALL_MODULES.filter((m) => set.has(m));
+  }, [isAdmin, myAssignments, roles]);
+
+  useEffect(() => {
+    if (currentBranchId === ALL_BRANCHES) {
+      if (allowedBranchIds.length === 0) return;
+      if (!isAdmin && scopedBranches.length > 0) {
+        setCurrentBranchId(scopedBranches[0].id);
+      }
+      return;
+    }
+    if (!allowedBranchIds.includes(currentBranchId)) {
+      setCurrentBranchId(isAdmin ? ALL_BRANCHES : scopedBranches[0]?.id ?? ALL_BRANCHES);
+    }
+  }, [allowedBranchIds, currentBranchId, isAdmin, scopedBranches]);
+
+  const can = useCallback((module: ModuleKey) => permissions.includes(module), [permissions]);
+  const canWallet = useCallback(
+    (permission: WalletPermission) =>
+      hasWalletPermission(
+        {
+          isPlatformAdmin,
+          isAdmin,
+          can,
+          hasOwnWallet: Boolean(guardian),
+        },
+        permission
+      ),
+    [isPlatformAdmin, isAdmin, can, guardian]
+  );
+  const canManageTenantModule = useCallback(
+    (module: ModuleKey) =>
+      isAdmin ||
+      myAssignments.some((assignment) => {
+        const role = roles.find((item) => item.id === assignment.role_id);
+        return (
+          assignment.branch_id === null &&
+          role?.scope_level === 'TENANT' &&
+          role.permissions.includes(module)
+        );
+      }),
+    [isAdmin, myAssignments, roles]
+  );
+
+  const branchName = useCallback(
+    (id: string | null | undefined) => {
+      if (!id) return 'All branches';
+      return branches.find((b) => b.id === id)?.name ?? 'Unknown branch';
+    },
+    [branches]
+  );
+
+  const value = useMemo<WorkspaceContextValue>(
+    () => ({
+      tenant,
+      branches,
+      roles,
+      assignments,
+      profiles,
+      schools,
+      guardian,
+      homeTenantId: profile?.tenant_id ?? null,
+      isPlatformAdmin,
+      switchSchool,
+      loading,
+      currentBranchId,
+      setCurrentBranchId,
+      allowedBranchIds,
+      scopedBranches,
+      permissions,
+      can,
+      canWallet,
+      canManageTenantModule,
+      isAdmin,
+      branchName,
+      refresh,
+    }),
+    [
+      tenant,
+      branches,
+      roles,
+      assignments,
+      profiles,
+      schools,
+      guardian,
+      profile?.tenant_id,
+      isPlatformAdmin,
+      switchSchool,
+      loading,
+      currentBranchId,
+      allowedBranchIds,
+      scopedBranches,
+      permissions,
+      can,
+      canWallet,
+      canManageTenantModule,
+      isAdmin,
+      branchName,
+      refresh,
+    ]
+  );
+
+  return <WorkspaceContext.Provider value={value}>{children}</WorkspaceContext.Provider>;
+}
+
+export function useWorkspace(): WorkspaceContextValue {
+  const ctx = useContext(WorkspaceContext);
+  if (!ctx) throw new Error('useWorkspace must be used inside WorkspaceProvider');
+  return ctx;
+}
+
+export function useOptionalWorkspace(): WorkspaceContextValue | undefined {
+  return useContext(WorkspaceContext);
+}
+
+/** Returns true when a record belongs to the active branch scope. */
+export function inScope(branchId: string | null | undefined, currentBranchId: string): boolean {
+  if (currentBranchId === ALL_BRANCHES) return true;
+  return branchId === currentBranchId;
+}

@@ -1,0 +1,1583 @@
+import type {
+  Account,
+  Activity,
+  ActivityAchievement,
+  ActivityEvent,
+  ActivityEventParticipant,
+  ActivityMembership,
+  ActivitySession,
+  ActivitySessionAttendance,
+  ActivityStaff,
+  ActivityTerm,
+  AcademicTerm,
+  AcademicYear,
+  BoardingBed,
+  BoardingBedAllocation,
+  BoardingBedRecordStatus,
+  BoardingHostel,
+  BoardingHostelGender,
+  BoardingProfile,
+  BoardingProfileStatus,
+  BoardingRoom,
+  BoardingRoomType,
+  BoardingSettings,
+  BoardingStaffAssignment,
+  BoardingStaffOption,
+  BoardingStaffRole,
+  BoardingStudent,
+  BoardingType,
+  AuditEntryInput,
+  AuditLog,
+  Branch,
+  BranchCurriculum,
+  Classroom,
+  CostCentre,
+  Curriculum,
+  Enrollment,
+  AdminWalletAdjustmentResult,
+  AdminWalletDetailResponse,
+  AdminWalletListResponse,
+  FeePayment,
+  FeePaymentMethod,
+  FinanceAccountMapping,
+  FinanceSettings,
+  FiscalPeriod,
+  FiscalYear,
+  GradeBoundary,
+  GradeLevel,
+  GradingScale,
+  Guardian,
+  Invoice,
+  InvoiceStatus,
+  JournalEntry,
+  JournalLine,
+  ManagedUserInput,
+  OnboardSchoolInput,
+  OnboardSchoolResult,
+  Profile,
+  Role,
+  RoleAssignmentInput,
+  SchoolDirectoryEntry,
+  SettleAllocationInput,
+  SettleInvoicesResult,
+  SettleableInvoice,
+  Student,
+  Subject,
+  Tenant,
+  UserBranchRole,
+  WalletOverview,
+  WalletReasonCode,
+  WalletReconcileResult,
+  WalletTransaction,
+  WalletTransactionType,
+} from '@/types/types';
+import { supabase } from '@/lib/supabase';
+import { functionErrorMessage } from '@/lib/function-error';
+import {
+  extractWalletErrorCode,
+  retryIdempotentWalletMutation,
+  WALLET_ERROR_COPY,
+  WalletApiError,
+} from '@/lib/wallet-errors';
+
+const LIST_LIMIT = 500;
+
+function rows<T>(data: T[] | null): T[] {
+  return Array.isArray(data) ? data : [];
+}
+
+function fail(message: string): never {
+  throw new Error(message);
+}
+
+function describeError(error: { message: string; code?: string } | null): string {
+  if (!error) return 'Unknown error';
+  if (error.code === '23505') return 'A record with the same unique value already exists.';
+  if (error.code === '23503') return 'This record is referenced by other data and cannot be changed.';
+  return error.message;
+}
+
+/* ------------------------------------------------------------------ */
+/* Bootstrap                                                           */
+/* ------------------------------------------------------------------ */
+
+export async function fetchProfile(userId: string): Promise<Profile | null> {
+  const { data, error } = await supabase
+    .from('profiles')
+    .select('id, tenant_id, email, first_name, last_name, role, is_platform_admin, is_active, last_login_at, created_at, updated_at')
+    .eq('id', userId)
+    .maybeSingle();
+  if (error) fail(describeError(error));
+  return (data as Profile | null) ?? null;
+}
+
+export async function touchLastLogin(userId: string): Promise<void> {
+  await supabase.from('profiles').update({ last_login_at: new Date().toISOString() }).eq('id', userId);
+}
+
+export async function fetchTenant(): Promise<Tenant | null> {
+  const { data, error } = await supabase
+    .from('tenants')
+    .select('id, name, slug, domain, status, school_type, settings, created_at, updated_at')
+    .limit(1)
+    .maybeSingle();
+  if (error) fail(describeError(error));
+  return (data as Tenant | null) ?? null;
+}
+
+export async function updateTenant(id: string, patch: Partial<Tenant>): Promise<void> {
+  const { error } = await supabase.from('tenants').update(patch).eq('id', id);
+  if (error) fail(describeError(error));
+}
+
+export async function fetchBranches(): Promise<Branch[]> {
+  const { data, error } = await supabase
+    .from('branches')
+    .select('id, tenant_id, name, code, timezone, currency, address, is_active, created_at, updated_at')
+    .order('name', { ascending: true })
+    .limit(LIST_LIMIT);
+  if (error) fail(describeError(error));
+  return rows(data as Branch[]);
+}
+
+export async function createBranch(payload: Partial<Branch>): Promise<void> {
+  const { error } = await supabase.from('branches').insert(payload);
+  if (error) fail(describeError(error));
+}
+
+export async function updateBranch(id: string, patch: Partial<Branch>): Promise<void> {
+  const { error } = await supabase.from('branches').update(patch).eq('id', id);
+  if (error) fail(describeError(error));
+}
+
+export async function switchSchool(tenantId: string | null): Promise<string | null> {
+  const { data, error } = await supabase.rpc('switch_school', { p_tenant_id: tenantId });
+  if (error) fail(describeError(error));
+  return data as string | null;
+}
+
+export async function fetchSchoolDirectory(): Promise<SchoolDirectoryEntry[]> {
+  const { data, error } = await supabase.rpc('list_school_directory');
+  if (error) fail(describeError(error));
+  return rows(data as SchoolDirectoryEntry[]);
+}
+
+/* ------------------------------------------------------------------ */
+/* IAM                                                                 */
+/* ------------------------------------------------------------------ */
+
+export async function fetchProfiles(tenantId?: string): Promise<Profile[]> {
+  const base = supabase
+    .from('profiles')
+    .select('id, tenant_id, email, first_name, last_name, role, is_platform_admin, is_active, last_login_at, created_at, updated_at');
+  const scoped = tenantId ? base.eq('tenant_id', tenantId) : base;
+  const { data, error } = await scoped
+    .order('created_at', { ascending: true })
+    .limit(LIST_LIMIT);
+  if (error) fail(describeError(error));
+  return rows(data as Profile[]);
+}
+
+export async function updateProfile(id: string, patch: Partial<Profile>): Promise<void> {
+  const { error } = await supabase.from('profiles').update(patch).eq('id', id);
+  if (error) fail(describeError(error));
+}
+
+export async function fetchRoles(): Promise<Role[]> {
+  const { data, error } = await supabase
+    .from('roles')
+    .select('id, tenant_id, name, scope_level, permissions, is_system, created_at')
+    .order('is_system', { ascending: false })
+    .order('name', { ascending: true })
+    .limit(LIST_LIMIT);
+  if (error) fail(describeError(error));
+  return rows(data as Role[]);
+}
+
+export async function createRole(payload: Partial<Role>): Promise<void> {
+  const { error } = await supabase.from('roles').insert(payload);
+  if (error) fail(describeError(error));
+}
+
+export async function updateRole(id: string, patch: Partial<Role>): Promise<void> {
+  const { error } = await supabase.from('roles').update(patch).eq('id', id);
+  if (error) fail(describeError(error));
+}
+
+export async function deleteRole(id: string): Promise<void> {
+  const { error } = await supabase.from('roles').delete().eq('id', id);
+  if (error) fail(describeError(error));
+}
+
+export async function fetchUserBranchRoles(): Promise<UserBranchRole[]> {
+  const { data, error } = await supabase
+    .from('user_branch_roles')
+    .select('id, tenant_id, user_id, role_id, branch_id, created_at')
+    .order('created_at', { ascending: true })
+    .limit(LIST_LIMIT);
+  if (error) fail(describeError(error));
+  return rows(data as UserBranchRole[]);
+}
+
+export async function replaceUserAssignments(
+  userId: string,
+  tenantId: string,
+  assignments: RoleAssignmentInput[]
+): Promise<void> {
+  const { error: deleteError } = await supabase.from('user_branch_roles').delete().eq('user_id', userId);
+  if (deleteError) fail(describeError(deleteError));
+  if (assignments.length === 0) return;
+  const payload = assignments.map((a) => ({
+    tenant_id: tenantId,
+    user_id: userId,
+    role_id: a.role_id,
+    branch_id: a.branch_id,
+  }));
+  const { error } = await supabase.from('user_branch_roles').insert(payload);
+  if (error) fail(describeError(error));
+}
+
+export async function onboardSchool(payload: OnboardSchoolInput): Promise<OnboardSchoolResult> {
+  const { data, error } = await supabase.functions.invoke('onboard-school', { body: payload });
+  if (error) {
+    fail(await functionErrorMessage(error));
+  }
+  if (data && typeof data === 'object' && 'error' in data) {
+    fail(String((data as { error: string }).error));
+  }
+  return data as OnboardSchoolResult;
+}
+
+export async function createManagedUser(payload: ManagedUserInput): Promise<void> {
+  const { data, error } = await supabase.functions.invoke('admin-create-user', { body: payload });
+  if (error) {
+    fail(await functionErrorMessage(error));
+  }
+  if (data && typeof data === 'object' && 'error' in data) {
+    fail(String((data as { error: string }).error));
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Curriculum engine                                                   */
+/* ------------------------------------------------------------------ */
+
+export async function fetchCurricula(): Promise<Curriculum[]> {
+  const { data, error } = await supabase
+    .from('curricula')
+    .select('id, tenant_id, name, code, grading_type, config, created_at')
+    .order('name', { ascending: true })
+    .limit(LIST_LIMIT);
+  if (error) fail(describeError(error));
+  return rows(data as Curriculum[]);
+}
+
+export async function createCurriculum(payload: Partial<Curriculum>): Promise<void> {
+  const { error } = await supabase.from('curricula').insert(payload);
+  if (error) fail(describeError(error));
+}
+
+export async function updateCurriculum(id: string, patch: Partial<Curriculum>): Promise<void> {
+  const { error } = await supabase.from('curricula').update(patch).eq('id', id);
+  if (error) fail(describeError(error));
+}
+
+export async function deleteCurriculum(id: string): Promise<void> {
+  const { error } = await supabase.from('curricula').delete().eq('id', id);
+  if (error) fail(describeError(error));
+}
+
+export async function fetchBranchCurricula(): Promise<BranchCurriculum[]> {
+  const { data, error } = await supabase
+    .from('branch_curricula')
+    .select('id, tenant_id, branch_id, curriculum_id, is_active, created_at')
+    .limit(LIST_LIMIT);
+  if (error) fail(describeError(error));
+  return rows(data as BranchCurriculum[]);
+}
+
+export async function setBranchCurriculum(
+  tenantId: string,
+  branchId: string,
+  curriculumId: string,
+  isActive: boolean
+): Promise<void> {
+  const { error } = await supabase
+    .from('branch_curricula')
+    .upsert(
+      { tenant_id: tenantId, branch_id: branchId, curriculum_id: curriculumId, is_active: isActive },
+      { onConflict: 'tenant_id,branch_id,curriculum_id' }
+    );
+  if (error) fail(describeError(error));
+}
+
+export async function fetchGradingScales(): Promise<GradingScale[]> {
+  const { data, error } = await supabase
+    .from('grading_scales')
+    .select('id, tenant_id, curriculum_id, name, is_default')
+    .order('name', { ascending: true })
+    .limit(LIST_LIMIT);
+  if (error) fail(describeError(error));
+  return rows(data as GradingScale[]);
+}
+
+export async function createGradingScale(payload: Partial<GradingScale>): Promise<void> {
+  const { error } = await supabase.from('grading_scales').insert(payload);
+  if (error) fail(describeError(error));
+}
+
+export async function updateGradingScale(id: string, patch: Partial<GradingScale>): Promise<void> {
+  const { error } = await supabase.from('grading_scales').update(patch).eq('id', id);
+  if (error) fail(describeError(error));
+}
+
+export async function deleteGradingScale(id: string): Promise<void> {
+  const { error } = await supabase.from('grading_scales').delete().eq('id', id);
+  if (error) fail(describeError(error));
+}
+
+export async function fetchGradeBoundaries(): Promise<GradeBoundary[]> {
+  const { data, error } = await supabase
+    .from('grade_boundaries')
+    .select('id, tenant_id, grading_scale_id, symbol, label, min_score, max_score, gpa_points, sort_order')
+    .order('sort_order', { ascending: true })
+    .limit(LIST_LIMIT);
+  if (error) fail(describeError(error));
+  return rows(data as GradeBoundary[]);
+}
+
+export async function createGradeBoundary(payload: Partial<GradeBoundary>): Promise<void> {
+  const { error } = await supabase.from('grade_boundaries').insert(payload);
+  if (error) fail(describeError(error));
+}
+
+export async function updateGradeBoundary(id: string, patch: Partial<GradeBoundary>): Promise<void> {
+  const { error } = await supabase.from('grade_boundaries').update(patch).eq('id', id);
+  if (error) fail(describeError(error));
+}
+
+export async function deleteGradeBoundary(id: string): Promise<void> {
+  const { error } = await supabase.from('grade_boundaries').delete().eq('id', id);
+  if (error) fail(describeError(error));
+}
+
+export async function fetchSubjects(): Promise<Subject[]> {
+  const { data, error } = await supabase
+    .from('subjects')
+    .select('id, tenant_id, curriculum_id, code, name, is_core, metadata')
+    .order('name', { ascending: true })
+    .limit(LIST_LIMIT);
+  if (error) fail(describeError(error));
+  return rows(data as Subject[]);
+}
+
+export async function createSubject(payload: Partial<Subject>): Promise<void> {
+  const { error } = await supabase.from('subjects').insert(payload);
+  if (error) fail(describeError(error));
+}
+
+export async function updateSubject(id: string, patch: Partial<Subject>): Promise<void> {
+  const { error } = await supabase.from('subjects').update(patch).eq('id', id);
+  if (error) fail(describeError(error));
+}
+
+export async function deleteSubject(id: string): Promise<void> {
+  const { error } = await supabase.from('subjects').delete().eq('id', id);
+  if (error) fail(describeError(error));
+}
+
+export async function fetchGradeLevels(): Promise<GradeLevel[]> {
+  const { data, error } = await supabase
+    .from('grade_levels')
+    .select('id, tenant_id, branch_id, curriculum_id, name, sequence_order')
+    .order('sequence_order', { ascending: true })
+    .limit(LIST_LIMIT);
+  if (error) fail(describeError(error));
+  return rows(data as GradeLevel[]);
+}
+
+export async function createGradeLevel(payload: Partial<GradeLevel>): Promise<void> {
+  const { error } = await supabase.from('grade_levels').insert(payload);
+  if (error) fail(describeError(error));
+}
+
+export async function updateGradeLevel(id: string, patch: Partial<GradeLevel>): Promise<void> {
+  const { error } = await supabase.from('grade_levels').update(patch).eq('id', id);
+  if (error) fail(describeError(error));
+}
+
+export async function deleteGradeLevel(id: string): Promise<void> {
+  const { error } = await supabase.from('grade_levels').delete().eq('id', id);
+  if (error) fail(describeError(error));
+}
+
+/* ------------------------------------------------------------------ */
+/* Academic calendar                                                   */
+/* ------------------------------------------------------------------ */
+
+export async function fetchAcademicYears(): Promise<AcademicYear[]> {
+  const { data, error } = await supabase
+    .from('academic_years')
+    .select('id, tenant_id, name, start_date, end_date, is_current')
+    .order('start_date', { ascending: false })
+    .limit(LIST_LIMIT);
+  if (error) fail(describeError(error));
+  return rows(data as AcademicYear[]);
+}
+
+export async function createAcademicYear(payload: Partial<AcademicYear>): Promise<void> {
+  const { error } = await supabase.from('academic_years').insert(payload);
+  if (error) fail(describeError(error));
+}
+
+export async function updateAcademicYear(id: string, patch: Partial<AcademicYear>): Promise<void> {
+  const { error } = await supabase.from('academic_years').update(patch).eq('id', id);
+  if (error) fail(describeError(error));
+}
+
+export async function deleteAcademicYear(id: string): Promise<void> {
+  const { error } = await supabase.from('academic_years').delete().eq('id', id);
+  if (error) fail(describeError(error));
+}
+
+export async function setCurrentAcademicYear(id: string): Promise<void> {
+  const { error } = await supabase.rpc('set_current_academic_year', { p_id: id });
+  if (error) fail(describeError(error));
+}
+
+export async function fetchAcademicTerms(): Promise<AcademicTerm[]> {
+  const { data, error } = await supabase
+    .from('academic_terms')
+    .select('id, tenant_id, academic_year_id, name, start_date, end_date, is_current')
+    .order('start_date', { ascending: true })
+    .limit(LIST_LIMIT);
+  if (error) fail(describeError(error));
+  return rows(data as AcademicTerm[]);
+}
+
+export async function createAcademicTerm(payload: Partial<AcademicTerm>): Promise<void> {
+  const { error } = await supabase.from('academic_terms').insert(payload);
+  if (error) fail(describeError(error));
+}
+
+export async function updateAcademicTerm(id: string, patch: Partial<AcademicTerm>): Promise<void> {
+  const { error } = await supabase.from('academic_terms').update(patch).eq('id', id);
+  if (error) fail(describeError(error));
+}
+
+export async function deleteAcademicTerm(id: string): Promise<void> {
+  const { error } = await supabase.from('academic_terms').delete().eq('id', id);
+  if (error) fail(describeError(error));
+}
+
+export async function setCurrentTerm(id: string): Promise<void> {
+  const { error } = await supabase.rpc('set_current_term', { p_id: id });
+  if (error) fail(describeError(error));
+}
+
+/* ------------------------------------------------------------------ */
+/* Classrooms                                                          */
+/* ------------------------------------------------------------------ */
+
+export async function fetchClassrooms(): Promise<Classroom[]> {
+  const { data, error } = await supabase
+    .from('classrooms')
+    .select('id, tenant_id, branch_id, grade_level_id, name, capacity')
+    .order('name', { ascending: true })
+    .limit(LIST_LIMIT);
+  if (error) fail(describeError(error));
+  return rows(data as Classroom[]);
+}
+
+export async function createClassroom(payload: Partial<Classroom>): Promise<void> {
+  const { error } = await supabase.from('classrooms').insert(payload);
+  if (error) fail(describeError(error));
+}
+
+export async function updateClassroom(id: string, patch: Partial<Classroom>): Promise<void> {
+  const { error } = await supabase.from('classrooms').update(patch).eq('id', id);
+  if (error) fail(describeError(error));
+}
+
+export async function deleteClassroom(id: string): Promise<void> {
+  const { error } = await supabase.from('classrooms').delete().eq('id', id);
+  if (error) fail(describeError(error));
+}
+
+/* ------------------------------------------------------------------ */
+/* Students & enrollments                                              */
+/* ------------------------------------------------------------------ */
+
+export async function fetchStudents(): Promise<Student[]> {
+  const { data, error } = await supabase
+    .from('students')
+    .select('id, tenant_id, branch_id, admission_number, first_name, last_name, date_of_birth, gender, status, sensitive_data, created_at, updated_at')
+    .order('admission_number', { ascending: true })
+    .limit(LIST_LIMIT);
+  if (error) fail(describeError(error));
+  return rows(data as Student[]);
+}
+
+export async function fetchStudent(id: string): Promise<Student | null> {
+  const { data, error } = await supabase
+    .from('students')
+    .select('id, tenant_id, branch_id, admission_number, first_name, last_name, date_of_birth, gender, status, sensitive_data, created_at, updated_at')
+    .eq('id', id)
+    .maybeSingle();
+  if (error) fail(describeError(error));
+  return (data as Student | null) ?? null;
+}
+
+export async function createStudent(payload: Partial<Student>): Promise<void> {
+  const { error } = await supabase.from('students').insert(payload);
+  if (error) fail(describeError(error));
+}
+
+export async function updateStudent(id: string, patch: Partial<Student>): Promise<void> {
+  const { error } = await supabase.from('students').update(patch).eq('id', id);
+  if (error) fail(describeError(error));
+}
+
+export async function deleteStudent(id: string): Promise<void> {
+  const { error } = await supabase.from('students').delete().eq('id', id);
+  if (error) fail(describeError(error));
+}
+
+export async function fetchEnrollments(): Promise<Enrollment[]> {
+  const { data, error } = await supabase
+    .from('enrollments')
+    .select('id, tenant_id, branch_id, student_id, academic_year_id, grade_level_id, classroom_id, enrolled_at, is_active')
+    .order('enrolled_at', { ascending: false })
+    .limit(LIST_LIMIT);
+  if (error) fail(describeError(error));
+  return rows(data as Enrollment[]);
+}
+
+export async function createEnrollment(payload: Partial<Enrollment>): Promise<void> {
+  const { error } = await supabase.from('enrollments').insert(payload);
+  if (error) fail(describeError(error));
+}
+
+export async function updateEnrollment(id: string, patch: Partial<Enrollment>): Promise<void> {
+  const { error } = await supabase.from('enrollments').update(patch).eq('id', id);
+  if (error) fail(describeError(error));
+}
+
+export async function deleteEnrollment(id: string): Promise<void> {
+  const { error } = await supabase.from('enrollments').delete().eq('id', id);
+  if (error) fail(describeError(error));
+}
+
+/* ------------------------------------------------------------------ */
+/* Co-curricular activities                                            */
+/* ------------------------------------------------------------------ */
+
+const ACTIVITY_COLUMNS =
+  'id, tenant_id, branch_id, name, type, description, status, max_members, min_grade_level_id, created_at, updated_at';
+
+export async function fetchActivities(): Promise<Activity[]> {
+  const { data, error } = await supabase
+    .from('activities')
+    .select(ACTIVITY_COLUMNS)
+    .order('name', { ascending: true })
+    .limit(LIST_LIMIT);
+  if (error) fail(describeError(error));
+  return rows(data as Activity[]);
+}
+
+export async function fetchActivity(id: string): Promise<Activity | null> {
+  const { data, error } = await supabase
+    .from('activities')
+    .select(ACTIVITY_COLUMNS)
+    .eq('id', id)
+    .maybeSingle();
+  if (error) fail(describeError(error));
+  return data as Activity | null;
+}
+
+export async function createActivity(
+  payload: Omit<Activity, 'id' | 'created_at' | 'updated_at'>
+): Promise<Activity> {
+  const { data, error } = await supabase
+    .from('activities')
+    .insert(payload)
+    .select('id, tenant_id, branch_id, name, type, description, status, max_members, min_grade_level_id, created_at, updated_at')
+    .single();
+  if (error) fail(describeError(error));
+  return data as Activity;
+}
+
+export async function updateActivity(
+  id: string,
+  patch: Partial<Omit<Activity, 'id' | 'tenant_id' | 'created_at' | 'updated_at'>>
+): Promise<void> {
+  const { error } = await supabase.from('activities').update(patch).eq('id', id);
+  if (error) fail(describeError(error));
+}
+
+export async function deleteActivity(id: string): Promise<void> {
+  const { error } = await supabase.from('activities').delete().eq('id', id);
+  if (error) fail(describeError(error));
+}
+
+export async function fetchActivityTerms(activityId?: string): Promise<ActivityTerm[]> {
+  let query = supabase
+    .from('activity_terms')
+    .select('id, tenant_id, branch_id, activity_id, academic_year_id, term_id')
+    .order('term_id', { ascending: true })
+    .limit(LIST_LIMIT);
+  if (activityId) query = query.eq('activity_id', activityId);
+  const { data, error } = await query;
+  if (error) fail(describeError(error));
+  return rows(data as ActivityTerm[]);
+}
+
+export async function fetchAvailableActivityTerms(activityId: string): Promise<AcademicTerm[]> {
+  const { data, error } = await supabase.rpc('list_activity_term_options', {
+    p_activity_id: activityId,
+  });
+  if (error) fail(describeError(error));
+  return rows(data as AcademicTerm[]);
+}
+
+export async function fetchActivityStudents(
+  activityId: string
+): Promise<Array<Pick<Student, 'id' | 'first_name' | 'last_name' | 'admission_number'>>> {
+  const { data, error } = await supabase.rpc('list_activity_students', {
+    p_activity_id: activityId,
+  });
+  if (error) fail(describeError(error));
+  return rows(data as Array<Pick<Student, 'id' | 'first_name' | 'last_name' | 'admission_number'>>);
+}
+
+export async function createActivityTerm(
+  payload: Omit<ActivityTerm, 'id'>
+): Promise<ActivityTerm> {
+  const { data, error } = await supabase
+    .from('activity_terms')
+    .insert(payload)
+    .select('id, tenant_id, branch_id, activity_id, academic_year_id, term_id')
+    .single();
+  if (error) fail(describeError(error));
+  return data as ActivityTerm;
+}
+
+export async function deleteActivityTerm(id: string): Promise<void> {
+  const { error } = await supabase.from('activity_terms').delete().eq('id', id);
+  if (error) fail(describeError(error));
+}
+
+export async function fetchActivityMemberships(
+  activityId: string,
+  termId: string
+): Promise<ActivityMembership[]> {
+  const { data, error } = await supabase
+    .from('activity_memberships')
+    .select('id, tenant_id, branch_id, activity_id, student_id, term_id, role, status, joined_at')
+    .eq('activity_id', activityId)
+    .eq('term_id', termId)
+    .order('joined_at', { ascending: false })
+    .limit(LIST_LIMIT);
+  if (error) fail(describeError(error));
+  return rows(data as ActivityMembership[]);
+}
+
+export async function createActivityMembership(
+  payload: Omit<ActivityMembership, 'id' | 'joined_at'>
+): Promise<ActivityMembership> {
+  const { data, error } = await supabase
+    .from('activity_memberships')
+    .insert(payload)
+    .select('id, tenant_id, branch_id, activity_id, student_id, term_id, role, status, joined_at')
+    .single();
+  if (error) fail(describeError(error));
+  return data as ActivityMembership;
+}
+
+export async function updateActivityMembership(
+  id: string,
+  patch: Pick<ActivityMembership, 'role' | 'status'>
+): Promise<void> {
+  const { error } = await supabase.from('activity_memberships').update(patch).eq('id', id);
+  if (error) fail(describeError(error));
+}
+
+export async function fetchActivityStaff(activityId: string): Promise<ActivityStaff[]> {
+  const { data, error } = await supabase
+    .from('activity_staff')
+    .select('id, tenant_id, branch_id, activity_id, staff_id, role')
+    .eq('activity_id', activityId)
+    .order('role', { ascending: true })
+    .limit(LIST_LIMIT);
+  if (error) fail(describeError(error));
+  return rows(data as ActivityStaff[]);
+}
+
+export async function createActivityStaff(
+  payload: Omit<ActivityStaff, 'id'>
+): Promise<ActivityStaff> {
+  const { data, error } = await supabase
+    .from('activity_staff')
+    .insert(payload)
+    .select('id, tenant_id, branch_id, activity_id, staff_id, role')
+    .single();
+  if (error) fail(describeError(error));
+  return data as ActivityStaff;
+}
+
+export async function updateActivityStaff(
+  id: string,
+  patch: Pick<ActivityStaff, 'role'>
+): Promise<void> {
+  const { error } = await supabase.from('activity_staff').update(patch).eq('id', id);
+  if (error) fail(describeError(error));
+}
+
+export async function deleteActivityStaff(id: string): Promise<void> {
+  const { error } = await supabase.from('activity_staff').delete().eq('id', id);
+  if (error) fail(describeError(error));
+}
+
+export async function fetchActivitySessions(activityId: string): Promise<ActivitySession[]> {
+  const { data, error } = await supabase
+    .from('activity_sessions')
+    .select('id, tenant_id, branch_id, activity_id, session_date, start_time, end_time, venue, notes')
+    .eq('activity_id', activityId)
+    .order('session_date', { ascending: true })
+    .limit(LIST_LIMIT);
+  if (error) fail(describeError(error));
+  return rows(data as ActivitySession[]);
+}
+
+export async function createActivitySession(
+  payload: Omit<ActivitySession, 'id'>
+): Promise<ActivitySession> {
+  const { data, error } = await supabase
+    .from('activity_sessions')
+    .insert(payload)
+    .select('id, tenant_id, branch_id, activity_id, session_date, start_time, end_time, venue, notes')
+    .single();
+  if (error) fail(describeError(error));
+  return data as ActivitySession;
+}
+
+export async function updateActivitySession(
+  id: string,
+  patch: Partial<Omit<ActivitySession, 'id' | 'tenant_id' | 'branch_id' | 'activity_id'>>
+): Promise<void> {
+  const { error } = await supabase.from('activity_sessions').update(patch).eq('id', id);
+  if (error) fail(describeError(error));
+}
+
+export async function deleteActivitySession(id: string): Promise<void> {
+  const { error } = await supabase.from('activity_sessions').delete().eq('id', id);
+  if (error) fail(describeError(error));
+}
+
+export async function saveActivityAttendance(
+  records: Array<Omit<ActivitySessionAttendance, 'id' | 'recorded_at'>>
+): Promise<void> {
+  if (records.length === 0) return;
+  const { error } = await supabase
+    .from('activity_session_attendance')
+    .upsert(records, { onConflict: 'tenant_id,session_id,student_id' });
+  if (error) fail(describeError(error));
+}
+
+export async function fetchActivityAttendance(
+  sessionId: string
+): Promise<ActivitySessionAttendance[]> {
+  const { data, error } = await supabase
+    .from('activity_session_attendance')
+    .select('id, tenant_id, branch_id, activity_id, session_id, student_id, status, recorded_at')
+    .eq('session_id', sessionId)
+    .order('student_id', { ascending: true })
+    .limit(LIST_LIMIT);
+  if (error) fail(describeError(error));
+  return rows(data as ActivitySessionAttendance[]);
+}
+
+export async function fetchActivityEvents(activityId: string): Promise<ActivityEvent[]> {
+  const { data, error } = await supabase
+    .from('activity_events')
+    .select('id, tenant_id, branch_id, activity_id, title, type, event_date, venue, opponent_host, level, result, notes')
+    .eq('activity_id', activityId)
+    .order('event_date', { ascending: true })
+    .limit(LIST_LIMIT);
+  if (error) fail(describeError(error));
+  return rows(data as ActivityEvent[]);
+}
+
+export async function createActivityEvent(
+  payload: Omit<ActivityEvent, 'id'>
+): Promise<ActivityEvent> {
+  const { data, error } = await supabase
+    .from('activity_events')
+    .insert(payload)
+    .select('id, tenant_id, branch_id, activity_id, title, type, event_date, venue, opponent_host, level, result, notes')
+    .single();
+  if (error) fail(describeError(error));
+  return data as ActivityEvent;
+}
+
+export async function updateActivityEvent(
+  id: string,
+  patch: Partial<Omit<ActivityEvent, 'id' | 'tenant_id' | 'branch_id' | 'activity_id'>>
+): Promise<void> {
+  const { error } = await supabase.from('activity_events').update(patch).eq('id', id);
+  if (error) fail(describeError(error));
+}
+
+export async function deleteActivityEvent(id: string): Promise<void> {
+  const { error } = await supabase.from('activity_events').delete().eq('id', id);
+  if (error) fail(describeError(error));
+}
+
+export async function createActivityEventParticipant(
+  payload: Omit<ActivityEventParticipant, 'id'>
+): Promise<ActivityEventParticipant> {
+  const { data, error } = await supabase
+    .from('activity_event_participants')
+    .insert(payload)
+    .select('id, tenant_id, branch_id, activity_id, event_id, student_id, role, guardian_consent')
+    .single();
+  if (error) fail(describeError(error));
+  return data as ActivityEventParticipant;
+}
+
+export async function fetchActivityEventParticipants(
+  eventId: string
+): Promise<ActivityEventParticipant[]> {
+  const { data, error } = await supabase
+    .from('activity_event_participants')
+    .select('id, tenant_id, branch_id, activity_id, event_id, student_id, role, guardian_consent')
+    .eq('event_id', eventId)
+    .order('student_id', { ascending: true })
+    .limit(LIST_LIMIT);
+  if (error) fail(describeError(error));
+  return rows(data as ActivityEventParticipant[]);
+}
+
+export async function deleteActivityEventParticipant(id: string): Promise<void> {
+  const { error } = await supabase.from('activity_event_participants').delete().eq('id', id);
+  if (error) fail(describeError(error));
+}
+
+export async function fetchActivityAchievements(activityId: string): Promise<ActivityAchievement[]> {
+  const { data, error } = await supabase
+    .from('activity_achievements')
+    .select('id, tenant_id, branch_id, activity_id, student_id, event_id, title, level, position, achievement_date')
+    .eq('activity_id', activityId)
+    .order('achievement_date', { ascending: false })
+    .limit(LIST_LIMIT);
+  if (error) fail(describeError(error));
+  return rows(data as ActivityAchievement[]);
+}
+
+export async function createActivityAchievement(
+  payload: Omit<ActivityAchievement, 'id'>
+): Promise<ActivityAchievement> {
+  const { data, error } = await supabase
+    .from('activity_achievements')
+    .insert(payload)
+    .select('id, tenant_id, branch_id, activity_id, student_id, event_id, title, level, position, achievement_date')
+    .single();
+  if (error) fail(describeError(error));
+  return data as ActivityAchievement;
+}
+
+export async function updateActivityAchievement(
+  id: string,
+  patch: Partial<Pick<ActivityAchievement, 'student_id' | 'event_id' | 'title' | 'level' | 'position' | 'achievement_date'>>
+): Promise<void> {
+  const { error } = await supabase.from('activity_achievements').update(patch).eq('id', id);
+  if (error) fail(describeError(error));
+}
+
+export async function deleteActivityAchievement(id: string): Promise<void> {
+  const { error } = await supabase.from('activity_achievements').delete().eq('id', id);
+  if (error) fail(describeError(error));
+}
+
+/* ------------------------------------------------------------------ */
+/* Boarding                                                            */
+/* ------------------------------------------------------------------ */
+
+export async function fetchBoardingSettings(): Promise<BoardingSettings | null> {
+  const { data, error } = await supabase
+    .from('boarding_settings')
+    .select('tenant_id, is_enabled, roll_call_times, late_return_grace_minutes, exeat_requires_approval, max_exeats_per_term, visiting_days, updated_by, created_at, updated_at')
+    .maybeSingle();
+  if (error) fail(describeError(error));
+  return (data as BoardingSettings | null) ?? null;
+}
+
+export async function setBoardingEnabled(enabled: boolean): Promise<BoardingSettings> {
+  const { data, error } = await supabase.rpc('set_boarding_enabled', { p_enabled: enabled });
+  if (error) fail(describeError(error));
+  return data as BoardingSettings;
+}
+
+export async function fetchBoardingHostels(branchId?: string): Promise<BoardingHostel[]> {
+  let query = supabase
+    .from('boarding_hostels')
+    .select('id, tenant_id, branch_id, name, gender, head_staff_id, is_active, created_at, updated_at')
+    .order('name', { ascending: true })
+    .limit(LIST_LIMIT);
+  if (branchId) query = query.eq('branch_id', branchId);
+  const { data, error } = await query;
+  if (error) fail(describeError(error));
+  return rows(data as BoardingHostel[]);
+}
+
+export async function createBoardingHostel(payload: {
+  branch_id: string;
+  name: string;
+  gender: BoardingHostelGender;
+  head_staff_id: string | null;
+}): Promise<BoardingHostel> {
+  const { data, error } = await supabase.rpc('create_boarding_hostel', {
+    p_branch_id: payload.branch_id,
+    p_name: payload.name,
+    p_gender: payload.gender,
+    p_head_staff_id: payload.head_staff_id,
+  });
+  if (error) fail(describeError(error));
+  return data as BoardingHostel;
+}
+
+export async function updateBoardingHostel(
+  hostelId: string,
+  patch: Pick<BoardingHostel, 'name' | 'head_staff_id' | 'is_active'>
+): Promise<BoardingHostel> {
+  const { data, error } = await supabase.rpc('update_boarding_hostel', {
+    p_hostel_id: hostelId,
+    p_name: patch.name,
+    p_head_staff_id: patch.head_staff_id,
+    p_is_active: patch.is_active,
+  });
+  if (error) fail(describeError(error));
+  return data as BoardingHostel;
+}
+
+export async function fetchBoardingRooms(hostelIds: string[]): Promise<BoardingRoom[]> {
+  if (hostelIds.length === 0) return [];
+  const { data, error } = await supabase
+    .from('boarding_rooms')
+    .select('id, tenant_id, branch_id, hostel_id, name, floor, type, is_active, created_at, updated_at')
+    .in('hostel_id', hostelIds)
+    .order('name', { ascending: true })
+    .limit(LIST_LIMIT);
+  if (error) fail(describeError(error));
+  return rows(data as BoardingRoom[]);
+}
+
+export async function fetchBoardingBeds(hostelIds: string[]): Promise<BoardingBed[]> {
+  if (hostelIds.length === 0) return [];
+  const { data, error } = await supabase
+    .from('boarding_beds')
+    .select('id, tenant_id, branch_id, hostel_id, room_id, label, status, created_at, updated_at')
+    .in('hostel_id', hostelIds)
+    .order('label', { ascending: true })
+    .limit(LIST_LIMIT);
+  if (error) fail(describeError(error));
+  return rows(data as BoardingBed[]);
+}
+
+export async function generateBoardingRoomsAndBeds(payload: {
+  hostel_id: string;
+  room_prefix: string;
+  first_room_number: number;
+  room_count: number;
+  beds_per_room: number;
+  floor: string;
+  room_type: BoardingRoomType;
+}): Promise<{ hostel_id: string; rooms_created: number; beds_created: number }> {
+  const { data, error } = await supabase.rpc('generate_boarding_rooms_and_beds', {
+    p_hostel_id: payload.hostel_id,
+    p_room_prefix: payload.room_prefix,
+    p_first_room_number: payload.first_room_number,
+    p_room_count: payload.room_count,
+    p_beds_per_room: payload.beds_per_room,
+    p_floor: payload.floor,
+    p_room_type: payload.room_type,
+  });
+  if (error) fail(describeError(error));
+  return data as { hostel_id: string; rooms_created: number; beds_created: number };
+}
+
+export async function updateBoardingBedStatus(
+  bedId: string,
+  status: BoardingBedRecordStatus
+): Promise<BoardingBed> {
+  const { data, error } = await supabase.rpc('update_boarding_bed_status', {
+    p_bed_id: bedId,
+    p_status: status,
+  });
+  if (error) fail(describeError(error));
+  return data as BoardingBed;
+}
+
+export async function fetchBoardingStudents(branchId?: string): Promise<BoardingStudent[]> {
+  let query = supabase
+    .from('students')
+    .select('id, tenant_id, branch_id, admission_number, first_name, last_name, gender, status')
+    .eq('status', 'ACTIVE')
+    .order('last_name', { ascending: true })
+    .order('first_name', { ascending: true })
+    .limit(LIST_LIMIT);
+  if (branchId) query = query.eq('branch_id', branchId);
+  const { data, error } = await query;
+  if (error) fail(describeError(error));
+  return rows(data as BoardingStudent[]);
+}
+
+export async function fetchBoardingProfiles(branchId?: string): Promise<BoardingProfile[]> {
+  let query = supabase
+    .from('boarding_profiles')
+    .select('id, tenant_id, branch_id, student_id, boarding_type, status, start_date, end_date, notes, created_by, created_at')
+    .order('start_date', { ascending: false })
+    .limit(LIST_LIMIT);
+  if (branchId) query = query.eq('branch_id', branchId);
+  const { data, error } = await query;
+  if (error) fail(describeError(error));
+  return rows(data as BoardingProfile[]);
+}
+
+export async function setBoardingProfile(payload: {
+  student_id: string;
+  boarding_type: BoardingType;
+  status: BoardingProfileStatus;
+  start_date: string;
+  notes: string;
+}): Promise<BoardingProfile> {
+  const { data, error } = await supabase.rpc('set_boarding_profile', {
+    p_student_id: payload.student_id,
+    p_boarding_type: payload.boarding_type,
+    p_status: payload.status,
+    p_start_date: payload.start_date,
+    p_notes: payload.notes,
+  });
+  if (error) fail(describeError(error));
+  return data as BoardingProfile;
+}
+
+export async function fetchBoardingAllocations(branchId?: string): Promise<BoardingBedAllocation[]> {
+  let query = supabase
+    .from('boarding_bed_allocations')
+    .select('id, tenant_id, branch_id, student_id, hostel_id, bed_id, academic_year_id, term_id, start_date, end_date, allocated_by, reason, created_at')
+    .order('start_date', { ascending: false })
+    .limit(LIST_LIMIT);
+  if (branchId) query = query.eq('branch_id', branchId);
+  const { data, error } = await query;
+  if (error) fail(describeError(error));
+  return rows(data as BoardingBedAllocation[]);
+}
+
+export async function assignBoardingBed(payload: {
+  student_id: string;
+  bed_id: string;
+  academic_year_id: string;
+  term_id: string;
+  start_date: string;
+  reason: 'NEW' | 'TRANSFER';
+}): Promise<BoardingBedAllocation> {
+  const { data, error } = await supabase.rpc('assign_boarding_bed', {
+    p_student_id: payload.student_id,
+    p_bed_id: payload.bed_id,
+    p_academic_year_id: payload.academic_year_id,
+    p_term_id: payload.term_id,
+    p_start_date: payload.start_date,
+    p_reason: payload.reason,
+  });
+  if (error) fail(describeError(error));
+  return data as BoardingBedAllocation;
+}
+
+export async function swapBoardingBeds(payload: {
+  student_a_id: string;
+  student_b_id: string;
+  academic_year_id: string;
+  term_id: string;
+  start_date: string;
+}): Promise<BoardingBedAllocation[]> {
+  const { data, error } = await supabase.rpc('swap_boarding_beds', {
+    p_student_a_id: payload.student_a_id,
+    p_student_b_id: payload.student_b_id,
+    p_academic_year_id: payload.academic_year_id,
+    p_term_id: payload.term_id,
+    p_start_date: payload.start_date,
+  });
+  if (error) fail(describeError(error));
+  return data as BoardingBedAllocation[];
+}
+
+export async function endBoardingAllocation(
+  allocationId: string,
+  endDate: string,
+  reason: string
+): Promise<BoardingBedAllocation> {
+  const { data, error } = await supabase.rpc('end_boarding_allocation', {
+    p_allocation_id: allocationId,
+    p_end_date: endDate,
+    p_reason: reason,
+  });
+  if (error) fail(describeError(error));
+  return data as BoardingBedAllocation;
+}
+
+export async function fetchBoardingStaffAssignments(
+  hostelIds: string[]
+): Promise<BoardingStaffAssignment[]> {
+  if (hostelIds.length === 0) return [];
+  const { data, error } = await supabase
+    .from('boarding_staff_assignments')
+    .select('id, tenant_id, branch_id, hostel_id, staff_id, role, academic_year_id, start_date, end_date, created_by, created_at')
+    .in('hostel_id', hostelIds)
+    .order('start_date', { ascending: false })
+    .limit(LIST_LIMIT);
+  if (error) fail(describeError(error));
+  return rows(data as BoardingStaffAssignment[]);
+}
+
+export async function fetchBoardingStaffOptions(branchId: string): Promise<BoardingStaffOption[]> {
+  const { data, error } = await supabase.rpc('list_boarding_staff', { p_branch_id: branchId });
+  if (error) fail(describeError(error));
+  return rows(data as BoardingStaffOption[]);
+}
+
+export async function assignBoardingStaff(payload: {
+  hostel_id: string;
+  staff_id: string;
+  role: BoardingStaffRole;
+  academic_year_id: string;
+  start_date: string;
+}): Promise<BoardingStaffAssignment> {
+  const { data, error } = await supabase.rpc('assign_boarding_staff', {
+    p_hostel_id: payload.hostel_id,
+    p_staff_id: payload.staff_id,
+    p_role: payload.role,
+    p_academic_year_id: payload.academic_year_id,
+    p_start_date: payload.start_date,
+  });
+  if (error) fail(describeError(error));
+  return data as BoardingStaffAssignment;
+}
+
+export async function endBoardingStaffAssignment(
+  assignmentId: string,
+  endDate: string
+): Promise<BoardingStaffAssignment> {
+  const { data, error } = await supabase.rpc('end_boarding_staff_assignment', {
+    p_assignment_id: assignmentId,
+    p_end_date: endDate,
+  });
+  if (error) fail(describeError(error));
+  return data as BoardingStaffAssignment;
+}
+
+/* ------------------------------------------------------------------ */
+/* Finance                                                             */
+/* ------------------------------------------------------------------ */
+
+export async function fetchInvoices(): Promise<Invoice[]> {
+  const { data, error } = await supabase
+    .from('invoices')
+    .select('id, tenant_id, branch_id, student_id, invoice_number, currency, total_amount, paid_amount, status, due_date, created_at')
+    .order('created_at', { ascending: false })
+    .limit(LIST_LIMIT);
+  if (error) fail(describeError(error));
+  return rows(data as Invoice[]);
+}
+
+export async function nextInvoiceNumber(): Promise<string> {
+  const { data, error } = await supabase.rpc('next_invoice_number');
+  if (error) fail(describeError(error));
+  return String(data ?? '');
+}
+
+export async function createInvoice(payload: Partial<Invoice>): Promise<void> {
+  const { error } = await supabase.from('invoices').insert(payload);
+  if (error) fail(describeError(error));
+}
+
+export async function updateInvoice(id: string, patch: Partial<Invoice>): Promise<void> {
+  const { error } = await supabase.from('invoices').update(patch).eq('id', id);
+  if (error) fail(describeError(error));
+}
+
+export async function recordPayment(
+  invoiceId: string,
+  amount: number,
+  method: FeePaymentMethod,
+  reference: string | null,
+  paymentId: string
+): Promise<Invoice> {
+  const { data, error } = await supabase.rpc('record_invoice_payment_with_details', {
+    p_invoice_id: invoiceId,
+    p_amount: amount,
+    p_method: method,
+    p_reference: reference,
+    p_payment_id: paymentId,
+  });
+  if (error) fail(describeError(error));
+  return data as Invoice;
+}
+
+export async function setInvoiceStatus(id: string, status: InvoiceStatus): Promise<void> {
+  const { error } = await supabase.from('invoices').update({ status }).eq('id', id);
+  if (error) fail(describeError(error));
+}
+
+export async function fetchFinanceSettings(): Promise<FinanceSettings | null> {
+  const { data, error } = await supabase
+    .from('finance_settings')
+    .select('tenant_id, base_currency, created_at, updated_at')
+    .maybeSingle();
+  if (error) fail(describeError(error));
+  return (data as FinanceSettings | null) ?? null;
+}
+
+export async function fetchFiscalYears(): Promise<FiscalYear[]> {
+  const { data, error } = await supabase
+    .from('fiscal_years')
+    .select('id, tenant_id, academic_year_id, name, start_date, end_date, status, created_at')
+    .order('start_date', { ascending: false })
+    .limit(LIST_LIMIT);
+  if (error) fail(describeError(error));
+  return rows(data as FiscalYear[]);
+}
+
+export async function fetchFiscalPeriods(): Promise<FiscalPeriod[]> {
+  const { data, error } = await supabase
+    .from('fiscal_periods')
+    .select('id, tenant_id, fiscal_year_id, academic_term_id, name, start_date, end_date, status, created_at')
+    .order('start_date', { ascending: true })
+    .limit(LIST_LIMIT);
+  if (error) fail(describeError(error));
+  return rows(data as FiscalPeriod[]);
+}
+
+export async function fetchAccounts(): Promise<Account[]> {
+  const { data, error } = await supabase
+    .from('accounts')
+    .select('id, tenant_id, code, name, account_type, parent_id, is_postable, normal_balance, is_active, created_at')
+    .order('code', { ascending: true })
+    .limit(LIST_LIMIT);
+  if (error) fail(describeError(error));
+  return rows(data as Account[]);
+}
+
+export async function fetchCostCentres(): Promise<CostCentre[]> {
+  const { data, error } = await supabase
+    .from('cost_centres')
+    .select('id, tenant_id, branch_id, name, head_staff_id, is_active, created_at')
+    .order('name', { ascending: true })
+    .limit(LIST_LIMIT);
+  if (error) fail(describeError(error));
+  return rows(data as CostCentre[]);
+}
+
+export async function fetchFinanceAccountMappings(): Promise<FinanceAccountMapping[]> {
+  const { data, error } = await supabase
+    .from('finance_account_mappings')
+    .select('tenant_id, mapping_key, account_id, created_at')
+    .order('mapping_key', { ascending: true })
+    .limit(LIST_LIMIT);
+  if (error) fail(describeError(error));
+  return rows(data as FinanceAccountMapping[]);
+}
+
+export async function fetchJournalEntries(): Promise<JournalEntry[]> {
+  const { data, error } = await supabase
+    .from('journal_entries')
+    .select('id, tenant_id, branch_id, entry_no, entry_date, period_id, source_type, source_id, description, status, reversed_by_entry_id, created_by, approved_by, posted_at')
+    .order('entry_date', { ascending: false })
+    .order('posted_at', { ascending: false })
+    .limit(LIST_LIMIT);
+  if (error) fail(describeError(error));
+  return rows(data as JournalEntry[]);
+}
+
+export async function fetchJournalLines(): Promise<JournalLine[]> {
+  const { data, error } = await supabase
+    .from('journal_lines')
+    .select('id, tenant_id, entry_id, account_id, cost_centre_id, debit, credit, memo, created_at')
+    .order('created_at', { ascending: true })
+    .limit(LIST_LIMIT);
+  if (error) fail(describeError(error));
+  return rows(data as JournalLine[]);
+}
+
+export async function fetchFeePayments(): Promise<FeePayment[]> {
+  const { data, error } = await supabase
+    .from('fee_payments')
+    .select('id, tenant_id, branch_id, invoice_id, amount, method, reference, paid_at, received_by, journal_entry_id, created_at')
+    .order('paid_at', { ascending: false })
+    .limit(LIST_LIMIT);
+  if (error) fail(describeError(error));
+  return rows(data as FeePayment[]);
+}
+
+/* ------------------------------------------------------------------ */
+/* Audit                                                               */
+/* ------------------------------------------------------------------ */
+
+export async function fetchAuditLogs(limit = 200): Promise<AuditLog[]> {
+  const { data, error } = await supabase
+    .from('audit_logs')
+    .select('id, tenant_id, branch_id, actor_id, action, entity_type, entity_id, old_values, new_values, ip_address, created_at')
+    .order('created_at', { ascending: false })
+    .limit(limit);
+  if (error) fail(describeError(error));
+  return rows(data as AuditLog[]);
+}
+
+export async function logAudit(entry: AuditEntryInput): Promise<void> {
+  const { error } = await supabase.rpc('log_audit', {
+    p_action: entry.action,
+    p_entity_type: entry.entity_type,
+    p_entity_id: entry.entity_id,
+    p_branch_id: entry.branch_id ?? null,
+    p_old_values: entry.old_values ?? null,
+    p_new_values: entry.new_values ?? null,
+  });
+  if (error) {
+    console.warn('Audit log failed:', error.message);
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Wallets (Module 18)                                                 */
+/* ------------------------------------------------------------------ */
+
+export interface WalletTransactionCursor {
+  createdAt: string;
+  id: string;
+}
+
+export interface WalletTransactionsPage {
+  items: WalletTransaction[];
+  nextCursor: WalletTransactionCursor | null;
+  hasMore: boolean;
+}
+
+export interface AdminWalletDetailPage extends AdminWalletDetailResponse {
+  nextCursor: WalletTransactionCursor | null;
+  hasMore: boolean;
+}
+
+function throwWalletError(error: { message?: string; status?: number } | null): never {
+  const code = extractWalletErrorCode(error);
+  const message =
+    code !== 'UNKNOWN'
+      ? WALLET_ERROR_COPY[code]
+      : error?.message?.trim() || WALLET_ERROR_COPY.UNKNOWN;
+  throw new WalletApiError(code, message, error?.status);
+}
+
+export async function fetchMyGuardianProfile(userId: string): Promise<Guardian | null> {
+  const { data, error } = await supabase
+    .from('guardians')
+    .select('id, tenant_id, user_id, first_name, last_name, phone, email, created_at, updated_at')
+    .eq('user_id', userId)
+    .maybeSingle();
+  if (error) return null;
+  return (data as Guardian | null) ?? null;
+}
+
+export async function fetchMyWalletOverview(): Promise<WalletOverview | null> {
+  const { data, error } = await supabase.rpc('get_my_wallet_overview');
+  if (error) throwWalletError(error);
+  return (data as WalletOverview | null) ?? null;
+}
+
+export async function fetchMyWalletTransactions(params?: {
+  cursor?: WalletTransactionCursor | null;
+  limit?: number;
+  type?: WalletTransactionType | 'ALL';
+  from?: string | null;
+  to?: string | null;
+}): Promise<WalletTransactionsPage> {
+  const limit = Math.min(Math.max(params?.limit ?? 25, 1), 100);
+  const { data, error } = await supabase.rpc('list_my_wallet_transactions', {
+    p_cursor_created_at: params?.cursor?.createdAt ?? null,
+    p_cursor_id: params?.cursor?.id ?? null,
+    p_limit: limit,
+    p_type: params?.type && params.type !== 'ALL' ? params.type : null,
+    p_from: params?.from || null,
+    p_to: params?.to || null,
+  });
+  if (error) throwWalletError(error);
+  const allRows = rows(data as WalletTransaction[]);
+  const hasMore = allRows.length > limit;
+  const items = hasMore ? allRows.slice(0, limit) : allRows;
+  const last = items[items.length - 1];
+  return {
+    items,
+    hasMore,
+    nextCursor: hasMore && last ? { createdAt: last.created_at, id: last.id } : null,
+  };
+}
+
+export async function fetchAllMyWalletTransactionsForCsv(params?: {
+  type?: WalletTransactionType | 'ALL';
+  from?: string | null;
+  to?: string | null;
+  maxRows?: number;
+}): Promise<WalletTransaction[]> {
+  const maxRows = params?.maxRows ?? 1000;
+  const collected: WalletTransaction[] = [];
+  let cursor: WalletTransactionCursor | null = null;
+
+  for (;;) {
+    const page = await fetchMyWalletTransactions({
+      cursor,
+      limit: 100,
+      type: params?.type,
+      from: params?.from,
+      to: params?.to,
+    });
+    collected.push(...page.items);
+    if (!page.hasMore || !page.nextCursor || collected.length >= maxRows) break;
+    cursor = page.nextCursor;
+  }
+
+  return collected.slice(0, maxRows);
+}
+
+export async function fetchSettleableInvoices(): Promise<SettleableInvoice[]> {
+  const { data, error } = await supabase.rpc('get_settleable_invoices_for_wallet');
+  if (error) throwWalletError(error);
+  return rows(data as SettleableInvoice[]);
+}
+
+export async function settleInvoicesFromWallet(params: {
+  allocations: SettleAllocationInput[];
+  idempotencyKey: string;
+}): Promise<SettleInvoicesResult> {
+  return retryIdempotentWalletMutation(async () => {
+    const { data, error } = await supabase.rpc('settle_invoices_from_wallet', {
+      p_allocations: params.allocations,
+      p_idempotency_key: params.idempotencyKey,
+    });
+    if (error) throwWalletError(error);
+    return data as SettleInvoicesResult;
+  });
+}
+
+export async function fetchAdminWallets(params?: {
+  search?: string;
+  minBalanceCents?: number | null;
+  maxBalanceCents?: number | null;
+  lowBalanceOnly?: boolean;
+  limit?: number;
+  offset?: number;
+}): Promise<AdminWalletListResponse> {
+  const { data, error } = await supabase.rpc('list_admin_wallets', {
+    p_search: params?.search?.trim() || null,
+    p_min_balance_cents: params?.minBalanceCents ?? null,
+    p_max_balance_cents: params?.maxBalanceCents ?? null,
+    p_low_balance_only: Boolean(params?.lowBalanceOnly),
+    p_limit: params?.limit ?? 25,
+    p_offset: params?.offset ?? 0,
+  });
+  if (error) throwWalletError(error);
+  const res = (data as AdminWalletListResponse | null) ?? { items: [], total_count: 0 };
+  return {
+    items: Array.isArray(res.items) ? res.items : [],
+    total_count: Number(res.total_count ?? 0),
+  };
+}
+
+export async function fetchAdminWalletDetail(params: {
+  parentId: string;
+  cursor?: WalletTransactionCursor | null;
+  limit?: number;
+}): Promise<AdminWalletDetailPage> {
+  const limit = Math.min(Math.max(params.limit ?? 25, 1), 100);
+  const { data, error } = await supabase.rpc('get_admin_wallet_detail', {
+    p_parent_id: params.parentId,
+    p_cursor_created_at: params.cursor?.createdAt ?? null,
+    p_cursor_id: params.cursor?.id ?? null,
+    p_limit: limit,
+  });
+  if (error) throwWalletError(error);
+  const detail = data as AdminWalletDetailResponse;
+  const rawTxs = Array.isArray(detail?.transactions) ? detail.transactions : [];
+  const hasMore = rawTxs.length > limit;
+  const transactions = hasMore ? rawTxs.slice(0, limit) : rawTxs;
+  const last = transactions[transactions.length - 1];
+  return {
+    guardian: detail.guardian,
+    wallet: detail.wallet,
+    children: Array.isArray(detail.children) ? detail.children : [],
+    transactions,
+    hasMore,
+    nextCursor: hasMore && last ? { createdAt: last.created_at, id: last.id } : null,
+  };
+}
+
+export async function fetchAllAdminWalletTransactionsForCsv(
+  parentId: string,
+  maxRows = 1000
+): Promise<WalletTransaction[]> {
+  const collected: WalletTransaction[] = [];
+  let cursor: WalletTransactionCursor | null = null;
+
+  for (;;) {
+    const page = await fetchAdminWalletDetail({ parentId, cursor, limit: 100 });
+    collected.push(...page.transactions);
+    if (!page.hasMore || !page.nextCursor || collected.length >= maxRows) break;
+    cursor = page.nextCursor;
+  }
+
+  return collected.slice(0, maxRows);
+}
+
+export async function adminAdjustWallet(params: {
+  parentId: string;
+  type: WalletTransactionType;
+  amountCents: number;
+  description: string;
+  reasonCode: WalletReasonCode;
+  relatedPaymentId?: string | null;
+  idempotencyKey: string;
+}): Promise<AdminWalletAdjustmentResult> {
+  return retryIdempotentWalletMutation(async () => {
+    const { data, error } = await supabase.rpc('admin_adjust_wallet', {
+      p_parent_id: params.parentId,
+      p_type: params.type,
+      p_amount_cents: params.amountCents,
+      p_description: params.description.trim(),
+      p_reason_code: params.reasonCode,
+      p_related_payment_id: params.relatedPaymentId || null,
+      p_idempotency_key: params.idempotencyKey,
+    });
+    if (error) throwWalletError(error);
+    return data as AdminWalletAdjustmentResult;
+  });
+}
+
+export async function reconcileWallets(): Promise<WalletReconcileResult> {
+  const { data, error } = await supabase.rpc('reconcile_wallets');
+  if (error) throwWalletError(error);
+  const res = (data as WalletReconcileResult | null) ?? {
+    checked_at: new Date().toISOString(),
+    drifts: [],
+  };
+  return {
+    checked_at: res.checked_at,
+    drifts: Array.isArray(res.drifts) ? res.drifts : [],
+  };
+}
+
+export async function fetchFeePaymentById(paymentId: string): Promise<FeePayment | null> {
+  const { data, error } = await supabase
+    .from('fee_payments')
+    .select('id, tenant_id, branch_id, invoice_id, amount, method, reference, paid_at, received_by, journal_entry_id, created_at')
+    .eq('id', paymentId)
+    .maybeSingle();
+  if (error) return null;
+  return (data as FeePayment | null) ?? null;
+}

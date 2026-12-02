@@ -1,0 +1,1 @@
+export { supabase, isSupabaseMock } from '@/lib/supabase';

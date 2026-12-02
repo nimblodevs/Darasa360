@@ -1,0 +1,802 @@
+export type TenantStatus = 'ACTIVE' | 'SUSPENDED' | 'TRIAL' | 'ARCHIVED';
+export type ScopeLevel = 'TENANT' | 'BRANCH';
+export type GradingType = 'PERCENTAGE' | 'GPA' | 'RUBRIC';
+export type StudentStatus = 'APPLICANT' | 'ACTIVE' | 'TRANSFERRED' | 'GRADUATED' | 'WITHDRAWN';
+export type InvoiceStatus = 'DRAFT' | 'ISSUED' | 'PARTIALLY_PAID' | 'PAID' | 'OVERDUE' | 'VOID';
+export type FeePaymentMethod = 'CASH' | 'BANK' | 'MPESA' | 'UNSPECIFIED';
+export type UserRole = 'user' | 'admin';
+export type SchoolType = 'STANDALONE' | 'MULTI_BRANCH';
+
+export type ModuleKey =
+  | 'dashboard'
+  | 'organization'
+  | 'users'
+  | 'roles'
+  | 'curricula'
+  | 'grade_levels'
+  | 'calendar'
+  | 'classrooms'
+  | 'students'
+  | 'enrollments'
+  | 'cocurricular'
+  | 'invoices'
+  | 'finance'
+  | 'boarding'
+  | 'audit';
+export type ActivityType = 'CLUB' | 'SPORT' | 'ARTS' | 'OTHER';
+export type ActivityStatus = 'ACTIVE' | 'INACTIVE';
+export type ActivityStaffRole = 'PATRON' | 'COACH' | 'ASSISTANT';
+export type ActivityMembershipRole = 'MEMBER' | 'CAPTAIN' | 'OFFICIAL';
+export type ActivityMembershipStatus = 'ACTIVE' | 'WITHDRAWN';
+export type ActivityAttendanceStatus = 'PRESENT' | 'ABSENT' | 'EXCUSED';
+export type ActivityEventType = 'MATCH' | 'COMPETITION' | 'TRIP' | 'PERFORMANCE';
+export type ActivityEventLevel = 'INTRA_SCHOOL' | 'INTER_SCHOOL' | 'COUNTY' | 'NATIONAL';
+
+export interface Tenant {
+  id: string;
+  name: string;
+  slug: string;
+  domain: string | null;
+  status: TenantStatus;
+  school_type: SchoolType;
+  settings: Record<string, unknown>;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Branch {
+  id: string;
+  tenant_id: string;
+  name: string;
+  code: string;
+  timezone: string;
+  currency: string;
+  address: Record<string, string> | null;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Profile {
+  id: string;
+  tenant_id: string | null;
+  email: string;
+  first_name: string;
+  last_name: string;
+  role: UserRole;
+  is_platform_admin: boolean;
+  is_active: boolean;
+  last_login_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Role {
+  id: string;
+  tenant_id: string;
+  name: string;
+  scope_level: ScopeLevel;
+  permissions: ModuleKey[];
+  is_system: boolean;
+  created_at: string;
+}
+
+export interface UserBranchRole {
+  id: string;
+  tenant_id: string;
+  user_id: string;
+  role_id: string;
+  branch_id: string | null;
+  created_at: string;
+}
+
+export interface Curriculum {
+  id: string;
+  tenant_id: string;
+  name: string;
+  code: string;
+  grading_type: GradingType;
+  config: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface BranchCurriculum {
+  id: string;
+  tenant_id: string;
+  branch_id: string;
+  curriculum_id: string;
+  is_active: boolean;
+  created_at: string;
+}
+
+export interface GradingScale {
+  id: string;
+  tenant_id: string;
+  curriculum_id: string;
+  name: string;
+  is_default: boolean;
+}
+
+export interface GradeBoundary {
+  id: string;
+  tenant_id: string;
+  grading_scale_id: string;
+  symbol: string;
+  label: string;
+  min_score: number | null;
+  max_score: number | null;
+  gpa_points: number | null;
+  sort_order: number;
+}
+
+export interface GradeLevel {
+  id: string;
+  tenant_id: string;
+  branch_id: string;
+  curriculum_id: string;
+  name: string;
+  sequence_order: number;
+}
+
+export interface Subject {
+  id: string;
+  tenant_id: string;
+  curriculum_id: string;
+  code: string;
+  name: string;
+  is_core: boolean;
+  metadata: Record<string, unknown>;
+}
+
+export interface AcademicYear {
+  id: string;
+  tenant_id: string;
+  name: string;
+  start_date: string;
+  end_date: string;
+  is_current: boolean;
+}
+
+export interface AcademicTerm {
+  id: string;
+  tenant_id: string;
+  academic_year_id: string;
+  name: string;
+  start_date: string;
+  end_date: string;
+  is_current: boolean;
+}
+
+export interface Classroom {
+  id: string;
+  tenant_id: string;
+  branch_id: string;
+  grade_level_id: string;
+  name: string;
+  capacity: number;
+}
+
+export interface Student {
+  id: string;
+  tenant_id: string;
+  branch_id: string;
+  admission_number: string;
+  first_name: string;
+  last_name: string;
+  date_of_birth: string;
+  gender: string;
+  status: StudentStatus;
+  sensitive_data: Record<string, unknown>;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Enrollment {
+  id: string;
+  tenant_id: string;
+  branch_id: string;
+  student_id: string;
+  academic_year_id: string;
+  grade_level_id: string;
+  classroom_id: string | null;
+  enrolled_at: string;
+  is_active: boolean;
+}
+
+export interface Activity {
+  id: string;
+  tenant_id: string;
+  branch_id: string;
+  name: string;
+  type: ActivityType;
+  description: string;
+  status: ActivityStatus;
+  max_members: number | null;
+  min_grade_level_id: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ActivityTerm {
+  id: string;
+  tenant_id: string;
+  branch_id: string;
+  activity_id: string;
+  academic_year_id: string;
+  term_id: string;
+}
+
+export interface ActivityStaff {
+  id: string;
+  tenant_id: string;
+  branch_id: string;
+  activity_id: string;
+  staff_id: string;
+  role: ActivityStaffRole;
+}
+
+export interface ActivityMembership {
+  id: string;
+  tenant_id: string;
+  branch_id: string;
+  activity_id: string;
+  student_id: string;
+  term_id: string;
+  role: ActivityMembershipRole;
+  status: ActivityMembershipStatus;
+  joined_at: string;
+}
+
+export interface ActivitySession {
+  id: string;
+  tenant_id: string;
+  branch_id: string;
+  activity_id: string;
+  session_date: string;
+  start_time: string;
+  end_time: string;
+  venue: string;
+  notes: string;
+}
+
+export interface ActivitySessionAttendance {
+  id: string;
+  tenant_id: string;
+  branch_id: string;
+  activity_id: string;
+  session_id: string;
+  student_id: string;
+  status: ActivityAttendanceStatus;
+  recorded_at: string;
+}
+
+export interface ActivityEvent {
+  id: string;
+  tenant_id: string;
+  branch_id: string;
+  activity_id: string;
+  title: string;
+  type: ActivityEventType;
+  event_date: string;
+  venue: string;
+  opponent_host: string;
+  level: ActivityEventLevel;
+  result: string;
+  notes: string;
+}
+
+export interface ActivityEventParticipant {
+  id: string;
+  tenant_id: string;
+  branch_id: string;
+  activity_id: string;
+  event_id: string;
+  student_id: string;
+  role: string;
+  guardian_consent: boolean | null;
+}
+
+export interface ActivityAchievement {
+  id: string;
+  tenant_id: string;
+  branch_id: string;
+  activity_id: string;
+  student_id: string | null;
+  event_id: string | null;
+  title: string;
+  level: string;
+  position: string;
+  achievement_date: string;
+}
+
+export type BoardingHostelGender = 'MALE' | 'FEMALE';
+export type BoardingRoomType = 'DORM' | 'CUBICLE' | 'SICK_ROOM' | 'STAFF';
+export type BoardingBedStatus = 'AVAILABLE' | 'OCCUPIED' | 'MAINTENANCE' | 'RESERVED';
+export type BoardingBedRecordStatus = Exclude<BoardingBedStatus, 'OCCUPIED'>;
+export type BoardingType = 'FULL' | 'DAY';
+export type BoardingProfileStatus = 'ACTIVE' | 'SUSPENDED' | 'ENDED';
+export type BoardingAllocationReason = 'NEW' | 'TRANSFER' | 'SWAP';
+export type BoardingStaffRole =
+  | 'HOUSE_MASTER'
+  | 'MATRON'
+  | 'ASSISTANT'
+  | 'WARDEN'
+  | 'SECURITY';
+
+export interface BoardingSettings {
+  tenant_id: string;
+  is_enabled: boolean;
+  roll_call_times: string[];
+  late_return_grace_minutes: number;
+  exeat_requires_approval: boolean;
+  max_exeats_per_term: number | null;
+  visiting_days: unknown[];
+  updated_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface BoardingHostel {
+  id: string;
+  tenant_id: string;
+  branch_id: string;
+  name: string;
+  gender: BoardingHostelGender;
+  head_staff_id: string | null;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface BoardingRoom {
+  id: string;
+  tenant_id: string;
+  branch_id: string;
+  hostel_id: string;
+  name: string;
+  floor: string;
+  type: BoardingRoomType;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface BoardingBed {
+  id: string;
+  tenant_id: string;
+  branch_id: string;
+  hostel_id: string;
+  room_id: string;
+  label: string;
+  status: BoardingBedRecordStatus;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface BoardingProfile {
+  id: string;
+  tenant_id: string;
+  branch_id: string;
+  student_id: string;
+  boarding_type: BoardingType;
+  status: BoardingProfileStatus;
+  start_date: string;
+  end_date: string | null;
+  notes: string;
+  created_by: string | null;
+  created_at: string;
+}
+
+export interface BoardingStudent {
+  id: string;
+  tenant_id: string;
+  branch_id: string;
+  admission_number: string;
+  first_name: string;
+  last_name: string;
+  gender: string;
+  status: StudentStatus;
+}
+
+export interface BoardingBedAllocation {
+  id: string;
+  tenant_id: string;
+  branch_id: string;
+  student_id: string;
+  hostel_id: string;
+  bed_id: string;
+  academic_year_id: string;
+  term_id: string;
+  start_date: string;
+  end_date: string | null;
+  allocated_by: string | null;
+  reason: BoardingAllocationReason;
+  created_at: string;
+}
+
+export interface BoardingStaffAssignment {
+  id: string;
+  tenant_id: string;
+  branch_id: string;
+  hostel_id: string;
+  staff_id: string;
+  role: BoardingStaffRole;
+  academic_year_id: string;
+  start_date: string;
+  end_date: string | null;
+  created_by: string | null;
+  created_at: string;
+}
+
+export interface BoardingStaffOption {
+  id: string;
+  first_name: string;
+  last_name: string;
+}
+
+export interface Invoice {
+  id: string;
+  tenant_id: string;
+  branch_id: string;
+  student_id: string;
+  invoice_number: string;
+  currency: string;
+  total_amount: number;
+  paid_amount: number;
+  status: InvoiceStatus;
+  due_date: string;
+  issued_at?: string | null;
+  created_at: string;
+}
+
+export type FiscalYearStatus = 'OPEN' | 'CLOSED';
+export type FiscalPeriodStatus = 'OPEN' | 'LOCKED';
+export type AccountType = 'ASSET' | 'LIABILITY' | 'EQUITY' | 'INCOME' | 'EXPENSE';
+export type NormalBalance = 'DEBIT' | 'CREDIT';
+export type FinanceMappingKey =
+  | 'FEE_RECEIVABLE'
+  | 'FEE_INCOME'
+  | 'FEE_CASH'
+  | 'FEE_BANK'
+  | 'FEE_MPESA'
+  | 'FEE_UNSPECIFIED';
+export type JournalSourceType =
+  | 'MANUAL'
+  | 'FEE_INVOICE'
+  | 'FEE_PAYMENT'
+  | 'EXPENSE'
+  | 'SUPPLIER_INVOICE'
+  | 'SUPPLIER_PAYMENT'
+  | 'STOCK_ISSUE'
+  | 'ADJUSTMENT';
+export type JournalEntryStatus = 'POSTED' | 'REVERSED';
+
+export interface FinanceSettings {
+  tenant_id: string;
+  base_currency: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface FiscalYear {
+  id: string;
+  tenant_id: string;
+  academic_year_id: string | null;
+  name: string;
+  start_date: string;
+  end_date: string;
+  status: FiscalYearStatus;
+  created_at: string;
+}
+
+export interface FiscalPeriod {
+  id: string;
+  tenant_id: string;
+  fiscal_year_id: string;
+  academic_term_id: string | null;
+  name: string;
+  start_date: string;
+  end_date: string;
+  status: FiscalPeriodStatus;
+  created_at: string;
+}
+
+export interface Account {
+  id: string;
+  tenant_id: string;
+  code: string;
+  name: string;
+  account_type: AccountType;
+  parent_id: string | null;
+  is_postable: boolean;
+  normal_balance: NormalBalance;
+  is_active: boolean;
+  created_at: string;
+}
+
+export interface CostCentre {
+  id: string;
+  tenant_id: string;
+  branch_id: string | null;
+  name: string;
+  head_staff_id: string | null;
+  is_active: boolean;
+  created_at: string;
+}
+
+export interface FinanceAccountMapping {
+  tenant_id: string;
+  mapping_key: FinanceMappingKey;
+  account_id: string;
+  created_at: string;
+}
+
+export interface JournalEntry {
+  id: string;
+  tenant_id: string;
+  branch_id: string | null;
+  entry_no: string;
+  entry_date: string;
+  period_id: string;
+  source_type: JournalSourceType;
+  source_id: string | null;
+  description: string;
+  status: JournalEntryStatus;
+  reversed_by_entry_id: string | null;
+  created_by: string | null;
+  approved_by: string | null;
+  posted_at: string;
+}
+
+export interface JournalLine {
+  id: string;
+  tenant_id: string;
+  entry_id: string;
+  account_id: string;
+  cost_centre_id: string | null;
+  debit: number;
+  credit: number;
+  memo: string | null;
+  created_at: string;
+}
+
+export interface FeePayment {
+  id: string;
+  tenant_id: string;
+  branch_id: string;
+  invoice_id: string;
+  amount: number;
+  method: FeePaymentMethod;
+  reference: string | null;
+  paid_at: string;
+  received_by: string | null;
+  journal_entry_id: string;
+  created_at: string;
+}
+
+export interface AuditLog {
+  id: string;
+  tenant_id: string;
+  branch_id: string | null;
+  actor_id: string | null;
+  action: string;
+  entity_type: string;
+  entity_id: string;
+  old_values: Record<string, unknown> | null;
+  new_values: Record<string, unknown> | null;
+  ip_address: string | null;
+  created_at: string;
+}
+
+export interface AuditEntryInput {
+  branch_id?: string | null;
+  action: string;
+  entity_type: string;
+  entity_id: string;
+  old_values?: Record<string, unknown> | null;
+  new_values?: Record<string, unknown> | null;
+}
+
+export interface RoleAssignmentInput {
+  role_id: string;
+  branch_id: string | null;
+}
+
+export interface ManagedUserInput {
+  email: string;
+  password: string;
+  first_name: string;
+  last_name: string;
+  is_active: boolean;
+  assignments: RoleAssignmentInput[];
+}
+
+
+export interface OnboardBranchInput {
+  name: string;
+  code: string;
+  timezone: string;
+  currency: string;
+  address: Record<string, string>;
+}
+
+export interface OnboardSchoolInput {
+  school: {
+    name: string;
+    slug: string;
+    domain: string | null;
+    status: TenantStatus;
+    school_type: SchoolType;
+    settings?: Record<string, unknown>;
+  };
+  branches: OnboardBranchInput[];
+  admin: {
+    first_name: string;
+    last_name: string;
+    email: string;
+    password: string;
+  };
+}
+
+export interface OnboardSchoolResult {
+  tenant_id: string;
+  tenant_name: string;
+  slug: string;
+  school_type: SchoolType;
+  branch_count: number;
+  admin_email: string;
+}
+
+
+export interface SchoolDirectoryEntry {
+  school_id: string;
+  school_name: string;
+  school_slug: string;
+  school_domain: string | null;
+  school_status: TenantStatus;
+  structure: SchoolType;
+  onboarded_at: string;
+  branch_count: number;
+  active_branch_count: number;
+  admin_count: number;
+  student_count: number;
+}
+
+export type WalletTransactionType = 'CREDIT' | 'DEBIT';
+export type WalletCreditReason = 'CASH_TOPUP' | 'BURSARY' | 'CORRECTION' | 'OTHER';
+export type WalletDebitReason = 'INVOICE_SETTLEMENT' | 'CORRECTION' | 'OTHER';
+export type WalletReasonCode = WalletCreditReason | WalletDebitReason;
+
+export type WalletPermission =
+  | 'WALLET_READ_OWN'
+  | 'WALLET_SETTLE_OWN'
+  | 'WALLET_READ_ALL'
+  | 'WALLET_CREDIT'
+  | 'WALLET_DEBIT'
+  | 'WALLET_RECONCILE';
+
+export interface Guardian {
+  id: string;
+  tenant_id: string;
+  user_id: string | null;
+  first_name: string;
+  last_name: string;
+  phone: string;
+  email: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface GuardianChildSummary {
+  id: string;
+  admission_number: string;
+  first_name: string;
+  last_name: string;
+  status: StudentStatus;
+  relationship: string;
+}
+
+export interface Wallet {
+  id: string;
+  tenant_id: string;
+  guardian_id: string;
+  currency: string;
+  balance_cents: number;
+  low_balance_threshold_cents: number;
+  last_transaction_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface WalletTransaction {
+  id: string;
+  tenant_id: string;
+  wallet_id: string;
+  guardian_id: string;
+  type: WalletTransactionType;
+  amount_cents: number;
+  balance_after_cents: number;
+  description: string;
+  reason_code: WalletReasonCode;
+  related_payment_id?: string | null;
+  related_invoice_id?: string | null;
+  actor_id?: string | null;
+  created_at: string;
+}
+
+export interface WalletOverview {
+  wallet: Wallet;
+  guardian: Guardian;
+  recent_transactions: WalletTransaction[];
+}
+
+export interface SettleableInvoice {
+  id: string;
+  invoice_number: string;
+  student_id: string;
+  student_name: string;
+  admission_number: string;
+  currency: string;
+  total_cents: number;
+  paid_cents: number;
+  outstanding_cents: number;
+  due_date: string;
+  status: InvoiceStatus;
+}
+
+export interface SettleAllocationInput {
+  invoice_id: string;
+  amount_cents: number;
+}
+
+export interface SettleInvoicesResult {
+  wallet: Wallet;
+  transactions: WalletTransaction[];
+}
+
+export interface AdminWalletListItem {
+  wallet_id: string;
+  guardian_id: string;
+  guardian_name: string;
+  phone: string;
+  email: string;
+  children_count: number;
+  balance_cents: number;
+  currency: string;
+  low_balance_threshold_cents: number;
+  is_low_balance: boolean;
+  last_transaction_at: string | null;
+  updated_at: string;
+}
+
+export interface AdminWalletListResponse {
+  items: AdminWalletListItem[];
+  total_count: number;
+}
+
+export interface AdminWalletDetailResponse {
+  guardian: Guardian;
+  wallet: Wallet;
+  children: GuardianChildSummary[];
+  transactions: WalletTransaction[];
+}
+
+export interface AdminWalletAdjustmentResult {
+  wallet: Wallet;
+  transaction: WalletTransaction;
+}
+
+export interface WalletDriftRow {
+  wallet_id: string;
+  guardian_id: string;
+  guardian_name: string;
+  currency: string;
+  balance_cents: number;
+  ledger_balance_cents: number;
+  delta_cents: number;
+}
+
+export interface WalletReconcileResult {
+  checked_at: string;
+  drifts: WalletDriftRow[];
+}

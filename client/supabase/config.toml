@@ -1,0 +1,12 @@
+project_id = "school"
+
+[auth]
+site_url = "http://127.0.0.1:5173"
+additional_redirect_urls = ["http://127.0.0.1:5173", "http://127.0.0.1:5173/**"]
+
+[auth.email]
+enable_confirmations = false
+
+[db.seed]
+enabled = false
+sql_paths = ["./seed.sql"]

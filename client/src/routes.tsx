@@ -1,0 +1,103 @@
+import type { ReactNode } from 'react';
+import LoginPage from './pages/LoginPage';
+import ResetPasswordPage from './pages/ResetPasswordPage';
+import DashboardPage from './pages/DashboardPage';
+import OrganizationPage from './pages/OrganizationPage';
+import OnboardSchoolPage from './pages/OnboardSchoolPage';
+import SchoolProfilePage from './pages/SchoolProfilePage';
+import DocumentPreviewPage from './pages/DocumentPreviewPage';
+import SchoolsPage from './pages/SchoolsPage';
+import UsersPage from './pages/UsersPage';
+import RolesPage from './pages/RolesPage';
+import CurriculaPage from './pages/CurriculaPage';
+import CurriculumDetailPage from './pages/CurriculumDetailPage';
+import GradeLevelsPage from './pages/GradeLevelsPage';
+import CalendarPage from './pages/CalendarPage';
+import ClassroomsPage from './pages/ClassroomsPage';
+import StudentsPage from './pages/StudentsPage';
+import StudentDetailPage from './pages/StudentDetailPage';
+import EnrollmentsPage from './pages/EnrollmentsPage';
+import InvoicesPage from './pages/InvoicesPage';
+import FeePaymentsPage from './pages/FeePaymentsPage';
+import GeneralLedgerPage from './pages/GeneralLedgerPage';
+import ChartOfAccountsPage from './pages/ChartOfAccountsPage';
+import FinanceSetupPage from './pages/FinanceSetupPage';
+import AuditLogsPage from './pages/AuditLogsPage';
+import ActivitiesPage from './pages/ActivitiesPage';
+import ActivityMembersPage from './pages/ActivityMembersPage';
+import BoardingPage from './pages/BoardingPage';
+import WalletPage from './pages/wallet/WalletPage';
+import WalletTransactionsPage from './pages/wallet/WalletTransactionsPage';
+import WalletSettlePage from './pages/wallet/WalletSettlePage';
+import AdminWalletsPage from './pages/admin/AdminWalletsPage';
+import AdminWalletDetailPage from './pages/admin/AdminWalletDetailPage';
+import AdminWalletAdjustmentModal from './pages/admin/AdminWalletAdjustmentModal';
+import AdminWalletsReconcilePage from './pages/admin/AdminWalletsReconcilePage';
+
+export interface RouteConfig {
+  name: string;
+  path: string;
+  element: ReactNode;
+  visible?: boolean;
+  platformOnly?: boolean;
+  /** Accessible without login. Routes without this flag require authentication. */
+  public?: boolean;
+}
+
+export const routes: RouteConfig[] = [
+  { name: 'Login', path: '/login', element: <LoginPage />, public: true },
+  { name: 'Reset Password', path: '/reset-password', element: <ResetPasswordPage />, public: true },
+  { name: 'Dashboard', path: '/', element: <DashboardPage /> },
+  { name: 'Organization', path: '/organization', element: <OrganizationPage /> },
+  { name: 'School Profile', path: '/school-profile', element: <SchoolProfilePage /> },
+  { name: 'Document Preview', path: '/documents/preview', element: <DocumentPreviewPage />, visible: false },
+  { name: 'School Directory', path: '/schools', element: <SchoolsPage />, platformOnly: true },
+  { name: 'Onboard School', path: '/onboard', element: <OnboardSchoolPage />, platformOnly: true },
+  { name: 'Users', path: '/users', element: <UsersPage /> },
+  { name: 'Roles', path: '/roles', element: <RolesPage /> },
+  { name: 'Curricula', path: '/curricula', element: <CurriculaPage /> },
+  { name: 'Curriculum Detail', path: '/curricula/:id', element: <CurriculumDetailPage /> },
+  { name: 'Grade Levels', path: '/grade-levels', element: <GradeLevelsPage /> },
+  { name: 'Academic Calendar', path: '/calendar', element: <CalendarPage /> },
+  { name: 'Classrooms', path: '/classrooms', element: <ClassroomsPage /> },
+  { name: 'Students', path: '/students', element: <StudentsPage /> },
+  { name: 'Student Detail', path: '/students/:id', element: <StudentDetailPage /> },
+  { name: 'Enrollments', path: '/enrollments', element: <EnrollmentsPage /> },
+  { name: 'Activity Members', path: '/activities/:id/members', element: <ActivityMembersPage /> },
+  { name: 'Co-curricular Activities', path: '/activities', element: <ActivitiesPage /> },
+  { name: 'Invoices', path: '/invoices', element: <InvoicesPage /> },
+  { name: 'Fee Payments', path: '/finance/payments', element: <FeePaymentsPage /> },
+  { name: 'General Ledger', path: '/finance/ledger', element: <GeneralLedgerPage /> },
+  { name: 'Chart of Accounts', path: '/finance/accounts', element: <ChartOfAccountsPage /> },
+  { name: 'Finance Setup', path: '/finance/setup', element: <FinanceSetupPage /> },
+  { name: 'My Wallet', path: '/wallet', element: <WalletPage /> },
+  { name: 'Wallet Transactions', path: '/wallet/transactions', element: <WalletTransactionsPage /> },
+  { name: 'Settle Invoices', path: '/wallet/settle', element: <WalletSettlePage />, visible: false },
+  { name: 'Student Wallets', path: '/admin/wallets', element: <AdminWalletsPage /> },
+  {
+    name: 'Wallet Reconciliation',
+    path: '/admin/wallets/reconcile',
+    element: <AdminWalletsReconcilePage />,
+    platformOnly: true,
+  },
+  {
+    name: 'Wallet Detail',
+    path: '/admin/wallets/:parentId',
+    element: <AdminWalletDetailPage />,
+    visible: false,
+  },
+  {
+    name: 'Credit Wallet',
+    path: '/admin/wallets/:parentId/credit',
+    element: <AdminWalletAdjustmentModal mode="CREDIT" />,
+    visible: false,
+  },
+  {
+    name: 'Debit Wallet',
+    path: '/admin/wallets/:parentId/debit',
+    element: <AdminWalletAdjustmentModal mode="DEBIT" />,
+    visible: false,
+  },
+  { name: 'Boarding', path: '/boarding', element: <BoardingPage /> },
+  { name: 'Audit Logs', path: '/audit-logs', element: <AuditLogsPage /> },
+];

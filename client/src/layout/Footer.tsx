@@ -1,0 +1,35 @@
+import { Link } from 'react-router-dom';
+import { useWorkspace } from '@/contexts/WorkspaceContext';
+
+export function Footer() {
+  const { tenant, currentBranchId, branchName } = useWorkspace();
+  const year = new Date().getFullYear();
+
+  return (
+    <footer className="border-t border-line-soft bg-surface/70 px-4 py-3.5 text-xs text-muted md:px-8 print:hidden">
+      <div className="mx-auto flex max-w-7xl flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="font-medium text-ink">
+            {tenant?.name ?? 'Darasa360°'}
+          </span>
+          <span aria-hidden="true" className="text-line-strong">
+            ·
+          </span>
+          <span>Scope: {branchName(currentBranchId)}</span>
+        </div>
+        <div className="flex flex-wrap items-center gap-4">
+          <Link to="/" className="transition-colors hover:text-forest">
+            Dashboard
+          </Link>
+          <Link to="/students" className="transition-colors hover:text-forest">
+            Students
+          </Link>
+          <Link to="/invoices" className="transition-colors hover:text-forest">
+            Invoices
+          </Link>
+          <span className="text-muted/80">© {year} Darasa360°</span>
+        </div>
+      </div>
+    </footer>
+  );
+}
