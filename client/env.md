@@ -1,0 +1,8 @@
+VITE_SUPABASE_URL=https://lgwpwkiwwryuojouzzfi.supabase.co
+VITE_SUPABASE_ANON_KEY=sb_publishable_RruPAzOudz-tlG7g1D-p9g_yRg9DdFj
+SUPABASE_URL=https://lgwpwkiwwryuojouzzfi.supabase.co
+SUPABASE_SERVICE_ROLE_KEY=sb_secret_1KfT7Ycws0T8q5iPOKEVRA_lOYXt4Qj
+PLATFORM_ADMIN_EMAIL=murichuchichi@gmail.com
+PLATFORM_ADMIN_FIRST_NAME=Jacob
+PLATFORM_ADMIN_LAST_NAME=Kimani
+SUPABASE_ACCESS_TOKEN=sbp_fcb796dffbff33fd33c2edbc7858ee39c433f348
