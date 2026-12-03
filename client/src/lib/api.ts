@@ -488,6 +488,51 @@ export async function setCurrentTerm(id: string): Promise<void> {
   if (error) fail(describeError(error));
 }
 
+export async function fetchSchoolCalendarEvents(tenantId?: string): Promise<import('@/types/types').SchoolCalendarEvent[]> {
+  let query = supabase
+    .from('school_calendar_events')
+    .select('id, tenant_id, branch_id, academic_year_id, academic_term_id, title, event_type, start_date, end_date, is_all_day, location, description, created_by, created_at, updated_at')
+    .order('start_date', { ascending: true })
+    .limit(LIST_LIMIT);
+  if (tenantId) {
+    query = query.eq('tenant_id', tenantId);
+  }
+  const { data, error } = await query;
+  if (error) fail(describeError(error));
+  return rows(data as import('@/types/types').SchoolCalendarEvent[]);
+}
+
+export async function createSchoolCalendarEvent(
+  payload: Partial<import('@/types/types').SchoolCalendarEvent>
+): Promise<import('@/types/types').SchoolCalendarEvent> {
+  const { data, error } = await supabase
+    .from('school_calendar_events')
+    .insert(payload)
+    .select()
+    .single();
+  if (error) fail(describeError(error));
+  return data as import('@/types/types').SchoolCalendarEvent;
+}
+
+export async function updateSchoolCalendarEvent(
+  id: string,
+  patch: Partial<import('@/types/types').SchoolCalendarEvent>
+): Promise<import('@/types/types').SchoolCalendarEvent> {
+  const { data, error } = await supabase
+    .from('school_calendar_events')
+    .update({ ...patch, updated_at: new Date().toISOString() })
+    .eq('id', id)
+    .select()
+    .single();
+  if (error) fail(describeError(error));
+  return data as import('@/types/types').SchoolCalendarEvent;
+}
+
+export async function deleteSchoolCalendarEvent(id: string): Promise<void> {
+  const { error } = await supabase.from('school_calendar_events').delete().eq('id', id);
+  if (error) fail(describeError(error));
+}
+
 /* ------------------------------------------------------------------ */
 /* Classrooms                                                          */
 /* ------------------------------------------------------------------ */

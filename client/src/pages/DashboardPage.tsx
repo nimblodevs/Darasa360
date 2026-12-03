@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Link, Navigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
   flexRender,
@@ -26,22 +26,10 @@ import {
   YAxis,
 } from 'recharts';
 import {
-  AlertTriangle,
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
   ArrowUpRight,
-  CheckCircle2,
-  Clock,
-  DoorOpen,
-  Gauge,
-  Receipt,
-  TrendingUp,
-  UserCheck,
-  UserPlus,
-  Users,
-  Wallet,
-  type LucideIcon,
 } from 'lucide-react';
 import { PageHeader } from '@/components/common/PageHeader';
 import { LoadingBlock } from '@/components/common/EmptyState';
@@ -52,9 +40,6 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
   fetchAuditLogs,
-  fetchClassrooms,
-  fetchEnrollments,
-  fetchFeePayments,
   fetchInvoices,
   fetchStudents,
 } from '@/lib/api';
@@ -63,16 +48,13 @@ import {
   formatDateTime,
   formatNumber,
   INVOICE_STATUS_LABEL,
-  isPastDue,
   outstanding,
   STUDENT_STATUS_LABEL,
 } from '@/lib/format';
 import { ALL_BRANCHES, inScope, useWorkspace } from '@/contexts/WorkspaceContext';
+import { SystemUserDashboardPage } from '@/pages/SystemUserDashboardPages';
 import type {
   AuditLog,
-  Classroom,
-  Enrollment,
-  FeePayment,
   Invoice,
   InvoiceStatus,
   Student,
@@ -121,112 +103,11 @@ const STUDENT_STATUS_COLOR: Record<StudentStatus, string> = {
 };
 
 const EMPTY_STUDENTS: Student[] = [];
-const EMPTY_CLASSROOMS: Classroom[] = [];
-const EMPTY_ENROLLMENTS: Enrollment[] = [];
 const EMPTY_INVOICES: Invoice[] = [];
-const EMPTY_PAYMENTS: FeePayment[] = [];
 const EMPTY_LOGS: AuditLog[] = [];
 
-function KpiCard({
-  label,
-  value,
-  hint,
-  icon: Icon,
-  hintIcon: HintIcon,
-  tone = 'default',
-  to,
-}: {
-  label: string;
-  value: string;
-  hint: string;
-  icon: LucideIcon;
-  hintIcon?: LucideIcon;
-  tone?: 'default' | 'featured' | 'warning';
-  to?: string;
-}) {
-  const featured = tone === 'featured';
-  const warning = tone === 'warning';
-
-  const card = (
-    <Card
-      className={`album-card group relative h-full overflow-hidden rounded-2xl border-border/70 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg ${
-        to ? 'cursor-pointer ' : ''
-      }${
-        featured
-          ? 'border-forest-dark bg-gradient-to-br from-forest-dark to-forest text-on-forest shadow-md shadow-forest/10'
-          : 'bg-card'
-      }`}
-    >
-      {featured ? (
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -right-10 -top-12 h-36 w-36 rounded-full border border-white/10"
-        />
-      ) : null}
-      <CardContent className="relative flex h-full min-h-[124px] flex-col gap-2.5 p-4">
-        <div className="flex items-start justify-between gap-3">
-          <p
-            className={`text-xs font-medium ${
-              featured ? 'text-on-forest/75' : 'text-muted-foreground'
-            }`}
-          >
-            {label}
-          </p>
-          <span
-            className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${
-              featured
-                ? 'bg-white/12 text-on-forest'
-                : warning
-                  ? 'bg-accent/10 text-accent'
-                  : 'bg-primary/10 text-primary'
-            }`}
-          >
-            <Icon className="h-3.5 w-3.5" strokeWidth={1.75} />
-          </span>
-        </div>
-        <p
-          className={`tabular text-xl font-bold tracking-tight ${
-            featured ? 'text-on-forest' : 'text-foreground'
-          }`}
-        >
-          {value}
-        </p>
-        <p
-          className={`mt-auto flex items-start gap-1.5 text-xs leading-snug ${
-            featured ? 'text-on-forest/80' : 'text-muted-foreground'
-          }`}
-        >
-          {HintIcon ? (
-            <HintIcon
-              aria-hidden="true"
-              className={`mt-0.5 h-3.5 w-3.5 shrink-0 ${
-                featured ? 'text-on-forest/80' : warning ? 'text-accent' : 'text-primary/80'
-              }`}
-              strokeWidth={1.75}
-            />
-          ) : null}
-          <span className="min-w-0">{hint}</span>
-        </p>
-      </CardContent>
-    </Card>
-  );
-
-  if (to) {
-    return (
-      <Link
-        to={to}
-        className="block h-full rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-      >
-        {card}
-      </Link>
-    );
-  }
-
-  return card;
-}
-
 export default function DashboardPage() {
-  const { currentBranchId, branchName, scopedBranches, tenant, permissions, guardian } = useWorkspace();
+  const { currentBranchId, scopedBranches, tenant, permissions, guardian, can } = useWorkspace();
   const [sorting, setSorting] = useState<SortingState>([{ id: 'created_at', desc: true }]);
   const filters = useForm<InvoiceFilterValues>({
     resolver: zodResolver(invoiceFilterSchema),
@@ -240,23 +121,17 @@ export default function DashboardPage() {
   const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['dashboard-overview', tenant?.id ?? 'none'],
     queryFn: async () => {
-      const [students, classrooms, invoices, logs, enrollments, feePayments] = await Promise.all([
-        fetchStudents(),
-        fetchClassrooms(),
-        fetchInvoices(),
-        fetchAuditLogs(12),
-        fetchEnrollments().catch(() => EMPTY_ENROLLMENTS),
-        fetchFeePayments().catch(() => EMPTY_PAYMENTS),
+      const [students, invoices, logs] = await Promise.all([
+        fetchStudents().catch(() => EMPTY_STUDENTS),
+        fetchInvoices().catch(() => EMPTY_INVOICES),
+        fetchAuditLogs(12).catch(() => EMPTY_LOGS),
       ]);
-      return { students, classrooms, invoices, logs, enrollments, feePayments };
+      return { students, invoices, logs };
     },
   });
 
   const students = data?.students ?? EMPTY_STUDENTS;
-  const classrooms = data?.classrooms ?? EMPTY_CLASSROOMS;
-  const enrollments = data?.enrollments ?? EMPTY_ENROLLMENTS;
   const invoices = data?.invoices ?? EMPTY_INVOICES;
-  const feePayments = data?.feePayments ?? EMPTY_PAYMENTS;
   const logs = data?.logs ?? EMPTY_LOGS;
 
   const scopedStudents = useMemo(
@@ -266,33 +141,12 @@ export default function DashboardPage() {
       ),
     [students, tenant?.id, currentBranchId]
   );
-  const scopedClassrooms = useMemo(
-    () =>
-      classrooms.filter(
-        (c) => (!tenant?.id || c.tenant_id === tenant.id) && inScope(c.branch_id, currentBranchId)
-      ),
-    [classrooms, tenant?.id, currentBranchId]
-  );
-  const scopedEnrollments = useMemo(
-    () =>
-      enrollments.filter(
-        (e) => (!tenant?.id || e.tenant_id === tenant.id) && inScope(e.branch_id, currentBranchId)
-      ),
-    [enrollments, tenant?.id, currentBranchId]
-  );
   const scopedInvoices = useMemo(
     () =>
       invoices.filter(
         (i) => (!tenant?.id || i.tenant_id === tenant.id) && inScope(i.branch_id, currentBranchId)
       ),
     [invoices, tenant?.id, currentBranchId]
-  );
-  const scopedPayments = useMemo(
-    () =>
-      feePayments.filter(
-        (p) => (!tenant?.id || p.tenant_id === tenant.id) && inScope(p.branch_id, currentBranchId)
-      ),
-    [feePayments, tenant?.id, currentBranchId]
   );
   const scopedLogs = useMemo(
     () =>
@@ -382,32 +236,6 @@ export default function DashboardPage() {
     return scopedBranches[0]?.currency ?? scopedInvoices[0]?.currency ?? 'KES';
   }, [currentBranchId, scopedBranches, scopedInvoices]);
 
-  const activeStudents = scopedStudents.filter((s) => s.status === 'ACTIVE').length;
-  const applicantStudents = scopedStudents.filter((s) => s.status === 'APPLICANT').length;
-  const activeEnrolledStudentIds = useMemo(() => {
-    const ids = new Set<string>();
-    scopedEnrollments.forEach((e) => {
-      if (e.is_active) ids.add(e.student_id);
-    });
-    return ids;
-  }, [scopedEnrollments]);
-  const enrolledStudentsCount = scopedStudents.filter((s) =>
-    activeEnrolledStudentIds.has(s.id)
-  ).length;
-  const unplacedActiveCount = scopedStudents.filter(
-    (s) => s.status === 'ACTIVE' && !activeEnrolledStudentIds.has(s.id)
-  ).length;
-
-  const totalSeats = scopedClassrooms.reduce((sum, c) => sum + Number(c.capacity ?? 0), 0);
-  const scopedClassroomIds = useMemo(
-    () => new Set(scopedClassrooms.map((c) => c.id)),
-    [scopedClassrooms]
-  );
-  const occupiedSeats = scopedEnrollments.filter(
-    (e) => e.is_active && e.classroom_id && scopedClassroomIds.has(e.classroom_id)
-  ).length;
-  const seatUtilization = totalSeats > 0 ? Math.round((occupiedSeats / totalSeats) * 100) : 0;
-
   const liveInvoices = useMemo(
     () => scopedInvoices.filter((i) => i.status !== 'VOID'),
     [scopedInvoices]
@@ -415,19 +243,6 @@ export default function DashboardPage() {
   const billed = liveInvoices.reduce((sum, i) => sum + Number(i.total_amount), 0);
   const collected = liveInvoices.reduce((sum, i) => sum + Number(i.paid_amount), 0);
   const receivable = liveInvoices.reduce(
-    (sum, i) => sum + outstanding(i.total_amount, i.paid_amount),
-    0
-  );
-  const settledInvoicesCount = liveInvoices.filter(
-    (i) => i.status === 'PAID' || outstanding(i.total_amount, i.paid_amount) === 0
-  ).length;
-  const openInvoices = liveInvoices.filter(
-    (i) => outstanding(i.total_amount, i.paid_amount) > 0
-  );
-  const pastDueInvoices = openInvoices.filter(
-    (i) => i.status === 'OVERDUE' || isPastDue(i.due_date)
-  );
-  const overdue = pastDueInvoices.reduce(
     (sum, i) => sum + outstanding(i.total_amount, i.paid_amount),
     0
   );
@@ -468,69 +283,15 @@ export default function DashboardPage() {
   ].filter((row) => row.amount > 0);
 
   const collectionRate = billed > 0 ? Math.round((collected / billed) * 100) : 0;
-  const scopeName = branchName(currentBranchId === ALL_BRANCHES ? null : currentBranchId);
-
-  const studentsInsight =
-    scopedStudents.length === 0
-      ? 'No students in this scope yet'
-      : applicantStudents > 0
-        ? `${formatNumber(activeStudents)} active · ${formatNumber(applicantStudents)} ${applicantStudents === 1 ? 'applicant' : 'applicants'}`
-        : unplacedActiveCount > 0
-          ? `${formatNumber(activeStudents)} active · ${formatNumber(unplacedActiveCount)} awaiting placement`
-          : `${formatNumber(activeStudents)} active · ${formatNumber(enrolledStudentsCount)} placed in classes`;
-
-  const classroomsInsight =
-    scopedClassrooms.length === 0
-      ? 'No classrooms configured yet'
-      : totalSeats === 0
-        ? 'No seat capacity configured'
-        : `${formatNumber(occupiedSeats)}/${formatNumber(totalSeats)} seats filled (${seatUtilization}%)`;
-
-  const feesBilledInsight =
-    liveInvoices.length === 0
-      ? 'No active invoices billed yet'
-      : scopedPayments.length > 0
-        ? `${collectionRate}% collected · ${formatNumber(scopedPayments.length)} ${scopedPayments.length === 1 ? 'payment' : 'payments'}`
-        : `${collectionRate}% collected · ${formatNumber(settledInvoicesCount)}/${formatNumber(liveInvoices.length)} settled`;
-
-  const outstandingInsight =
-    liveInvoices.length === 0
-      ? 'No open receivables'
-      : receivable === 0
-        ? `All ${formatNumber(liveInvoices.length)} ${liveInvoices.length === 1 ? 'invoice' : 'invoices'} settled`
-        : overdue > 0
-          ? `${formatCurrency(overdue, displayCurrency)} past due · ${formatNumber(pastDueInvoices.length)} ${pastDueInvoices.length === 1 ? 'invoice' : 'invoices'}`
-          : `Across ${formatNumber(openInvoices.length)} open ${openInvoices.length === 1 ? 'invoice' : 'invoices'} · none overdue`;
-
-  const studentsInsightIcon =
-    applicantStudents > 0 || unplacedActiveCount > 0 ? UserPlus : UserCheck;
-
-  const classroomsInsightIcon = Gauge;
-
-  const feesBilledInsightIcon =
-    liveInvoices.length === 0
-      ? Clock
-      : collectionRate >= 100
-        ? CheckCircle2
-        : TrendingUp;
-
-  const outstandingInsightIcon =
-    liveInvoices.length === 0
-      ? Clock
-      : receivable === 0
-        ? CheckCircle2
-        : overdue > 0
-          ? AlertTriangle
-          : Clock;
 
   if (permissions.length === 0 && guardian) {
-    return <Navigate to="/wallet" replace />;
+    return <SystemUserDashboardPage role="PARENT" />;
   }
 
   if (isLoading) {
     return (
       <div className="space-y-6">
-        <PageHeader title="School admin dashboard" description="Loading your school overview." />
+        <PageHeader title="School dashboard" description="Loading your school overview." />
         <LoadingBlock label="Assembling dashboard" />
       </div>
     );
@@ -539,7 +300,7 @@ export default function DashboardPage() {
   if (isError) {
     return (
       <div className="space-y-6">
-        <PageHeader title="School admin dashboard" description="Unable to load dashboard data." />
+        <PageHeader title="School dashboard" description="Unable to load dashboard data." />
         <Card className="album-card">
           <CardContent className="flex flex-col items-start gap-3 p-5">
             <p className="text-sm text-destructive">
@@ -554,91 +315,16 @@ export default function DashboardPage() {
     );
   }
 
-  return (
-    <div className="space-y-5">
-      <section className="relative isolate overflow-hidden rounded-2xl bg-gradient-to-br from-forest-dark via-forest to-forest-dark px-5 py-6 text-on-forest shadow-lg shadow-forest/10 md:px-7 md:py-7">
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -right-20 -top-36 h-80 w-80 rounded-full border border-white/10"
-        />
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -right-8 -top-24 h-56 w-56 rounded-full border border-white/10"
-        />
-        <div className="relative flex flex-col gap-6 md:flex-row md:items-end md:justify-between">
-          <div className="max-w-2xl">
-            <p className="mb-3 inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.16em] text-on-forest/80">
-              <span className="h-1.5 w-1.5 rounded-full bg-on-forest" />
-              {tenant?.name ?? 'Darasa360°'} · {scopeName}
-            </p>
-            <h1 className="text-balance text-2xl font-bold tracking-tight md:text-3xl">
-              School admin dashboard
-            </h1>
-            <p className="mt-2 max-w-xl text-sm leading-relaxed text-on-forest/75">
-              A clear view of your school’s academic activity, fee collection, and latest operations.
-            </p>
-          </div>
-          <div className="flex shrink-0 flex-wrap gap-2">
-            <Button asChild variant="secondary" size="sm" className="h-10 rounded-xl px-4">
-              <Link to="/students">
-                <Users className="h-4 w-4" />
-                Students
-              </Link>
-            </Button>
-            <Button
-              asChild
-              variant="ghost"
-              size="sm"
-              className="h-10 rounded-xl border border-on-forest/20 px-4 text-on-forest hover:bg-white/10 hover:text-on-forest"
-            >
-              <Link to="/invoices">
-                <Receipt className="h-4 w-4" />
-                Review invoices
-                <ArrowUpRight className="h-3.5 w-3.5" />
-              </Link>
-            </Button>
-          </div>
-        </div>
-      </section>
+  const showStudentAnalytics = can('students');
+  const showInvoiceAnalytics = can('invoices');
+  const showAuditFeed = can('audit');
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <KpiCard
-          label="Students on roll"
-          value={formatNumber(scopedStudents.length)}
-          hint={studentsInsight}
-          icon={Users}
-          hintIcon={studentsInsightIcon}
-          tone="featured"
-          to="/students"
-        />
-        <KpiCard
-          label="Classrooms"
-          value={formatNumber(scopedClassrooms.length)}
-          hint={classroomsInsight}
-          icon={DoorOpen}
-          hintIcon={classroomsInsightIcon}
-          to="/classrooms"
-        />
-        <KpiCard
-          label="Fees billed"
-          value={formatCurrency(billed, displayCurrency)}
-          hint={feesBilledInsight}
-          icon={Receipt}
-          hintIcon={feesBilledInsightIcon}
-          to="/invoices"
-        />
-        <KpiCard
-          label="Outstanding"
-          value={formatCurrency(receivable, displayCurrency)}
-          hint={outstandingInsight}
-          icon={Wallet}
-          hintIcon={outstandingInsightIcon}
-          tone={overdue > 0 ? 'warning' : 'default'}
-          to="/invoices"
-        />
-      </div>
-
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
+  const analyticsSection =
+    showStudentAnalytics || showInvoiceAnalytics || showAuditFeed ? (
+      <div className="space-y-5">
+        {(showStudentAnalytics || showInvoiceAnalytics) && (
+          <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
+            {showStudentAnalytics ? (
         <Link
           to="/students"
           className="group block h-full rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 xl:col-span-3"
@@ -729,8 +415,15 @@ export default function DashboardPage() {
             </CardContent>
           </Card>
         </Link>
+            ) : null}
 
-        <Card className="album-card overflow-hidden rounded-2xl border-border/70 xl:col-span-6">
+            {showInvoiceAnalytics ? (
+              <>
+                <Card
+                  className={`album-card overflow-hidden rounded-2xl border-border/70 ${
+                    showStudentAnalytics ? 'xl:col-span-6' : 'xl:col-span-8'
+                  }`}
+                >
           <CardHeader className="p-5 pb-2">
             <CardTitle className="text-base">Billing by invoice status</CardTitle>
             <p className="text-sm text-muted-foreground">
@@ -791,10 +484,12 @@ export default function DashboardPage() {
           </CardContent>
         </Card>
 
-        <Link
-          to="/finance/payments"
-          className="group block h-full rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 xl:col-span-3"
-        >
+                <Link
+                  to="/finance/payments"
+                  className={`group block h-full rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${
+                    showStudentAnalytics ? 'xl:col-span-3' : 'xl:col-span-4'
+                  }`}
+                >
           <Card className="album-card flex h-full cursor-pointer flex-col overflow-hidden rounded-2xl border-border/70 transition-all duration-200 group-hover:-translate-y-0.5 group-hover:shadow-lg">
             <CardHeader className="p-5 pb-2">
               <CardTitle className="text-base">Fee collection</CardTitle>
@@ -889,9 +584,13 @@ export default function DashboardPage() {
             </CardContent>
           </Card>
         </Link>
-      </div>
+              </>
+            ) : null}
+          </div>
+        )}
 
-      <Card className="album-card">
+        {showAuditFeed ? (
+          <Card className="album-card">
         <CardHeader className="flex flex-row items-center justify-between gap-3 pb-3">
           <div>
             <CardTitle className="text-base">Recent activity</CardTitle>
@@ -930,9 +629,11 @@ export default function DashboardPage() {
             </div>
           )}
         </CardContent>
-      </Card>
+          </Card>
+        ) : null}
 
-      <Card className="album-card">
+        {showInvoiceAnalytics ? (
+          <Card className="album-card">
         <CardHeader className="flex flex-row items-center justify-between gap-3 pb-3">
           <div>
             <CardTitle className="text-base">Settlement snapshot</CardTitle>
@@ -1054,7 +755,10 @@ export default function DashboardPage() {
             itemLabel="invoices"
           />
         </CardContent>
-      </Card>
-    </div>
-  );
+          </Card>
+        ) : null}
+      </div>
+    ) : null;
+
+  return <SystemUserDashboardPage analyticsSection={analyticsSection} />;
 }

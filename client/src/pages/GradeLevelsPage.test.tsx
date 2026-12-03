@@ -18,9 +18,13 @@ const mocks = vi.hoisted(() => ({
   fetchCurricula: vi.fn(),
   fetchClassrooms: vi.fn(),
   fetchBranchCurricula: vi.fn(),
+  fetchEnrollments: vi.fn(),
   createGradeLevel: vi.fn(),
   updateGradeLevel: vi.fn(),
   deleteGradeLevel: vi.fn(),
+  createClassroom: vi.fn(),
+  updateClassroom: vi.fn(),
+  deleteClassroom: vi.fn(),
   logAudit: vi.fn(),
 }));
 
@@ -34,9 +38,13 @@ vi.mock('@/lib/api', () => ({
   fetchCurricula: mocks.fetchCurricula,
   fetchClassrooms: mocks.fetchClassrooms,
   fetchBranchCurricula: mocks.fetchBranchCurricula,
+  fetchEnrollments: mocks.fetchEnrollments,
   createGradeLevel: mocks.createGradeLevel,
   updateGradeLevel: mocks.updateGradeLevel,
   deleteGradeLevel: mocks.deleteGradeLevel,
+  createClassroom: mocks.createClassroom,
+  updateClassroom: mocks.updateClassroom,
+  deleteClassroom: mocks.deleteClassroom,
   logAudit: mocks.logAudit,
 }));
 
@@ -131,9 +139,13 @@ describe('GradeLevelsPage', () => {
         created_at: '2026-01-10T08:00:00Z',
       },
     ]);
+    mocks.fetchEnrollments.mockResolvedValue([]);
     mocks.createGradeLevel.mockResolvedValue(undefined);
     mocks.updateGradeLevel.mockResolvedValue(undefined);
     mocks.deleteGradeLevel.mockResolvedValue(undefined);
+    mocks.createClassroom.mockResolvedValue(undefined);
+    mocks.updateClassroom.mockResolvedValue(undefined);
+    mocks.deleteClassroom.mockResolvedValue(undefined);
     mocks.logAudit.mockResolvedValue(undefined);
   });
 
@@ -141,7 +153,7 @@ describe('GradeLevelsPage', () => {
     renderPage();
 
     expect(await screen.findByText('6 North, 6 South (58 seats)')).toBeInTheDocument();
-    expect(screen.getByText('58')).toBeInTheDocument();
+    expect(screen.getAllByText('58').length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText('2 / 2')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Manage classrooms' })).toHaveAttribute(
       'href',
@@ -160,7 +172,7 @@ describe('GradeLevelsPage', () => {
     expect(curriculumLinks[0]).toHaveAttribute('href', '/curricula/cur-1');
   });
 
-  it('filters by search query including classroom names and resets filters cleanly', async () => {
+  it('filters by search query and stream setup and resets filters cleanly', async () => {
     const user = userEvent.setup();
     renderPage();
 
@@ -175,6 +187,10 @@ describe('GradeLevelsPage', () => {
     expect(screen.getByText('1 of 3 grade levels')).toBeInTheDocument();
 
     await user.clear(searchInput);
+    await user.click(screen.getByRole('button', { name: 'Multi-stream' }));
+    expect(within(table).getByText('Grade 6')).toBeInTheDocument();
+    expect(within(table).queryByText('Grade 7')).not.toBeInTheDocument();
+
     await user.type(searchInput, 'Nonexistent Room');
     expect(screen.getByText('No matching grade levels')).toBeInTheDocument();
 
@@ -207,8 +223,54 @@ describe('GradeLevelsPage', () => {
     );
   });
 
-  it('creates a new grade level with the suggested next sequence order', async () => {
+  it('creates a single-classroom grade level with the suggested sequence order', async () => {
     const user = userEvent.setup();
+    mocks.fetchGradeLevels
+      .mockResolvedValueOnce([
+        {
+          id: 'gl-1',
+          tenant_id: 'ten-1',
+          branch_id: 'br-1',
+          curriculum_id: 'cur-1',
+          name: 'Grade 6',
+          sequence_order: 1,
+        },
+        {
+          id: 'gl-2',
+          tenant_id: 'ten-1',
+          branch_id: 'br-1',
+          curriculum_id: 'cur-1',
+          name: 'Grade 7',
+          sequence_order: 2,
+        },
+      ])
+      .mockResolvedValue([
+        {
+          id: 'gl-1',
+          tenant_id: 'ten-1',
+          branch_id: 'br-1',
+          curriculum_id: 'cur-1',
+          name: 'Grade 6',
+          sequence_order: 1,
+        },
+        {
+          id: 'gl-2',
+          tenant_id: 'ten-1',
+          branch_id: 'br-1',
+          curriculum_id: 'cur-1',
+          name: 'Grade 7',
+          sequence_order: 2,
+        },
+        {
+          id: 'gl-8',
+          tenant_id: 'ten-1',
+          branch_id: 'br-1',
+          curriculum_id: 'cur-1',
+          name: 'Grade 8',
+          sequence_order: 3,
+        },
+      ]);
+
     renderPage();
 
     await screen.findByRole('table');
@@ -216,6 +278,7 @@ describe('GradeLevelsPage', () => {
 
     expect(screen.getByText(/Next suggested order for this branch and curriculum: #3/)).toBeInTheDocument();
     await user.type(screen.getByLabelText('Name'), 'Grade 8');
+    expect(screen.getByLabelText('Classroom name')).toHaveValue('Grade 8');
     await user.click(screen.getByRole('button', { name: 'Create grade level' }));
 
     expect(mocks.createGradeLevel).toHaveBeenCalledWith({
@@ -224,6 +287,117 @@ describe('GradeLevelsPage', () => {
       curriculum_id: 'cur-1',
       name: 'Grade 8',
       sequence_order: 3,
+    });
+    expect(mocks.createClassroom).toHaveBeenCalledWith({
+      tenant_id: 'ten-1',
+      branch_id: 'br-1',
+      grade_level_id: 'gl-8',
+      name: 'Grade 8',
+      capacity: 30,
+    });
+  });
+
+  it('creates a multi-stream grade level with custom streams and capacities', async () => {
+    const user = userEvent.setup();
+    mocks.fetchGradeLevels
+      .mockResolvedValueOnce([
+        {
+          id: 'gl-1',
+          tenant_id: 'ten-1',
+          branch_id: 'br-1',
+          curriculum_id: 'cur-1',
+          name: 'Grade 6',
+          sequence_order: 1,
+        },
+      ])
+      .mockResolvedValue([
+        {
+          id: 'gl-1',
+          tenant_id: 'ten-1',
+          branch_id: 'br-1',
+          curriculum_id: 'cur-1',
+          name: 'Grade 6',
+          sequence_order: 1,
+        },
+        {
+          id: 'gl-9',
+          tenant_id: 'ten-1',
+          branch_id: 'br-1',
+          curriculum_id: 'cur-1',
+          name: 'Grade 9',
+          sequence_order: 2,
+        },
+      ]);
+
+    renderPage();
+    await screen.findByRole('table');
+
+    await user.click(screen.getByRole('button', { name: 'New grade level' }));
+    await user.type(screen.getByLabelText('Name'), 'Grade 9');
+
+    await user.click(screen.getByRole('button', { name: 'Multiple streams' }));
+    await user.click(screen.getByRole('button', { name: 'A / B / C' }));
+
+    expect(screen.getByText('Grade 9 A, Grade 9 B, Grade 9 C')).toBeInTheDocument();
+    expect(screen.getByText('3 streams · 90 total seats')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Create grade level' }));
+
+    expect(mocks.createClassroom).toHaveBeenCalledTimes(3);
+    expect(mocks.createClassroom).toHaveBeenNthCalledWith(1, {
+      tenant_id: 'ten-1',
+      branch_id: 'br-1',
+      grade_level_id: 'gl-9',
+      name: 'Grade 9 A',
+      capacity: 30,
+    });
+    expect(mocks.createClassroom).toHaveBeenNthCalledWith(2, {
+      tenant_id: 'ten-1',
+      branch_id: 'br-1',
+      grade_level_id: 'gl-9',
+      name: 'Grade 9 B',
+      capacity: 30,
+    });
+    expect(mocks.createClassroom).toHaveBeenNthCalledWith(3, {
+      tenant_id: 'ten-1',
+      branch_id: 'br-1',
+      grade_level_id: 'gl-9',
+      name: 'Grade 9 C',
+      capacity: 30,
+    });
+  });
+
+  it('allows adding a stream to an existing grade level and blocks duplicate stream names', async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    await screen.findByRole('table');
+    await user.click(screen.getByRole('button', { name: 'Edit Grade 6' }));
+
+    expect(screen.getByLabelText('Stream 1 name')).toHaveValue('6 North');
+    expect(screen.getByLabelText('Stream 2 name')).toHaveValue('6 South');
+
+    await user.click(screen.getByRole('button', { name: 'Add stream' }));
+    await user.type(screen.getByLabelText('Stream 3 name'), '6 North');
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+
+    expect(screen.getByRole('alert')).toHaveTextContent(/Duplicate stream name/i);
+    expect(mocks.createClassroom).not.toHaveBeenCalled();
+
+    const thirdStreamInput = screen.getByLabelText('Stream 3 name');
+    await user.clear(thirdStreamInput);
+    await user.type(thirdStreamInput, '6 East');
+    const thirdCapInput = screen.getByLabelText('Stream 3 capacity');
+    await user.clear(thirdCapInput);
+    await user.type(thirdCapInput, '32');
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+
+    expect(mocks.createClassroom).toHaveBeenCalledWith({
+      tenant_id: 'ten-1',
+      branch_id: 'br-1',
+      grade_level_id: 'gl-1',
+      name: '6 East',
+      capacity: 32,
     });
   });
 

@@ -1,4 +1,4 @@
-import { CalendarDays, Check, Pencil, Plus, Trash2 } from 'lucide-react';
+import { CalendarDays, Check, Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import type { FormEvent } from 'react';
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
@@ -6,6 +6,7 @@ import { EmptyState, LoadingBlock } from '@/components/common/EmptyState';
 import { PageHeader, SectionHeading } from '@/components/common/PageHeader';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { TablePagination } from '@/components/common/TablePagination';
+import { SchoolCalendarSection, getTodayIsoDate } from '@/components/calendar/SchoolCalendarSection';
 import { usePagination } from '@/hooks/use-pagination';
 import { ConfirmationDialog } from '@/components/ui/confirmation-dialog';
 import { Button } from '@/components/ui/button';
@@ -20,6 +21,7 @@ import {
 } from '@/components/ui/dialog';
 import { FloatingInput } from '@/components/ui/floating-input';
 import { DatePicker } from '@/components/ui/date-picker';
+import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
   Select,
@@ -29,6 +31,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { useWorkspace } from '@/contexts/WorkspaceContext';
+import * as api from '@/lib/api';
 import {
   createAcademicTerm,
   createAcademicYear,
@@ -44,7 +47,7 @@ import {
   updateAcademicYear,
 } from '@/lib/api';
 import { formatDate } from '@/lib/format';
-import type { AcademicTerm, AcademicYear, Enrollment } from '@/types/types';
+import type { AcademicTerm, AcademicYear, Enrollment, SchoolCalendarEvent } from '@/types/types';
 
 interface YearForm {
   name: string;
@@ -68,16 +71,31 @@ function errorMessage(error: unknown, fallback: string): string {
   return error instanceof Error && error.message ? error.message : fallback;
 }
 
+function formatTermWeeks(startDate: string, endDate: string): string {
+  const start = new Date(`${startDate}T00:00:00Z`).getTime();
+  const end = new Date(`${endDate}T00:00:00Z`).getTime();
+  if (Number.isNaN(start) || Number.isNaN(end) || end < start) return '—';
+  const days = Math.round((end - start) / 86_400_000) + 1;
+  const weeks = Math.max(1, Math.round(days / 7));
+  return `${weeks} wk${weeks === 1 ? '' : 's'}`;
+}
+
 export default function CalendarPage() {
-  const { tenant } = useWorkspace();
+  const { tenant, currentBranchId, isAdmin, isPlatformAdmin, canAction } = useWorkspace();
 
   const [years, setYears] = useState<AcademicYear[]>([]);
   const [terms, setTerms] = useState<AcademicTerm[]>([]);
   const [enrollments, setEnrollments] = useState<Enrollment[]>([]);
+  const [calendarEvents, setCalendarEvents] = useState<SchoolCalendarEvent[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [termYearFilter, setTermYearFilter] = useState<string>('all');
+  const [termSearch, setTermSearch] = useState<string>('');
+
+  const todayIso = useMemo(() => getTodayIsoDate(), []);
+  const [monthKey, setMonthKey] = useState<string>(() => todayIso.slice(0, 7));
+  const [selectedDate, setSelectedDate] = useState<string>(todayIso);
 
   const [yearDialogOpen, setYearDialogOpen] = useState(false);
   const [editingYear, setEditingYear] = useState<AcademicYear | null>(null);
@@ -90,26 +108,36 @@ export default function CalendarPage() {
   const [termSaving, setTermSaving] = useState(false);
 
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
+
+  const canManageCalendar =
+    isAdmin || isPlatformAdmin || (typeof canAction === 'function' ? canAction('calendar', 'add') : true);
 
   const load = useCallback(async () => {
     setLoading(true);
     setLoadError(null);
     try {
-      const [nextYears, nextTerms, nextEnrollments] = await Promise.all([
+      const fetchEvents =
+        typeof api.fetchSchoolCalendarEvents === 'function'
+          ? api.fetchSchoolCalendarEvents(tenant?.id)
+          : Promise.resolve([]);
+      const [nextYears, nextTerms, nextEnrollments, nextEvents] = await Promise.all([
         fetchAcademicYears(),
         fetchAcademicTerms(),
         fetchEnrollments(),
+        fetchEvents,
       ]);
       setYears(nextYears);
       setTerms(nextTerms);
       setEnrollments(nextEnrollments);
+      setCalendarEvents(nextEvents);
     } catch (error) {
       setLoadError(errorMessage(error, 'Unable to load the academic calendar.'));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [tenant?.id]);
 
   useEffect(() => {
     void load();
@@ -121,14 +149,26 @@ export default function CalendarPage() {
     return map;
   }, [years]);
 
+  const sortedYears = useMemo(
+    () => [...years].sort((a, b) => b.start_date.localeCompare(a.start_date)),
+    [years]
+  );
+
   const currentYear = useMemo(() => years.find((year) => year.is_current) ?? null, [years]);
   const currentTerm = useMemo(() => terms.find((term) => term.is_current) ?? null, [terms]);
 
-  const yearsPagination = usePagination(years);
+  const yearsPagination = usePagination(sortedYears);
 
   const sortedFilteredTerms = useMemo(() => {
-    const visible =
-      termYearFilter === 'all' ? terms : terms.filter((t) => t.academic_year_id === termYearFilter);
+    const query = termSearch.trim().toLowerCase();
+    const visible = terms.filter((term) => {
+      if (termYearFilter !== 'all' && term.academic_year_id !== termYearFilter) return false;
+      if (!query) return true;
+      const yearName = yearById.get(term.academic_year_id)?.name ?? '';
+      return (
+        term.name.toLowerCase().includes(query) || yearName.toLowerCase().includes(query)
+      );
+    });
     return [...visible].sort((a, b) => {
       const aYearStart = yearById.get(a.academic_year_id)?.start_date ?? '';
       const bYearStart = yearById.get(b.academic_year_id)?.start_date ?? '';
@@ -136,7 +176,7 @@ export default function CalendarPage() {
       if (yearCmp !== 0) return yearCmp;
       return a.start_date.localeCompare(b.start_date);
     });
-  }, [terms, termYearFilter, yearById]);
+  }, [terms, termYearFilter, termSearch, yearById]);
 
   const termsPagination = usePagination(sortedFilteredTerms);
 
@@ -275,11 +315,12 @@ export default function CalendarPage() {
 
   /* -------------------------------- terms --------------------------------- */
 
-  const openCreateTerm = () => {
+  const openCreateTerm = (presetYearId?: string) => {
+    const targetYearId = presetYearId ?? currentYear?.id ?? years[0]?.id ?? '';
     setEditingTerm(null);
     setTermForm({
       ...EMPTY_TERM_FORM,
-      academic_year_id: currentYear?.id ?? years[0]?.id ?? '',
+      academic_year_id: targetYearId,
     });
     setTermDialogOpen(true);
   };
@@ -411,24 +452,25 @@ export default function CalendarPage() {
   const confirmDelete = async () => {
     if (!deleteTarget) return;
     setDeleting(true);
+    setDeleteError(null);
     try {
       if (deleteTarget.kind === 'year') {
         const termCount = termsPerYear.get(deleteTarget.id) ?? 0;
         if (termCount > 0) {
-          toast.error(
-            `"${deleteTarget.name}" still holds ${termCount} term${termCount === 1 ? '' : 's'}. Delete those terms before removing the year.`
-          );
-          setDeleteTarget(null);
+          const msg = `"${deleteTarget.name}" still holds ${termCount} term${
+            termCount === 1 ? '' : 's'
+          }. Delete those terms before removing the academic year.`;
+          setDeleteError(msg);
+          toast.error(msg);
           return;
         }
         const enrollmentCount = enrollmentsPerYear.get(deleteTarget.id) ?? 0;
         if (enrollmentCount > 0) {
-          toast.error(
-            `"${deleteTarget.name}" is referenced by ${enrollmentCount} enrollment${
-              enrollmentCount === 1 ? '' : 's'
-            } and cannot be deleted.`
-          );
-          setDeleteTarget(null);
+          const msg = `"${deleteTarget.name}" is referenced by ${enrollmentCount} enrollment${
+            enrollmentCount === 1 ? '' : 's'
+          } and cannot be deleted.`;
+          setDeleteError(msg);
+          toast.error(msg);
           return;
         }
         const year = yearById.get(deleteTarget.id) ?? null;
@@ -499,7 +541,7 @@ export default function CalendarPage() {
         description="Define the academic years and teaching terms that anchor enrollment, assessment and reporting across the institution."
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <Button variant="outline" size="sm" onClick={openCreateTerm} disabled={years.length === 0}>
+            <Button variant="outline" size="sm" onClick={() => openCreateTerm()} disabled={years.length === 0}>
               <Plus className="h-4 w-4" />
               New term
             </Button>
@@ -520,11 +562,11 @@ export default function CalendarPage() {
         </div>
       ) : null}
 
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
         <Card className="paper-surface">
           <CardContent className="flex flex-col gap-2 p-5">
             <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground">Academic years</p>
-            <p className="text-2xl font-semibold leading-none text-foreground">{years.length}</p>
+            <p className="text-2xl font-semibold leading-none text-foreground tabular-nums">{years.length}</p>
             <p className="text-xs text-muted-foreground">
               {currentYear ? `Current: ${currentYear.name}` : 'No current year set'}
             </p>
@@ -533,7 +575,7 @@ export default function CalendarPage() {
         <Card className="paper-surface">
           <CardContent className="flex flex-col gap-2 p-5">
             <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground">Terms</p>
-            <p className="text-2xl font-semibold leading-none text-foreground">{terms.length}</p>
+            <p className="text-2xl font-semibold leading-none text-foreground tabular-nums">{terms.length}</p>
             <p className="text-xs text-muted-foreground">
               {currentTerm ? `Current: ${currentTerm.name}` : 'No current term set'}
             </p>
@@ -541,12 +583,49 @@ export default function CalendarPage() {
         </Card>
         <Card className="paper-surface">
           <CardContent className="flex flex-col gap-2 p-5">
+            <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground">Calendar events</p>
+            <p className="text-2xl font-semibold leading-none text-foreground tabular-nums">{calendarEvents.length}</p>
+            <p className="text-xs text-muted-foreground">Holidays, breaks, exams & events</p>
+          </CardContent>
+        </Card>
+        <Card className="paper-surface">
+          <CardContent className="flex flex-col gap-2 p-5">
             <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground">Enrollments anchored</p>
-            <p className="text-2xl font-semibold leading-none text-foreground">{enrollments.length}</p>
+            <p className="text-2xl font-semibold leading-none text-foreground tabular-nums">{enrollments.length}</p>
             <p className="text-xs text-muted-foreground">Records tied to an academic year</p>
           </CardContent>
         </Card>
       </div>
+
+      <SchoolCalendarSection
+        events={calendarEvents}
+        terms={terms}
+        years={years}
+        canManage={canManageCalendar}
+        monthKey={monthKey}
+        onMonthChange={setMonthKey}
+        selectedDate={selectedDate}
+        onSelectDate={setSelectedDate}
+        onCreateEvent={async (payload) => {
+          if (typeof api.createSchoolCalendarEvent !== 'function') return;
+          const created = await api.createSchoolCalendarEvent({
+            ...payload,
+            tenant_id: tenant?.id,
+            branch_id: currentBranchId || null,
+          });
+          setCalendarEvents((prev) => [...prev, created]);
+        }}
+        onUpdateEvent={async (id, patch) => {
+          if (typeof api.updateSchoolCalendarEvent !== 'function') return;
+          const updated = await api.updateSchoolCalendarEvent(id, patch);
+          setCalendarEvents((prev) => prev.map((item) => (item.id === id ? updated : item)));
+        }}
+        onDeleteEvent={async (id) => {
+          if (typeof api.deleteSchoolCalendarEvent !== 'function') return;
+          await api.deleteSchoolCalendarEvent(id);
+          setCalendarEvents((prev) => prev.filter((item) => item.id !== id));
+        }}
+      />
 
       {/* ------------------------------ academic years ------------------------------ */}
       <Card>
@@ -620,12 +699,22 @@ export default function CalendarPage() {
                           <Button
                             variant="ghost"
                             size="sm"
-                            disabled={year.is_current || busyId === year.id}
-                            onClick={() => void makeCurrentYear(year)}
+                            onClick={() => openCreateTerm(year.id)}
                           >
-                            <Check className="h-4 w-4" />
-                            Set current
+                            <Plus className="h-4 w-4" />
+                            Add term
                           </Button>
+                          {!year.is_current ? (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              disabled={busyId === year.id}
+                              onClick={() => void makeCurrentYear(year)}
+                            >
+                              <Check className="h-4 w-4" />
+                              Set current
+                            </Button>
+                          ) : null}
                           <Button variant="ghost" size="sm" onClick={() => openEditYear(year)}>
                             <Pencil className="h-4 w-4" />
                             Edit
@@ -633,10 +722,12 @@ export default function CalendarPage() {
                           <Button
                             variant="ghost"
                             size="sm"
+                            aria-label={`Delete ${year.name}`}
                             className="text-destructive hover:text-destructive"
-                            onClick={() =>
-                              setDeleteTarget({ kind: 'year', id: year.id, name: year.name })
-                            }
+                            onClick={() => {
+                              setDeleteError(null);
+                              setDeleteTarget({ kind: 'year', id: year.id, name: year.name });
+                            }}
                           >
                             <Trash2 className="h-4 w-4" />
                             Delete
@@ -669,6 +760,19 @@ export default function CalendarPage() {
             description="Terms are grouped by academic year. The current term drives the active teaching period."
             actions={
               <div className="flex flex-wrap items-center gap-2">
+                <div className="relative">
+                  <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+                  <Input
+                    aria-label="Search terms"
+                    value={termSearch}
+                    onChange={(event) => {
+                      setTermSearch(event.target.value);
+                      termsPagination.setPage(1);
+                    }}
+                    placeholder="Search terms..."
+                    className="h-8 w-[180px] pl-8 text-xs"
+                  />
+                </div>
                 <Select
                   value={termYearFilter}
                   onValueChange={(value) => {
@@ -676,7 +780,7 @@ export default function CalendarPage() {
                     termsPagination.setPage(1);
                   }}
                 >
-                  <SelectTrigger className="h-8 w-[190px] px-3 text-xs">
+                  <SelectTrigger className="h-8 w-[170px] px-3 text-xs">
                     <SelectValue placeholder="All academic years" />
                   </SelectTrigger>
                   <SelectContent>
@@ -688,7 +792,10 @@ export default function CalendarPage() {
                     ))}
                   </SelectContent>
                 </Select>
-                <Button variant="outline" size="sm" onClick={openCreateTerm} disabled={years.length === 0}>
+                <span className="text-xs text-muted-foreground tabular-nums whitespace-nowrap">
+                  {sortedFilteredTerms.length} of {terms.length} term{terms.length === 1 ? '' : 's'}
+                </span>
+                <Button variant="outline" size="sm" onClick={() => openCreateTerm()} disabled={years.length === 0}>
                   <Plus className="h-4 w-4" />
                   New term
                 </Button>
@@ -707,7 +814,7 @@ export default function CalendarPage() {
                     : 'Add the teaching terms for each academic year to complete the calendar.'
                 }
                 action={
-                  <Button size="sm" onClick={openCreateTerm} disabled={years.length === 0}>
+                  <Button size="sm" onClick={() => openCreateTerm()} disabled={years.length === 0}>
                     <Plus className="h-4 w-4" />
                     New term
                   </Button>
@@ -717,13 +824,28 @@ export default function CalendarPage() {
           ) : termGroups.length === 0 ? (
             <div className="p-5">
               <EmptyState
-                title="No terms for this year"
-                description="Choose another academic year or add a term to this one."
+                title={termSearch.trim() ? 'No matching terms' : 'No terms for this year'}
+                description="Try clearing your search or choosing another academic year."
                 action={
-                  <Button size="sm" onClick={openCreateTerm}>
-                    <Plus className="h-4 w-4" />
-                    New term
-                  </Button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {(termSearch.trim() || termYearFilter !== 'all') ? (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => {
+                          setTermSearch('');
+                          setTermYearFilter('all');
+                          termsPagination.setPage(1);
+                        }}
+                      >
+                        Reset filters
+                      </Button>
+                    ) : null}
+                    <Button size="sm" onClick={() => openCreateTerm()}>
+                      <Plus className="h-4 w-4" />
+                      New term
+                    </Button>
+                  </div>
                 }
               />
             </div>
@@ -737,6 +859,7 @@ export default function CalendarPage() {
                     <th className="whitespace-nowrap px-5 py-3 font-medium">Academic year</th>
                     <th className="whitespace-nowrap px-5 py-3 font-medium">Start date</th>
                     <th className="whitespace-nowrap px-5 py-3 font-medium">End date</th>
+                    <th className="whitespace-nowrap px-5 py-3 font-medium">Duration</th>
                     <th className="whitespace-nowrap px-5 py-3 font-medium">Status</th>
                     <th className="whitespace-nowrap px-5 py-3 text-right font-medium">Actions</th>
                   </tr>
@@ -757,6 +880,7 @@ export default function CalendarPage() {
                           {group.terms.length} term{group.terms.length === 1 ? '' : 's'}
                         </td>
                         <td className="whitespace-nowrap px-5 py-2" />
+                        <td className="whitespace-nowrap px-5 py-2" />
                         <td className="whitespace-nowrap px-5 py-2">
                           {group.year?.is_current ? <StatusBadge label="Current year" tone="ink" /> : null}
                         </td>
@@ -770,11 +894,14 @@ export default function CalendarPage() {
                           <td className="whitespace-nowrap px-5 py-3 text-muted-foreground">
                             {yearById.get(term.academic_year_id)?.name ?? '—'}
                           </td>
-                          <td className="whitespace-nowrap px-5 py-3 text-muted-foreground">
+                          <td className="whitespace-nowrap px-5 py-3 text-muted-foreground tabular-nums">
                             {formatDate(term.start_date)}
                           </td>
-                          <td className="whitespace-nowrap px-5 py-3 text-muted-foreground">
+                          <td className="whitespace-nowrap px-5 py-3 text-muted-foreground tabular-nums">
                             {formatDate(term.end_date)}
+                          </td>
+                          <td className="whitespace-nowrap px-5 py-3 text-muted-foreground tabular-nums">
+                            {formatTermWeeks(term.start_date, term.end_date)}
                           </td>
                           <td className="whitespace-nowrap px-5 py-3">
                             {term.is_current ? (
@@ -785,15 +912,17 @@ export default function CalendarPage() {
                           </td>
                           <td className="whitespace-nowrap px-5 py-3">
                             <div className="flex items-center justify-end gap-1">
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                disabled={term.is_current || busyId === term.id}
-                                onClick={() => void makeCurrentTerm(term)}
-                              >
-                                <Check className="h-4 w-4" />
-                                Set current
-                              </Button>
+                              {!term.is_current ? (
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  disabled={busyId === term.id}
+                                  onClick={() => void makeCurrentTerm(term)}
+                                >
+                                  <Check className="h-4 w-4" />
+                                  Set current
+                                </Button>
+                              ) : null}
                               <Button variant="ghost" size="sm" onClick={() => openEditTerm(term)}>
                                 <Pencil className="h-4 w-4" />
                                 Edit
@@ -801,10 +930,12 @@ export default function CalendarPage() {
                               <Button
                                 variant="ghost"
                                 size="sm"
+                                aria-label={`Delete ${term.name}`}
                                 className="text-destructive hover:text-destructive"
-                                onClick={() =>
-                                  setDeleteTarget({ kind: 'term', id: term.id, name: term.name })
-                                }
+                                onClick={() => {
+                                  setDeleteError(null);
+                                  setDeleteTarget({ kind: 'term', id: term.id, name: term.name });
+                                }}
                               >
                                 <Trash2 className="h-4 w-4" />
                                 Delete
@@ -923,6 +1054,12 @@ export default function CalendarPage() {
                   ))}
                 </SelectContent>
               </Select>
+              {termForm.academic_year_id && yearById.get(termForm.academic_year_id) ? (
+                <p className="text-xs text-muted-foreground tabular-nums">
+                  Year window: {formatDate(yearById.get(termForm.academic_year_id)!.start_date)} —{' '}
+                  {formatDate(yearById.get(termForm.academic_year_id)!.end_date)}
+                </p>
+              ) : null}
             </div>
             <FloatingInput
               id="term-name"
@@ -980,8 +1117,17 @@ export default function CalendarPage() {
           isPending={deleting}
           isDestructive
           onConfirm={() => void confirmDelete()}
-          onCancel={() => setDeleteTarget(null)}
-        />
+          onCancel={() => {
+            setDeleteTarget(null);
+            setDeleteError(null);
+          }}
+        >
+          {deleteError ? (
+            <p className="rounded-md border border-destructive/20 bg-destructive/10 px-3 py-2 text-xs font-medium text-destructive">
+              {deleteError}
+            </p>
+          ) : null}
+        </ConfirmationDialog>
       ) : null}
     </div>
   );

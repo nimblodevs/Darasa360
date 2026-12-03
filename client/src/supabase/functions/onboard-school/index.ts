@@ -18,6 +18,8 @@ const ALL_MODULES = [
   'students',
   'enrollments',
   'cocurricular',
+  'library',
+  'timetable',
   'invoices',
   'finance',
   'boarding',

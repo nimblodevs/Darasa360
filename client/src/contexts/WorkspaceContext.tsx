@@ -18,6 +18,7 @@ import type {
   Guardian,
   GuardianPermission,
   ModuleKey,
+  PermissionAction,
   Profile,
   Role,
   SchoolDirectoryEntry,
@@ -38,6 +39,8 @@ export const ALL_MODULES: ModuleKey[] = [
   'students',
   'enrollments',
   'cocurricular',
+  'library',
+  'timetable',
   'invoices',
   'finance',
   'boarding',
@@ -64,6 +67,7 @@ interface WorkspaceContextValue {
   scopedBranches: Branch[];
   permissions: ModuleKey[];
   can: (module: ModuleKey) => boolean;
+  canAction: (module: ModuleKey, action: PermissionAction) => boolean;
   canWallet: (permission: WalletPermission) => boolean;
   canPar: (permission: GuardianPermission) => boolean;
   canManageTenantModule: (module: ModuleKey) => boolean;
@@ -165,12 +169,22 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
 
   const permissions = useMemo<ModuleKey[]>(() => {
     if (profile?.is_platform_admin && !devRole) return ALL_MODULES;
-    if (devRole) return devRole.permissions ?? [];
+    if (devRole) {
+      const perms = devRole.permissions ?? [];
+      return ALL_MODULES.filter((m) =>
+        perms.some((p) => p === m || p === `${m}:view` || p.startsWith(`${m}:`))
+      );
+    }
     if (isAdmin) return ALL_MODULES;
     const set = new Set<ModuleKey>();
     myAssignments.forEach((a) => {
       const role = roles.find((r) => r.id === a.role_id);
-      role?.permissions?.forEach((p) => set.add(p));
+      role?.permissions?.forEach((p) => {
+        const modKey = (p.includes(':') ? p.split(':')[0] : p) as ModuleKey;
+        if (ALL_MODULES.includes(modKey)) {
+          set.add(modKey);
+        }
+      });
     });
     return ALL_MODULES.filter((m) => set.has(m));
   }, [profile?.is_platform_admin, devRole, isAdmin, myAssignments, roles]);
@@ -189,6 +203,29 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   }, [allowedBranchIds, currentBranchId, isAdmin, scopedBranches]);
 
   const can = useCallback((module: ModuleKey) => permissions.includes(module), [permissions]);
+
+  const canAction = useCallback(
+    (module: ModuleKey, action: PermissionAction) => {
+      if (profile?.is_platform_admin && !devRole) return true;
+      if (isAdmin && !devRole) return true;
+      const targetToken = `${module}:${action}`;
+      if (devRole) {
+        const perms = devRole.permissions ?? [];
+        if (perms.includes(targetToken) || perms.includes(`${module}:*`) || perms.includes('*')) return true;
+        if (perms.includes(module) && !perms.some((p) => p.startsWith(`${module}:`))) return true;
+        return false;
+      }
+      return myAssignments.some((a) => {
+        const role = roles.find((r) => r.id === a.role_id);
+        if (!role) return false;
+        const perms = role.permissions ?? [];
+        if (perms.includes(targetToken) || perms.includes(`${module}:*`) || perms.includes('*')) return true;
+        if (perms.includes(module) && !perms.some((p) => p.startsWith(`${module}:`))) return true;
+        return false;
+      });
+    },
+    [profile?.is_platform_admin, isAdmin, devRole, myAssignments, roles]
+  );
   const canWallet = useCallback(
     (permission: WalletPermission) =>
       hasWalletPermission(
@@ -256,6 +293,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       scopedBranches,
       permissions,
       can,
+      canAction,
       canWallet,
       canPar,
       canManageTenantModule,
@@ -280,6 +318,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       scopedBranches,
       permissions,
       can,
+      canAction,
       canWallet,
       canPar,
       canManageTenantModule,

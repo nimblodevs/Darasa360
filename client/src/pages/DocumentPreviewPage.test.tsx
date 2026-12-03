@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
@@ -123,4 +123,83 @@ describe('DocumentPreviewPage', () => {
     await user.click(screen.getByRole('button', { name: /close document preview/i }));
     expect(await screen.findByTestId('current-path')).toHaveTextContent('/');
   });
+
+  it('supports direct reusable component rendering with file size metadata and image zoom', async () => {
+    const user = userEvent.setup();
+    const { DocumentPreviewDialog } = await import('@/components/common/DocumentPreviewDialog');
+    let closed = false;
+    const dataUrl =
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+
+    render(
+      <DocumentPreviewDialog
+        open
+        onClose={() => {
+          closed = true;
+        }}
+        document={{
+          label: 'MOE Registration Certificate',
+          originalName: 'moe-cert.png',
+          mimeType: 'image/png',
+          size: 204800,
+          url: dataUrl,
+        }}
+      />
+    );
+
+    expect(screen.getByText('MOE Registration Certificate · 200 KB')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Reset zoom \(100%\)/i })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Zoom in' }));
+    expect(screen.getByRole('button', { name: /Reset zoom \(125%\)/i })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /close document preview/i }));
+    expect(closed).toBe(true);
+  });
+
+  it('avoids data: iframe src and target=_blank downloads for uploaded PDFs', () => {
+    const createObjectUrlSpy = vi
+      .spyOn(URL, 'createObjectURL')
+      .mockReturnValue('blob:http://localhost:3000/mock-pdf-blob');
+    const revokeObjectUrlSpy = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+
+    try {
+      const pdfDataUrl = `data:application/pdf;base64,${btoa('%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF')}`;
+      renderPreview({
+        label: 'Registration Certificate',
+        originalName: 'registration.pdf',
+        mimeType: 'application/pdf',
+        url: pdfDataUrl,
+      });
+
+      expect(screen.queryByTitle('Preview of registration.pdf')).not.toBeInTheDocument();
+      expect(
+        screen.getByRole('region', { name: 'PDF preview of registration.pdf' })
+      ).toBeInTheDocument();
+
+      const downloadLink = screen.getByRole('link', {
+        name: 'Download registration.pdf',
+      });
+      expect(downloadLink).toHaveAttribute('href', 'blob:http://localhost:3000/mock-pdf-blob');
+      expect(downloadLink).toHaveAttribute('download', 'registration.pdf');
+      expect(downloadLink).not.toHaveAttribute('target', '_blank');
+    } finally {
+      createObjectUrlSpy.mockRestore();
+      revokeObjectUrlSpy.mockRestore();
+    }
+  });
+
+  it('provides an Open in new tab fallback for external HTTPS PDF previews', () => {
+    renderPreview({
+      label: 'Accreditation Letter',
+      originalName: 'accreditation.pdf',
+      mimeType: 'application/pdf',
+      url: 'https://cdn.example.com/accreditation.pdf',
+    });
+
+    const fallbackLink = screen.getByRole('link', { name: /open in new tab/i });
+    expect(fallbackLink).toHaveAttribute('href', 'https://cdn.example.com/accreditation.pdf');
+    expect(fallbackLink).toHaveAttribute('target', '_blank');
+  });
 });
+

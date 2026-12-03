@@ -18,6 +18,9 @@ import { AppLayout } from '@/components/layouts/AppLayout';
 import { queryClient } from '@/lib/query-client';
 import { applyTheme, useUiStore } from '@/stores/useUiStore';
 import DocumentPreviewPage from './pages/DocumentPreviewPage';
+import DashboardPage from './pages/DashboardPage';
+import LandingPage from './pages/LandingPage';
+import NotFoundPage from './pages/NotFoundPage';
 import AdminWalletAdjustmentModal from './pages/admin/AdminWalletAdjustmentModal';
 
 import { routes } from './routes';
@@ -38,6 +41,7 @@ function PlatformAdminOnly({ children }: { children: React.ReactNode }) {
 }
 
 function AppRoutes() {
+  const { user } = useAuth();
   const location = useLocation();
   const state = location.state as { backgroundLocation?: Location } | null;
   const backgroundLocation = state?.backgroundLocation;
@@ -45,6 +49,9 @@ function AppRoutes() {
   return (
     <>
       <Routes location={backgroundLocation || location}>
+        <Route path="/" element={user ? <AppLayout /> : <LandingPage />}>
+          {user ? <Route index element={<DashboardPage />} /> : null}
+        </Route>
         {routes
           .filter((route) => route.public)
           .map((route) => (
@@ -52,7 +59,7 @@ function AppRoutes() {
           ))}
         <Route element={<AppLayout />}>
           {routes
-            .filter((route) => !route.public)
+            .filter((route) => !route.public && route.path !== '/')
             .map((route) => (
               <Route
                 key={route.path}
@@ -66,8 +73,8 @@ function AppRoutes() {
                 }
               />
             ))}
+          <Route path="*" element={<NotFoundPage />} />
         </Route>
-        <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
       {backgroundLocation ? (
         <Routes>

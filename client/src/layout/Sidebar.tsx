@@ -8,6 +8,7 @@ import {
   ClipboardList,
   DoorOpen,
   GraduationCap,
+  KeyRound,
   Landmark,
   LayoutDashboard,
   Receipt,
@@ -84,7 +85,8 @@ const NAV_GROUPS: NavGroup[] = [
         platformOnly: true,
       },
       { label: 'Users', to: '/users', module: 'users', icon: Users },
-      { label: 'Roles & Permissions', to: '/roles', module: 'roles', icon: ShieldCheck },
+      { label: 'Roles & Permissions', to: '/roles', module: 'roles', icon: ShieldCheck, exact: true },
+      { label: 'Permission Matrix', to: '/roles/permissions', module: 'roles', icon: KeyRound },
     ],
   },
   {

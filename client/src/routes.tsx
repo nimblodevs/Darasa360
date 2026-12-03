@@ -1,4 +1,6 @@
 import type { ReactNode } from 'react';
+import LandingPage from './pages/LandingPage';
+import NotFoundPage from './pages/NotFoundPage';
 import LoginPage from './pages/LoginPage';
 import ResetPasswordPage from './pages/ResetPasswordPage';
 import DemoStatusPage from './pages/DemoStatusPage';
@@ -10,6 +12,7 @@ import DocumentPreviewPage from './pages/DocumentPreviewPage';
 import SchoolsPage from './pages/SchoolsPage';
 import UsersPage from './pages/UsersPage';
 import RolesPage from './pages/RolesPage';
+import RolePermissionsPage from './pages/RolePermissionsPage';
 import CurriculaPage from './pages/CurriculaPage';
 import CurriculumDetailPage from './pages/CurriculumDetailPage';
 import GradeLevelsPage from './pages/GradeLevelsPage';
@@ -55,10 +58,14 @@ export interface RouteConfig {
 }
 
 export const routes: RouteConfig[] = [
+  { name: 'Landing', path: '/landing', element: <LandingPage />, public: true },
+  { name: 'Welcome', path: '/welcome', element: <LandingPage />, public: true },
+  { name: 'Not Found', path: '/404', element: <NotFoundPage fullScreen />, public: true },
   { name: 'Login', path: '/login', element: <LoginPage />, public: true },
   { name: 'Reset Password', path: '/reset-password', element: <ResetPasswordPage />, public: true },
   { name: 'Demo Status', path: '/demo/status', element: <DemoStatusPage />, public: true },
   { name: 'Dashboard', path: '/', element: <DashboardPage /> },
+  { name: 'Overview', path: '/overview', element: <DashboardPage />, visible: false },
   { name: 'Organization', path: '/organization', element: <OrganizationPage /> },
   { name: 'School Profile', path: '/school-profile', element: <SchoolProfilePage /> },
   { name: 'Document Preview', path: '/documents/preview', element: <DocumentPreviewPage />, visible: false },
@@ -68,6 +75,7 @@ export const routes: RouteConfig[] = [
   { name: 'Demo Requests', path: '/admin/demo-requests', element: <AdminDemoRequestsPage />, platformOnly: true },
   { name: 'Users', path: '/users', element: <UsersPage /> },
   { name: 'Roles', path: '/roles', element: <RolesPage /> },
+  { name: 'Role Permissions', path: '/roles/permissions', element: <RolePermissionsPage /> },
   { name: 'Curricula', path: '/curricula', element: <CurriculaPage /> },
   { name: 'Curriculum Detail', path: '/curricula/:id', element: <CurriculumDetailPage /> },
   { name: 'Grade Levels', path: '/grade-levels', element: <GradeLevelsPage /> },

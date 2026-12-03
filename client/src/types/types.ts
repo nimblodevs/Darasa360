@@ -19,10 +19,21 @@ export type ModuleKey =
   | 'students'
   | 'enrollments'
   | 'cocurricular'
+  | 'library'
+  | 'timetable'
   | 'invoices'
   | 'finance'
   | 'boarding'
   | 'audit';
+
+export type PermissionAction = 'view' | 'add' | 'edit' | 'delete';
+export const PERMISSION_ACTIONS: PermissionAction[] = ['view', 'add', 'edit', 'delete'];
+export const PERMISSION_ACTION_LABEL: Record<PermissionAction, string> = {
+  view: 'View / Read',
+  add: 'Add / Create',
+  edit: 'Edit / Update',
+  delete: 'Delete',
+};
 export type ActivityType = 'CLUB' | 'SPORT' | 'ARTS' | 'OTHER';
 export type ActivityStatus = 'ACTIVE' | 'INACTIVE';
 export type ActivityStaffRole = 'PATRON' | 'COACH' | 'ASSISTANT';
@@ -76,7 +87,7 @@ export interface Role {
   tenant_id: string;
   name: string;
   scope_level: ScopeLevel;
-  permissions: ModuleKey[];
+  permissions: (ModuleKey | string)[];
   is_system: boolean;
   created_at: string;
 }
@@ -986,4 +997,383 @@ export interface SchoolApprovalRecord {
   submitted_at: string;
   reviewed_at: string | null;
   updated_at: string;
+}
+
+/* ------------------------------------------------------------------ */
+/* School Calendar Events                                              */
+/* ------------------------------------------------------------------ */
+
+export type SchoolCalendarEventType = 'EVENT' | 'HOLIDAY' | 'MID_TERM_BREAK' | 'EXAM';
+
+export interface SchoolCalendarEvent {
+  id: string;
+  tenant_id: string;
+  branch_id: string | null;
+  academic_year_id: string | null;
+  academic_term_id: string | null;
+  title: string;
+  event_type: SchoolCalendarEventType;
+  start_date: string;
+  end_date: string;
+  is_all_day: boolean;
+  location: string | null;
+  description: string | null;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+/* ------------------------------------------------------------------ */
+/* Library Management                                                  */
+/* ------------------------------------------------------------------ */
+
+export type LibraryCopyStatus = 'AVAILABLE' | 'ISSUED' | 'RESERVED' | 'MAINTENANCE' | 'DAMAGED' | 'LOST';
+export type LibraryBorrowerType = 'STUDENT' | 'TEACHER' | 'STAFF';
+export type LibraryLoanStatus = 'ISSUED' | 'OVERDUE' | 'RETURNED' | 'LOST';
+export type LibraryReturnCondition = 'GOOD' | 'DAMAGED' | 'LOST';
+
+export interface LibraryCategory {
+  id: string;
+  tenant_id: string;
+  name: string;
+  code: string | null;
+  description: string | null;
+  isActive: boolean;
+  bookCount?: number;
+  created_at?: string;
+}
+
+export interface LibraryCopy {
+  id: string;
+  tenant_id: string;
+  branch_id: string | null;
+  bookId: string;
+  accessionNumber: string;
+  status: LibraryCopyStatus;
+  acquiredDate: string | null;
+  conditionNote: string | null;
+  activeLoan?: {
+    loanId: string;
+    borrowerName: string;
+    borrowerType: LibraryBorrowerType;
+    dueDate: string;
+  } | null;
+  created_at?: string;
+}
+
+export interface LibraryBook {
+  id: string;
+  tenant_id: string;
+  branch_id: string | null;
+  branchName?: string | null;
+  title: string;
+  subtitle: string | null;
+  author: string;
+  isbn: string | null;
+  categoryId: string | null;
+  categoryName?: string | null;
+  publisher: string | null;
+  publicationYear: number | null;
+  edition: string | null;
+  subjectArea: string | null;
+  gradeLevel: string | null;
+  shelfLocation: string | null;
+  dailyFineAmount: number;
+  description: string | null;
+  isActive: boolean;
+  totalCopies: number;
+  availableCopies: number;
+  copies?: LibraryCopy[];
+  createdAt?: string;
+}
+
+export interface LibraryLoan {
+  id: string;
+  tenant_id: string;
+  branch_id: string | null;
+  bookId: string;
+  bookTitle: string;
+  bookAuthor: string;
+  copyId: string;
+  accessionNumber: string;
+  borrowerType: LibraryBorrowerType;
+  borrowerId: string;
+  borrowerName: string;
+  borrowerIdentifier: string;
+  issuedDate: string;
+  dueDate: string;
+  returnedDate: string | null;
+  status: LibraryLoanStatus;
+  returnCondition: LibraryReturnCondition | null;
+  daysOverdue: number;
+  estimatedFine: number;
+  fineAmount: number;
+  finePaid: boolean;
+  notes: string | null;
+  issuedByName?: string | null;
+  createdAt?: string;
+}
+
+export interface LibraryBorrowerOption {
+  id: string;
+  type: LibraryBorrowerType;
+  fullName: string;
+  identifier: string;
+  branchId: string | null;
+}
+
+export interface LibrarySummary {
+  totalTitles: number;
+  totalCopies: number;
+  availableCopies: number;
+  categoriesCount: number;
+  activeLoans: number;
+  overdueLoans: number;
+  outstandingFines: number;
+  scopedToBorrower: boolean;
+}
+
+/* ------------------------------------------------------------------ */
+/* Timetable & Scheduling                                              */
+/* ------------------------------------------------------------------ */
+
+export type WeekdayKey = 'MONDAY' | 'TUESDAY' | 'WEDNESDAY' | 'THURSDAY' | 'FRIDAY' | 'SATURDAY';
+export type TimetablePeriodType = 'LESSON' | 'BREAK' | 'LUNCH' | 'ASSEMBLY' | 'GAMES';
+export type TimetableRoomType = 'CLASSROOM' | 'LAB' | 'ICT' | 'HALL' | 'LIBRARY' | 'FIELD';
+export type TimetableVersionStatus = 'DRAFT' | 'PUBLISHED' | 'ARCHIVED';
+export type TeacherAvailabilityType = 'AVAILABLE' | 'PREFERRED_OFF' | 'UNAVAILABLE';
+export type ApprovalStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
+export type SubstitutionStatus = 'PENDING' | 'ASSIGNED' | 'NO_COVER_NEEDED';
+
+export interface TimetableSettings {
+  id?: string;
+  tenant_id: string;
+  daysOfWeek: WeekdayKey[];
+  defaultPeriodsPerDay: number;
+  allowDoublePeriods: boolean;
+  maxConsecutiveLessonsPerTeacher: number;
+  maxLessonsPerTeacherPerDay: number;
+  requireLabForPractical: boolean;
+}
+
+export interface TimetablePeriod {
+  id: string;
+  tenant_id: string;
+  name: string;
+  startTime: string;
+  endTime: string;
+  type: TimetablePeriodType;
+  sortOrder: number;
+  dayOfWeek: WeekdayKey | null;
+  isActive: boolean;
+}
+
+export interface TimetableRoom {
+  id: string;
+  tenant_id: string;
+  branch_id: string | null;
+  name: string;
+  code: string | null;
+  type: TimetableRoomType;
+  capacity: number | null;
+  isActive: boolean;
+}
+
+export interface TimetableVersion {
+  id: string;
+  tenant_id: string;
+  termId: string;
+  termName?: string;
+  name: string;
+  status: TimetableVersionStatus;
+  publishedAt: string | null;
+  createdBy: string | null;
+  createdAt: string;
+}
+
+export interface SubjectAllocation {
+  id: string;
+  tenant_id: string;
+  termId: string;
+  streamId: string;
+  streamLabel: string;
+  subjectId: string;
+  subjectName: string;
+  teacherId: string;
+  teacherName: string;
+  lessonsPerWeek: number;
+  requiresDouble: boolean;
+  preferredRoomType: TimetableRoomType | null;
+  placedLessons: number;
+  remainingLessons: number;
+}
+
+export interface TimetableEntry {
+  id: string;
+  tenant_id: string;
+  versionId: string;
+  dayOfWeek: WeekdayKey;
+  periodId: string;
+  periodName: string;
+  startTime: string;
+  endTime: string;
+  streamId: string;
+  streamLabel: string;
+  subjectId: string;
+  subjectName: string;
+  teacherId: string;
+  teacherName: string;
+  roomId: string | null;
+  roomName: string | null;
+  roomType: TimetableRoomType | null;
+  isDouble: boolean;
+  doubleGroupId: string | null;
+  lockedByAdmin: boolean;
+  notes: string | null;
+}
+
+export interface TeacherAvailability {
+  id: string;
+  tenant_id: string;
+  teacherId: string;
+  teacherName: string;
+  termId: string;
+  dayOfWeek: WeekdayKey;
+  periodId: string;
+  periodName: string;
+  availability: TeacherAvailabilityType;
+  reason: string | null;
+  approvalStatus: ApprovalStatus;
+  reviewedBy: string | null;
+  reviewedAt: string | null;
+}
+
+export interface TimetableSubstitution {
+  id: string;
+  tenant_id: string;
+  date: string;
+  timetableEntryId: string;
+  absentTeacherId: string;
+  absentTeacherName: string;
+  coverTeacherId: string | null;
+  coverTeacherName: string | null;
+  status: SubstitutionStatus;
+  reason: string | null;
+  subjectName: string;
+  streamLabel: string;
+  periodName: string;
+  startTime: string;
+  endTime: string;
+  roomName: string | null;
+}
+
+export interface TimetableChangeLog {
+  id: string;
+  tenant_id: string;
+  versionId: string;
+  versionName: string;
+  action: string;
+  reason: string | null;
+  changedBy: string | null;
+  changedByName: string | null;
+  changedAt: string;
+}
+
+export interface TimetableConflictItem {
+  code: string;
+  message: string;
+  entryId?: string;
+}
+
+export interface TimetableValidationReport {
+  totalEntries: number;
+  hardConflictCount: number;
+  softWarningCount: number;
+  unplacedAllocationCount: number;
+  hardConflicts: TimetableConflictItem[];
+  softWarnings: TimetableConflictItem[];
+}
+
+export interface TimetableStreamOption {
+  id: string;
+  label: string;
+  branchId: string;
+  gradeLevelId: string;
+}
+
+export interface TimetableTeacherOption {
+  id: string;
+  fullName: string;
+  email: string;
+  employeeNumber: string;
+}
+
+export interface TimetableMeta {
+  terms: Array<{ id: string; name: string; startDate: string; endDate: string; isCurrent: boolean }>;
+  streams: TimetableStreamOption[];
+  subjects: Array<{ id: string; name: string; code: string; isCore: boolean }>;
+  teachers: TimetableTeacherOption[];
+  rooms: TimetableRoom[];
+  periods: TimetablePeriod[];
+  settings: TimetableSettings;
+  teacherProfile: TimetableTeacherOption | null;
+}
+
+export interface TimetableReportData {
+  version: TimetableVersion | null;
+  summary: {
+    totalScheduledLessons: number;
+    hardConflictCount: number;
+    softWarningCount: number;
+    unplacedAllocationCount: number;
+    assignedSubstitutions: number;
+    pendingSubstitutions: number;
+  };
+  teacherLoads: Array<{
+    teacherId: string;
+    teacherName: string;
+    employeeNumber: string;
+    weeklyLessons: number;
+    byDay: Record<string, number>;
+    assignedCovers: number;
+    exceedsMaxDaily: boolean;
+  }>;
+  roomUtilization: Array<{
+    roomId: string;
+    name: string;
+    type: TimetableRoomType;
+    capacity: number | null;
+    bookedSlots: number;
+    totalAvailableSlots: number;
+    utilizationPercent: number;
+  }>;
+  unplacedAllocations: Array<{
+    allocationId: string;
+    streamLabel: string;
+    subjectName: string;
+    teacherName: string;
+    placedLessons: number;
+    requiredLessons: number;
+    remainingLessons: number;
+  }>;
+}
+
+export interface MyTimetableResponse {
+  version: TimetableVersion | null;
+  settings: TimetableSettings;
+  periods: TimetablePeriod[];
+  entries: TimetableEntry[];
+  substitutions: TimetableSubstitution[];
+  teacher?: TimetableTeacherOption | null;
+  student?: { id: string; fullName: string; admissionNumber: string } | null;
+  stream?: TimetableStreamOption | null;
+}
+
+export interface ParentChildTimetableResponse {
+  version: TimetableVersion | null;
+  settings: TimetableSettings;
+  periods: TimetablePeriod[];
+  entries: TimetableEntry[];
+  stream: TimetableStreamOption | null;
+  child: { id: string; fullName: string; admissionNumber: string } | null;
 }

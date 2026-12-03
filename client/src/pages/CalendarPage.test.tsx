@@ -6,10 +6,18 @@ import { MemoryRouter } from 'react-router-dom';
 const mocks = vi.hoisted(() => ({
   workspace: {
     tenant: { id: 'ten-1', name: 'Riverside International School' },
+    currentBranchId: 'br-1',
+    isAdmin: true,
+    isPlatformAdmin: false,
+    canAction: () => true,
   },
   fetchAcademicYears: vi.fn(),
   fetchAcademicTerms: vi.fn(),
   fetchEnrollments: vi.fn(),
+  fetchSchoolCalendarEvents: vi.fn(),
+  createSchoolCalendarEvent: vi.fn(),
+  updateSchoolCalendarEvent: vi.fn(),
+  deleteSchoolCalendarEvent: vi.fn(),
   createAcademicYear: vi.fn(),
   updateAcademicYear: vi.fn(),
   deleteAcademicYear: vi.fn(),
@@ -29,6 +37,10 @@ vi.mock('@/lib/api', () => ({
   fetchAcademicYears: mocks.fetchAcademicYears,
   fetchAcademicTerms: mocks.fetchAcademicTerms,
   fetchEnrollments: mocks.fetchEnrollments,
+  fetchSchoolCalendarEvents: mocks.fetchSchoolCalendarEvents,
+  createSchoolCalendarEvent: mocks.createSchoolCalendarEvent,
+  updateSchoolCalendarEvent: mocks.updateSchoolCalendarEvent,
+  deleteSchoolCalendarEvent: mocks.deleteSchoolCalendarEvent,
   createAcademicYear: mocks.createAcademicYear,
   updateAcademicYear: mocks.updateAcademicYear,
   deleteAcademicYear: mocks.deleteAcademicYear,
@@ -104,6 +116,44 @@ describe('CalendarPage', () => {
         status: 'ACTIVE',
       },
     ]);
+    mocks.fetchSchoolCalendarEvents.mockResolvedValue([
+      {
+        id: 'evt-1',
+        tenant_id: 'ten-1',
+        branch_id: 'br-1',
+        academic_year_id: 'yr-2026',
+        academic_term_id: 'term-1',
+        title: 'Annual Sports Day',
+        event_type: 'EVENT',
+        start_date: new Date().toISOString().slice(0, 10),
+        end_date: new Date().toISOString().slice(0, 10),
+        is_all_day: true,
+        location: 'Main Field',
+        description: 'Inter-house athletics meet.',
+        created_by: null,
+        created_at: '2026-12-01T00:00:00Z',
+        updated_at: '2026-12-01T00:00:00Z',
+      },
+    ]);
+    mocks.createSchoolCalendarEvent.mockImplementation(async (payload) => ({
+      id: 'evt-new',
+      tenant_id: 'ten-1',
+      branch_id: 'br-1',
+      academic_year_id: payload.academic_year_id ?? null,
+      academic_term_id: payload.academic_term_id ?? null,
+      title: payload.title,
+      event_type: payload.event_type ?? 'EVENT',
+      start_date: payload.start_date,
+      end_date: payload.end_date ?? payload.start_date,
+      is_all_day: true,
+      location: payload.location ?? null,
+      description: payload.description ?? null,
+      created_by: null,
+      created_at: '2026-12-01T00:00:00Z',
+      updated_at: '2026-12-01T00:00:00Z',
+    }));
+    mocks.updateSchoolCalendarEvent.mockResolvedValue({});
+    mocks.deleteSchoolCalendarEvent.mockResolvedValue(undefined);
     mocks.setCurrentAcademicYear.mockResolvedValue(undefined);
     mocks.setCurrentTerm.mockResolvedValue(undefined);
     mocks.createAcademicTerm.mockResolvedValue(undefined);
@@ -216,5 +266,26 @@ describe('CalendarPage', () => {
       await screen.findByText(/still holds 2 terms\. Delete those terms before removing the academic year\./)
     ).toBeInTheDocument();
     expect(mocks.deleteAcademicYear).not.toHaveBeenCalled();
+  });
+
+  it('renders the monthly school calendar grid and creates a new event', async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    expect(await screen.findByText('Monthly schedule & events')).toBeInTheDocument();
+    expect(screen.getByRole('grid')).toBeInTheDocument();
+    expect(screen.getAllByText('Annual Sports Day').length).toBeGreaterThanOrEqual(1);
+
+    await user.click(screen.getByRole('button', { name: 'Add event' }));
+    const dialog = screen.getByRole('dialog');
+    await user.type(within(dialog).getByLabelText('Event title'), 'Founders Assembly');
+    await user.click(within(dialog).getByRole('button', { name: 'Create event' }));
+
+    expect(mocks.createSchoolCalendarEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: 'Founders Assembly',
+        event_type: 'EVENT',
+      })
+    );
   });
 });

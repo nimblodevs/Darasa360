@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
-import { KeyRound, Lock, Pencil, Plus, ShieldCheck, Trash2, Users } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { KeyRound, Lock, Pencil, Plus, ShieldCheck, SlidersHorizontal, Trash2, Users } from 'lucide-react';
 import { toast } from 'sonner';
 import { PageHeader } from '@/components/common/PageHeader';
 import { EmptyState, LoadingBlock } from '@/components/common/EmptyState';
@@ -18,7 +19,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { FloatingInput } from '@/components/ui/floating-input';
+import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
   Select,
@@ -37,7 +38,7 @@ const SCOPE_LEVELS: ScopeLevel[] = ['TENANT', 'BRANCH'];
 interface RoleForm {
   name: string;
   scope_level: ScopeLevel;
-  permissions: ModuleKey[];
+  permissions: (ModuleKey | string)[];
 }
 
 const EMPTY_ROLE: RoleForm = {
@@ -45,6 +46,18 @@ const EMPTY_ROLE: RoleForm = {
   scope_level: 'TENANT',
   permissions: ['dashboard'],
 };
+
+function getGrantedModules(perms: (ModuleKey | string)[] | undefined): ModuleKey[] {
+  if (!Array.isArray(perms)) return [];
+  const set = new Set<ModuleKey>();
+  perms.forEach((p) => {
+    const mod = (p.includes(':') ? p.split(':')[0] : p) as ModuleKey;
+    if (ALL_MODULES.includes(mod)) {
+      set.add(mod);
+    }
+  });
+  return Array.from(set);
+}
 
 export default function RolesPage() {
   const { roles, assignments, tenant, schools, loading, isAdmin, refresh } = useWorkspace();
@@ -93,12 +106,30 @@ export default function RolesPage() {
   }
 
   function togglePermission(module: ModuleKey) {
-    setForm((current) => ({
-      ...current,
-      permissions: current.permissions.includes(module)
-        ? current.permissions.filter((item) => item !== module)
-        : [...current.permissions, module],
-    }));
+    setForm((current) => {
+      const hasModule = current.permissions.some(
+        (item) => item === module || item.startsWith(`${module}:`)
+      );
+      if (hasModule) {
+        return {
+          ...current,
+          permissions: current.permissions.filter(
+            (item) => item !== module && !item.startsWith(`${module}:`)
+          ),
+        };
+      }
+      return {
+        ...current,
+        permissions: [
+          ...current.permissions,
+          module,
+          `${module}:view`,
+          `${module}:add`,
+          `${module}:edit`,
+          `${module}:delete`,
+        ],
+      };
+    });
   }
 
   async function saveRole() {
@@ -205,12 +236,22 @@ export default function RolesPage() {
         title="Roles & permissions"
         description="Roles bundle module permissions and decide whether a staff member sees the whole tenant or a single branch."
         actions={
-          isAdmin ? (
-            <Button size="sm" className="h-8" onClick={openCreate}>
-              <Plus />
-              New role
-            </Button>
-          ) : null
+          <div className="flex flex-wrap items-center gap-2">
+            {roles.length > 0 ? (
+              <Button asChild variant="outline" size="sm" className="h-8">
+                <Link to="/roles/permissions">
+                  <SlidersHorizontal className="h-4 w-4" />
+                  Permission matrix
+                </Link>
+              </Button>
+            ) : null}
+            {isAdmin ? (
+              <Button size="sm" className="h-8" onClick={openCreate}>
+                <Plus />
+                New role
+              </Button>
+            ) : null}
+          </div>
         }
       />
 
@@ -315,7 +356,7 @@ export default function RolesPage() {
                           />
                         </td>
                         <td className="whitespace-nowrap px-5 py-3 text-muted-foreground">
-                          {role.permissions?.length ?? 0} of {ALL_MODULES.length} modules
+                          {getGrantedModules(role.permissions).length} of {ALL_MODULES.length} modules
                         </td>
                         <td className="whitespace-nowrap px-5 py-3">
                           <span className="inline-flex items-center gap-1.5 text-muted-foreground">
@@ -327,6 +368,17 @@ export default function RolesPage() {
                           <div className="flex items-center justify-end gap-1">
                             {isAdmin ? (
                               <>
+                                <Button
+                                  asChild
+                                  variant="ghost"
+                                  size="sm"
+                                  className="h-8 px-2 text-forest hover:bg-mint hover:text-forest-dark"
+                                >
+                                  <Link to={`/roles/permissions?role=${role.id}`}>
+                                    <SlidersHorizontal className="h-3.5 w-3.5" />
+                                    Permissions
+                                  </Link>
+                                </Button>
                                 <Button
                                   variant="ghost"
                                   size="sm"
@@ -386,13 +438,17 @@ export default function RolesPage() {
           </DialogHeader>
 
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-            <FloatingInput
-              id="role-name"
-              label="Role name"
-              value={form.name}
-              onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
-              disabled={editingRole?.is_system ?? false}
-            />
+            <div className="space-y-1.5">
+              <Label htmlFor="role-name">Role name</Label>
+              <Input
+                id="role-name"
+                value={form.name}
+                onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
+                placeholder="e.g. Academic Registrar"
+                disabled={editingRole?.is_system ?? false}
+                className="h-9 px-3"
+              />
+            </div>
             <div className="space-y-1.5">
               <Label htmlFor="role-scope">Scope level</Label>
               <Select
@@ -403,7 +459,7 @@ export default function RolesPage() {
                 disabled={editingRole?.is_system ?? false}
               >
                 <SelectTrigger id="role-scope" className="h-9 px-3">
-                  <SelectValue />
+                  <SelectValue placeholder="Select scope level" />
                 </SelectTrigger>
                 <SelectContent>
                   {SCOPE_LEVELS.map((scope) => (
@@ -421,7 +477,7 @@ export default function RolesPage() {
               <div>
                 <p className="text-sm font-medium text-foreground">Module permissions</p>
                 <p className="text-xs text-muted-foreground">
-                  {form.permissions.length} of {ALL_MODULES.length} modules selected.
+                  {getGrantedModules(form.permissions).length} of {ALL_MODULES.length} modules selected.
                 </p>
               </div>
               <div className="flex items-center gap-1">
@@ -454,7 +510,7 @@ export default function RolesPage() {
                 >
                   <Checkbox
                     id={`permission-${module}`}
-                    checked={form.permissions.includes(module)}
+                    checked={getGrantedModules(form.permissions).includes(module)}
                     onCheckedChange={() => togglePermission(module)}
                   />
                   <label

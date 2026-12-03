@@ -193,6 +193,8 @@ export const MODULE_LABEL: Record<string, string> = {
   students: 'Students',
   enrollments: 'Enrollments',
   cocurricular: 'Co-curricular Activities',
+  library: 'Library',
+  timetable: 'Timetable',
   invoices: 'Invoices',
   finance: 'Finance',
   boarding: 'Boarding',
