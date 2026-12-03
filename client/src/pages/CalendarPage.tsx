@@ -5,6 +5,8 @@ import { toast } from 'sonner';
 import { EmptyState, LoadingBlock } from '@/components/common/EmptyState';
 import { PageHeader, SectionHeading } from '@/components/common/PageHeader';
 import { StatusBadge } from '@/components/common/StatusBadge';
+import { TablePagination } from '@/components/common/TablePagination';
+import { usePagination } from '@/hooks/use-pagination';
 import { ConfirmationDialog } from '@/components/ui/confirmation-dialog';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
@@ -16,7 +18,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
+import { FloatingInput } from '@/components/ui/floating-input';
 import { DatePicker } from '@/components/ui/date-picker';
 import { Label } from '@/components/ui/label';
 import {
@@ -122,26 +124,35 @@ export default function CalendarPage() {
   const currentYear = useMemo(() => years.find((year) => year.is_current) ?? null, [years]);
   const currentTerm = useMemo(() => terms.find((term) => term.is_current) ?? null, [terms]);
 
+  const yearsPagination = usePagination(years);
+
+  const sortedFilteredTerms = useMemo(() => {
+    const visible =
+      termYearFilter === 'all' ? terms : terms.filter((t) => t.academic_year_id === termYearFilter);
+    return [...visible].sort((a, b) => {
+      const aYearStart = yearById.get(a.academic_year_id)?.start_date ?? '';
+      const bYearStart = yearById.get(b.academic_year_id)?.start_date ?? '';
+      const yearCmp = bYearStart.localeCompare(aYearStart);
+      if (yearCmp !== 0) return yearCmp;
+      return a.start_date.localeCompare(b.start_date);
+    });
+  }, [terms, termYearFilter, yearById]);
+
+  const termsPagination = usePagination(sortedFilteredTerms);
+
   const termGroups = useMemo(() => {
-    const visible = termYearFilter === 'all' ? terms : terms.filter((t) => t.academic_year_id === termYearFilter);
     const grouped = new Map<string, AcademicTerm[]>();
-    visible.forEach((term) => {
+    termsPagination.pageItems.forEach((term) => {
       const bucket = grouped.get(term.academic_year_id) ?? [];
       bucket.push(term);
       grouped.set(term.academic_year_id, bucket);
     });
-    return Array.from(grouped.entries())
-      .map(([yearId, groupTerms]) => ({
-        yearId,
-        year: yearById.get(yearId) ?? null,
-        terms: [...groupTerms].sort((a, b) => a.start_date.localeCompare(b.start_date)),
-      }))
-      .sort((a, b) => {
-        const aStart = a.year?.start_date ?? '';
-        const bStart = b.year?.start_date ?? '';
-        return bStart.localeCompare(aStart);
-      });
-  }, [terms, termYearFilter, yearById]);
+    return Array.from(grouped.entries()).map(([yearId, groupTerms]) => ({
+      yearId,
+      year: yearById.get(yearId) ?? null,
+      terms: groupTerms,
+    }));
+  }, [termsPagination.pageItems, yearById]);
 
   const termsPerYear = useMemo(() => {
     const counts = new Map<string, number>();
@@ -566,7 +577,8 @@ export default function CalendarPage() {
               />
             </div>
           ) : (
-            <div className="w-full max-w-full overflow-x-auto bg-card">
+            <>
+              <div className="w-full max-w-full overflow-x-auto bg-card">
               <table className="w-full min-w-max text-sm">
                 <thead>
                   <tr className="border-b border-border text-left text-xs uppercase tracking-[0.14em] text-muted-foreground">
@@ -579,7 +591,7 @@ export default function CalendarPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {years.map((year) => (
+                  {yearsPagination.pageItems.map((year) => (
                     <tr key={year.id} className="border-b border-border/60 last:border-0">
                       <td className="whitespace-nowrap px-5 py-3 font-medium text-foreground">
                         <span className="inline-flex items-center gap-2">
@@ -636,6 +648,15 @@ export default function CalendarPage() {
                 </tbody>
               </table>
             </div>
+            <TablePagination
+              page={yearsPagination.page}
+              pageSize={yearsPagination.pageSize}
+              totalItems={yearsPagination.totalItems}
+              onPageChange={yearsPagination.setPage}
+              onPageSizeChange={yearsPagination.setPageSize}
+              itemLabel="years"
+            />
+            </>
           )}
         </CardContent>
       </Card>
@@ -648,7 +669,13 @@ export default function CalendarPage() {
             description="Terms are grouped by academic year. The current term drives the active teaching period."
             actions={
               <div className="flex flex-wrap items-center gap-2">
-                <Select value={termYearFilter} onValueChange={setTermYearFilter}>
+                <Select
+                  value={termYearFilter}
+                  onValueChange={(value) => {
+                    setTermYearFilter(value);
+                    termsPagination.setPage(1);
+                  }}
+                >
                   <SelectTrigger className="h-8 w-[190px] px-3 text-xs">
                     <SelectValue placeholder="All academic years" />
                   </SelectTrigger>
@@ -701,7 +728,8 @@ export default function CalendarPage() {
               />
             </div>
           ) : (
-            <div className="w-full max-w-full overflow-x-auto bg-card">
+            <>
+              <div className="w-full max-w-full overflow-x-auto bg-card">
               <table className="w-full min-w-max text-sm">
                 <thead>
                   <tr className="border-b border-border text-left text-xs uppercase tracking-[0.14em] text-muted-foreground">
@@ -790,6 +818,15 @@ export default function CalendarPage() {
                 </tbody>
               </table>
             </div>
+            <TablePagination
+              page={termsPagination.page}
+              pageSize={termsPagination.pageSize}
+              totalItems={termsPagination.totalItems}
+              onPageChange={termsPagination.setPage}
+              onPageSizeChange={termsPagination.setPageSize}
+              itemLabel="terms"
+            />
+            </>
           )}
         </CardContent>
       </Card>
@@ -810,16 +847,12 @@ export default function CalendarPage() {
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={submitYear} className="space-y-4">
-            <div className="space-y-2">
-              <Label htmlFor="year-name">Name</Label>
-              <Input
-                id="year-name"
-                className="px-3"
-                placeholder="2026/2027"
-                value={yearForm.name}
-                onChange={(event) => setYearForm((prev) => ({ ...prev, name: event.target.value }))}
-              />
-            </div>
+            <FloatingInput
+              id="year-name"
+              label="Name"
+              value={yearForm.name}
+              onChange={(event) => setYearForm((prev) => ({ ...prev, name: event.target.value }))}
+            />
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
               <DatePicker
                 label="Start date"
@@ -827,6 +860,7 @@ export default function CalendarPage() {
                 onChange={(value) => setYearForm((prev) => ({ ...prev, start_date: value }))}
                 maxDate={yearForm.end_date || undefined}
                 compact
+                floatingLabel
               />
               <DatePicker
                 label="End date"
@@ -834,6 +868,7 @@ export default function CalendarPage() {
                 onChange={(value) => setYearForm((prev) => ({ ...prev, end_date: value }))}
                 minDate={yearForm.start_date || undefined}
                 compact
+                floatingLabel
                 calendarAlignment="right"
               />
             </div>
@@ -889,16 +924,12 @@ export default function CalendarPage() {
                 </SelectContent>
               </Select>
             </div>
-            <div className="space-y-2">
-              <Label htmlFor="term-name">Name</Label>
-              <Input
-                id="term-name"
-                className="px-3"
-                placeholder="Term 1"
-                value={termForm.name}
-                onChange={(event) => setTermForm((prev) => ({ ...prev, name: event.target.value }))}
-              />
-            </div>
+            <FloatingInput
+              id="term-name"
+              label="Name"
+              value={termForm.name}
+              onChange={(event) => setTermForm((prev) => ({ ...prev, name: event.target.value }))}
+            />
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
               <DatePicker
                 label="Start date"
@@ -906,6 +937,7 @@ export default function CalendarPage() {
                 onChange={(value) => setTermForm((prev) => ({ ...prev, start_date: value }))}
                 maxDate={termForm.end_date || undefined}
                 compact
+                floatingLabel
               />
               <DatePicker
                 label="End date"
@@ -913,6 +945,7 @@ export default function CalendarPage() {
                 onChange={(value) => setTermForm((prev) => ({ ...prev, end_date: value }))}
                 minDate={termForm.start_date || undefined}
                 compact
+                floatingLabel
                 calendarAlignment="right"
               />
             </div>

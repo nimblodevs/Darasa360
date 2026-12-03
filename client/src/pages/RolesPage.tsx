@@ -4,6 +4,8 @@ import { toast } from 'sonner';
 import { PageHeader } from '@/components/common/PageHeader';
 import { EmptyState, LoadingBlock } from '@/components/common/EmptyState';
 import { StatusBadge } from '@/components/common/StatusBadge';
+import { TablePagination } from '@/components/common/TablePagination';
+import { usePagination } from '@/hooks/use-pagination';
 import { ConfirmationDialog } from '@/components/ui/confirmation-dialog';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -16,7 +18,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
+import { FloatingInput } from '@/components/ui/floating-input';
 import { Label } from '@/components/ui/label';
 import {
   Select,
@@ -64,6 +66,8 @@ export default function RolesPage() {
     });
     return counts;
   }, [assignments]);
+
+  const rolesPagination = usePagination(roles);
 
   const systemRoleCount = roles.filter((role) => role.is_system).length;
   const customRoleCount = roles.length - systemRoleCount;
@@ -272,20 +276,21 @@ export default function RolesPage() {
               />
             </div>
           ) : (
-            <div className="w-full max-w-full overflow-x-auto bg-card">
-              <table className="w-full min-w-max text-sm">
-                <thead>
-                  <tr className="border-b border-border text-left text-xs uppercase tracking-[0.14em] text-muted-foreground">
-                    <th className="whitespace-nowrap px-5 py-3 font-medium">Role</th>
-                    <th className="whitespace-nowrap px-5 py-3 font-medium">Scope</th>
-                    <th className="whitespace-nowrap px-5 py-3 font-medium">Type</th>
-                    <th className="whitespace-nowrap px-5 py-3 font-medium">Permissions</th>
-                    <th className="whitespace-nowrap px-5 py-3 font-medium">Assigned users</th>
-                    <th className="whitespace-nowrap px-5 py-3 text-right font-medium">Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {roles.map((role) => {
+            <>
+              <div className="w-full max-w-full overflow-x-auto bg-card">
+                <table className="w-full min-w-max text-sm">
+                  <thead>
+                    <tr className="border-b border-border text-left text-xs uppercase tracking-[0.14em] text-muted-foreground">
+                      <th className="whitespace-nowrap px-5 py-3 font-medium">Role</th>
+                      <th className="whitespace-nowrap px-5 py-3 font-medium">Scope</th>
+                      <th className="whitespace-nowrap px-5 py-3 font-medium">Type</th>
+                      <th className="whitespace-nowrap px-5 py-3 font-medium">Permissions</th>
+                      <th className="whitespace-nowrap px-5 py-3 font-medium">Assigned users</th>
+                      <th className="whitespace-nowrap px-5 py-3 text-right font-medium">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {rolesPagination.pageItems.map((role) => {
                     const assigned = assignedCounts.get(role.id)?.size ?? 0;
                     return (
                       <tr key={role.id} className="border-b border-border/60 last:border-0">
@@ -355,7 +360,16 @@ export default function RolesPage() {
                   })}
                 </tbody>
               </table>
-            </div>
+              </div>
+              <TablePagination
+                page={rolesPagination.page}
+                pageSize={rolesPagination.pageSize}
+                totalItems={rolesPagination.totalItems}
+                onPageChange={rolesPagination.setPage}
+                onPageSizeChange={rolesPagination.setPageSize}
+                itemLabel="roles"
+              />
+            </>
           )}
         </CardContent>
       </Card>
@@ -372,17 +386,13 @@ export default function RolesPage() {
           </DialogHeader>
 
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-            <div className="space-y-1.5">
-              <Label htmlFor="role-name">Role name</Label>
-              <Input
-                id="role-name"
-                className="px-3"
-                value={form.name}
-                onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
-                placeholder="Branch registrar"
-                disabled={editingRole?.is_system ?? false}
-              />
-            </div>
+            <FloatingInput
+              id="role-name"
+              label="Role name"
+              value={form.name}
+              onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
+              disabled={editingRole?.is_system ?? false}
+            />
             <div className="space-y-1.5">
               <Label htmlFor="role-scope">Scope level</Label>
               <Select

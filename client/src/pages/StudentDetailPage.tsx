@@ -4,11 +4,13 @@ import { AlertTriangle, ArrowLeft, Pencil, RefreshCw, UserPlus, Users } from 'lu
 import { toast } from 'sonner';
 import { EmptyState, LoadingBlock } from '@/components/common/EmptyState';
 import { StatusBadge, STUDENT_STATUS_TONE, INVOICE_STATUS_TONE } from '@/components/common/StatusBadge';
+import { TablePagination } from '@/components/common/TablePagination';
+import { usePagination } from '@/hooks/use-pagination';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Input } from '@/components/ui/input';
+import { FloatingInput } from '@/components/ui/floating-input';
 import { DatePicker } from '@/components/ui/date-picker';
 import { Label } from '@/components/ui/label';
 import {
@@ -199,6 +201,9 @@ export default function StudentDetailPage() {
     () => invoices.filter((invoice) => invoice.student_id === student?.id),
     [invoices, student?.id]
   );
+
+  const enrollmentsPagination = usePagination(studentEnrollments);
+  const invoicesPagination = usePagination(studentInvoices);
 
   const currency =
     studentInvoices[0]?.currency ??
@@ -645,48 +650,58 @@ export default function StudentDetailPage() {
               />
             </div>
           ) : (
-            <div className="w-full max-w-full overflow-x-auto bg-card">
-              <table className="w-full min-w-max text-sm">
-                <thead>
-                  <tr className="border-b border-border text-left text-xs uppercase tracking-[0.14em] text-muted-foreground">
-                    <th className="whitespace-nowrap px-4 py-3 font-medium">Academic year</th>
-                    <th className="whitespace-nowrap px-4 py-3 font-medium">Grade level</th>
-                    <th className="whitespace-nowrap px-4 py-3 font-medium">Classroom</th>
-                    <th className="whitespace-nowrap px-4 py-3 font-medium">Enrolled</th>
-                    <th className="whitespace-nowrap px-4 py-3 font-medium">State</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {studentEnrollments.map((enrollment) => (
-                    <tr
-                      key={enrollment.id}
-                      className="border-b border-border/60 last:border-0"
-                    >
-                      <td className="whitespace-nowrap px-4 py-3 font-medium text-foreground">
-                        {academicYears.find((year) => year.id === enrollment.academic_year_id)?.name ??
-                          '—'}
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-3 text-muted-foreground">
-                        {gradeLevels.find((grade) => grade.id === enrollment.grade_level_id)?.name ??
-                          '—'}
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-3 text-muted-foreground">
-                        {classrooms.find((room) => room.id === enrollment.classroom_id)?.name ?? '—'}
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-3 text-muted-foreground">
-                        {formatDate(enrollment.enrolled_at)}
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-3">
-                        <StatusBadge
-                          label={enrollment.is_active ? 'Active' : 'Inactive'}
-                          tone={enrollment.is_active ? 'positive' : 'neutral'}
-                        />
-                      </td>
+            <>
+              <div className="w-full max-w-full overflow-x-auto bg-card">
+                <table className="w-full min-w-max text-sm">
+                  <thead>
+                    <tr className="border-b border-border text-left text-xs uppercase tracking-[0.14em] text-muted-foreground">
+                      <th className="whitespace-nowrap px-4 py-3 font-medium">Academic year</th>
+                      <th className="whitespace-nowrap px-4 py-3 font-medium">Grade level</th>
+                      <th className="whitespace-nowrap px-4 py-3 font-medium">Classroom</th>
+                      <th className="whitespace-nowrap px-4 py-3 font-medium">Enrolled</th>
+                      <th className="whitespace-nowrap px-4 py-3 font-medium">State</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody>
+                    {enrollmentsPagination.pageItems.map((enrollment) => (
+                      <tr
+                        key={enrollment.id}
+                        className="border-b border-border/60 last:border-0"
+                      >
+                        <td className="whitespace-nowrap px-4 py-3 font-medium text-foreground">
+                          {academicYears.find((year) => year.id === enrollment.academic_year_id)?.name ??
+                            '—'}
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-3 text-muted-foreground">
+                          {gradeLevels.find((grade) => grade.id === enrollment.grade_level_id)?.name ??
+                            '—'}
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-3 text-muted-foreground">
+                          {classrooms.find((room) => room.id === enrollment.classroom_id)?.name ?? '—'}
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-3 text-muted-foreground">
+                          {formatDate(enrollment.enrolled_at)}
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-3">
+                          <StatusBadge
+                            label={enrollment.is_active ? 'Active' : 'Inactive'}
+                            tone={enrollment.is_active ? 'positive' : 'neutral'}
+                          />
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <TablePagination
+                page={enrollmentsPagination.page}
+                pageSize={enrollmentsPagination.pageSize}
+                totalItems={enrollmentsPagination.totalItems}
+                onPageChange={enrollmentsPagination.setPage}
+                onPageSizeChange={enrollmentsPagination.setPageSize}
+                itemLabel="enrollments"
+              />
+            </>
           )}
         </CardContent>
       </Card>
@@ -728,50 +743,61 @@ export default function StudentDetailPage() {
               description="Fee invoices raised for this student will appear here."
             />
           ) : (
-            <div className="w-full max-w-full overflow-x-auto bg-card">
-              <table className="w-full min-w-max text-sm">
-                <thead>
-                  <tr className="border-b border-border text-left text-xs uppercase tracking-[0.14em] text-muted-foreground">
-                    <th className="whitespace-nowrap px-4 py-3 font-medium">Invoice</th>
-                    <th className="whitespace-nowrap px-4 py-3 text-right font-medium">Total</th>
-                    <th className="whitespace-nowrap px-4 py-3 text-right font-medium">Paid</th>
-                    <th className="whitespace-nowrap px-4 py-3 text-right font-medium">Balance</th>
-                    <th className="whitespace-nowrap px-4 py-3 font-medium">Due date</th>
-                    <th className="whitespace-nowrap px-4 py-3 font-medium">Status</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {studentInvoices.map((invoice) => (
-                    <tr key={invoice.id} className="border-b border-border/60 last:border-0">
-                      <td className="whitespace-nowrap px-4 py-3 font-medium text-foreground">
-                        {invoice.invoice_number}
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-3 text-right text-muted-foreground">
-                        {formatCurrency(invoice.total_amount, invoice.currency)}
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-3 text-right text-muted-foreground">
-                        {formatCurrency(invoice.paid_amount, invoice.currency)}
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-3 text-right font-medium text-foreground">
-                        {formatCurrency(
-                          outstanding(invoice.total_amount, invoice.paid_amount),
-                          invoice.currency
-                        )}
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-3 text-muted-foreground">
-                        {formatDate(invoice.due_date)}
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-3">
-                        <StatusBadge
-                          label={INVOICE_STATUS_LABEL[invoice.status]}
-                          tone={INVOICE_STATUS_TONE[invoice.status]}
-                        />
-                      </td>
+            <>
+              <div className="w-full max-w-full overflow-x-auto bg-card">
+                <table className="w-full min-w-max text-sm">
+                  <thead>
+                    <tr className="border-b border-border text-left text-xs uppercase tracking-[0.14em] text-muted-foreground">
+                      <th className="whitespace-nowrap px-4 py-3 font-medium">Invoice</th>
+                      <th className="whitespace-nowrap px-4 py-3 text-right font-medium">Total</th>
+                      <th className="whitespace-nowrap px-4 py-3 text-right font-medium">Paid</th>
+                      <th className="whitespace-nowrap px-4 py-3 text-right font-medium">Balance</th>
+                      <th className="whitespace-nowrap px-4 py-3 font-medium">Due date</th>
+                      <th className="whitespace-nowrap px-4 py-3 font-medium">Status</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody>
+                    {invoicesPagination.pageItems.map((invoice) => (
+                      <tr key={invoice.id} className="border-b border-border/60 last:border-0">
+                        <td className="whitespace-nowrap px-4 py-3 font-medium text-foreground">
+                          {invoice.invoice_number}
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-3 text-right text-muted-foreground">
+                          {formatCurrency(invoice.total_amount, invoice.currency)}
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-3 text-right text-muted-foreground">
+                          {formatCurrency(invoice.paid_amount, invoice.currency)}
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-3 text-right font-medium text-foreground">
+                          {formatCurrency(
+                            outstanding(invoice.total_amount, invoice.paid_amount),
+                            invoice.currency
+                          )}
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-3 text-muted-foreground">
+                          {formatDate(invoice.due_date)}
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-3">
+                          <StatusBadge
+                            label={INVOICE_STATUS_LABEL[invoice.status]}
+                            tone={INVOICE_STATUS_TONE[invoice.status]}
+                          />
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <TablePagination
+                className="px-0"
+                page={invoicesPagination.page}
+                pageSize={invoicesPagination.pageSize}
+                totalItems={invoicesPagination.totalItems}
+                onPageChange={invoicesPagination.setPage}
+                onPageSizeChange={invoicesPagination.setPageSize}
+                itemLabel="invoices"
+              />
+            </>
           )}
         </CardContent>
       </Card>
@@ -804,45 +830,37 @@ export default function StudentDetailPage() {
                   </SelectContent>
                 </Select>
               </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="detail-admission">Admission number</Label>
-                <Input
-                  id="detail-admission"
-                  value={form.admission_number}
-                  onChange={(event) =>
-                    setForm((prev) => ({ ...prev, admission_number: event.target.value }))
-                  }
-                  className="h-9 px-3"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="detail-first">First name</Label>
-                <Input
-                  id="detail-first"
-                  value={form.first_name}
-                  onChange={(event) =>
-                    setForm((prev) => ({ ...prev, first_name: event.target.value }))
-                  }
-                  className="h-9 px-3"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="detail-last">Last name</Label>
-                <Input
-                  id="detail-last"
-                  value={form.last_name}
-                  onChange={(event) =>
-                    setForm((prev) => ({ ...prev, last_name: event.target.value }))
-                  }
-                  className="h-9 px-3"
-                />
-              </div>
+              <FloatingInput
+                id="detail-admission"
+                label="Admission number"
+                value={form.admission_number}
+                onChange={(event) =>
+                  setForm((prev) => ({ ...prev, admission_number: event.target.value }))
+                }
+              />
+              <FloatingInput
+                id="detail-first"
+                label="First name"
+                value={form.first_name}
+                onChange={(event) =>
+                  setForm((prev) => ({ ...prev, first_name: event.target.value }))
+                }
+              />
+              <FloatingInput
+                id="detail-last"
+                label="Last name"
+                value={form.last_name}
+                onChange={(event) =>
+                  setForm((prev) => ({ ...prev, last_name: event.target.value }))
+                }
+              />
               <DatePicker
                 label="Date of birth"
                 value={form.date_of_birth}
                 onChange={(value) => setForm((prev) => ({ ...prev, date_of_birth: value }))}
                 maxDate={new Date().toISOString().slice(0, 10)}
                 compact
+                floatingLabel
               />
               <div className="space-y-1.5">
                 <Label htmlFor="detail-gender">Gender</Label>

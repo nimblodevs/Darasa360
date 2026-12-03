@@ -15,6 +15,7 @@ import { SchoolReviewStep } from '@/components/onboarding/SchoolReviewStep';
 import { Button } from '@/components/ui/button';
 import { useWorkspace } from '@/contexts/WorkspaceContext';
 import { onboardSchool } from '@/lib/api';
+import { createSchoolApproval } from '@/lib/school-approvals';
 import { splitFullName, type SchoolDocumentRecord } from '@/lib/school-profile';
 import {
   defaultOnboardingValues,
@@ -48,8 +49,8 @@ const STEPS = [
   },
   {
     id: 'review',
-    title: 'Review and confirmation',
-    description: 'Check everything before provisioning the school.',
+    title: 'Review and approval submission',
+    description: 'Check everything before submitting the school for approval.',
   },
 ] as const;
 
@@ -258,10 +259,13 @@ export function SchoolOnboardingPage() {
           name: submittedValues.schoolName.trim(),
           slug: submittedValues.schoolSlug.trim(),
           domain: submittedValues.domain.trim() || null,
-          status: submittedValues.status,
+          status: 'SUSPENDED',
           school_type: mappedSchoolType,
           settings: {
             schoolCode,
+            requestedStatus: submittedValues.status,
+            approvalStatus: 'PENDING_APPROVAL',
+            approvalSubmittedAt: new Date().toISOString(),
             schoolNemisNo: submittedValues.schoolNemisNo.trim(),
             schoolKraPin: submittedValues.schoolKraPin.trim(),
             schoolMotto: submittedValues.schoolMotto.trim(),
@@ -294,8 +298,30 @@ export function SchoolOnboardingPage() {
         },
       });
 
+      const primaryCounty = isMultiBranch
+        ? submittedValues.branches[0]?.county?.trim() || 'Multiple counties'
+        : submittedValues.schoolLocation.county.trim();
+
+      createSchoolApproval({
+        tenantId: created.tenant_id,
+        schoolName: created.tenant_name,
+        schoolSlug: created.slug,
+        schoolCode,
+        schoolType: mappedSchoolType,
+        requestedStatus: submittedValues.status,
+        branchCount: created.branch_count,
+        adminName: primaryOwnership.schoolAdminName.trim(),
+        adminEmail: created.admin_email,
+        officialPhone: submittedValues.officialPhone.trim(),
+        schoolEmail: submittedValues.schoolEmail.trim(),
+        county: primaryCounty,
+        documentsCount: complianceDocs.length,
+        documentNames: complianceDocs.map((doc) => doc.originalName),
+        submittedBy: primaryOwnership.schoolAdminName.trim(),
+      });
+
       await refresh();
-      toast.success(`${created.tenant_name} has been onboarded.`);
+      toast.success(`${created.tenant_name} submitted for onboarding approval.`);
       setResult(created);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Unable to complete onboarding.');
@@ -352,6 +378,7 @@ export function SchoolOnboardingPage() {
             {step === 1 ? (
               <SchoolLocationStep
                 register={register}
+                setValue={setValue}
                 errors={errors}
                 control={control}
                 clearErrors={clearErrors}
@@ -424,7 +451,7 @@ export function SchoolOnboardingPage() {
                     Submitting…
                   </>
                 ) : (
-                  'Submit onboarding'
+                  'Submit onboarding for approval'
                 )}
               </Button>
             )}

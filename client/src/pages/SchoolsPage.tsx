@@ -10,11 +10,14 @@ import {
   Power,
   School,
   Search,
+  ShieldCheck,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { EmptyState, LoadingBlock } from '@/components/common/EmptyState';
 import { PageHeader } from '@/components/common/PageHeader';
 import { StatusBadge, TENANT_STATUS_TONE } from '@/components/common/StatusBadge';
+import { TablePagination } from '@/components/common/TablePagination';
+import { usePagination } from '@/hooks/use-pagination';
 import { AddBranchDialog } from '@/components/schools/AddBranchDialog';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -30,6 +33,11 @@ import {
 import { useWorkspace } from '@/contexts/WorkspaceContext';
 import { fetchSchoolDirectory, logAudit, updateTenant } from '@/lib/api';
 import { formatDate, TENANT_STATUS_LABEL } from '@/lib/format';
+import {
+  getSchoolApprovalByTenantId,
+  SCHOOL_APPROVAL_STATUS_LABEL,
+  SCHOOL_APPROVAL_STATUS_TONE,
+} from '@/lib/school-approvals';
 import { schoolInitials } from '@/lib/school-profile';
 import type { SchoolDirectoryEntry, SchoolType, TenantStatus } from '@/types/types';
 
@@ -130,6 +138,8 @@ export default function SchoolsPage() {
     );
   }, [entries, search, sortAscending, statusFilter, structureFilter]);
 
+  const schoolsPagination = usePagination(filtered);
+
   const totals = useMemo(
     () => ({
       schools: entries.length,
@@ -213,12 +223,22 @@ export default function SchoolsPage() {
         title="School directory"
         description="Browse, search, and manage every school workspace onboarded to the platform."
         actions={
-          <Button size="sm" asChild>
-            <Link to="/onboard">
-              <Plus className="h-4 w-4" />
-              Onboard school
-            </Link>
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            {isPlatformAdmin ? (
+              <Button variant="outline" size="sm" asChild>
+                <Link to="/admin/school-approvals">
+                  <ShieldCheck className="h-4 w-4" />
+                  Approval queue
+                </Link>
+              </Button>
+            ) : null}
+            <Button size="sm" asChild>
+              <Link to="/onboard">
+                <Plus className="h-4 w-4" />
+                Onboard school
+              </Link>
+            </Button>
+          </div>
         }
       />
 
@@ -319,33 +339,36 @@ export default function SchoolsPage() {
                   />
                 </div>
               ) : (
-                <div className="w-full max-w-full overflow-x-auto">
-                  <table className="w-full min-w-max text-sm">
-                    <thead>
-                      <tr className="border-b border-border text-left text-xs uppercase tracking-[0.16em] text-muted-foreground">
-                        <th className="whitespace-nowrap px-4 py-3 font-medium">
-                          <button
-                            type="button"
-                            onClick={() => setSortAscending((prev) => !prev)}
-                            className="inline-flex items-center gap-1.5 hover:text-foreground"
-                          >
-                            School
-                            <ArrowDownUp className="h-3.5 w-3.5" />
-                          </button>
-                        </th>
-                        <th className="whitespace-nowrap px-4 py-3 font-medium">Structure</th>
-                        <th className="whitespace-nowrap px-4 py-3 font-medium">Status</th>
-                        <th className="whitespace-nowrap px-4 py-3 font-medium">Branches</th>
-                        <th className="whitespace-nowrap px-4 py-3 font-medium">Admins</th>
-                        <th className="whitespace-nowrap px-4 py-3 font-medium">Students</th>
-                        <th className="whitespace-nowrap px-4 py-3 font-medium">Onboarded</th>
-                        <th className="whitespace-nowrap px-4 py-3 text-right font-medium">Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {filtered.map((entry) => {
+                <>
+                  <div className="w-full max-w-full overflow-x-auto">
+                    <table className="w-full min-w-max text-sm">
+                      <thead>
+                        <tr className="border-b border-border text-left text-xs uppercase tracking-[0.16em] text-muted-foreground">
+                          <th className="whitespace-nowrap px-4 py-3 font-medium">
+                            <button
+                              type="button"
+                              onClick={() => setSortAscending((prev) => !prev)}
+                              className="inline-flex items-center gap-1.5 hover:text-foreground"
+                            >
+                              School
+                              <ArrowDownUp className="h-3.5 w-3.5" />
+                            </button>
+                          </th>
+                          <th className="whitespace-nowrap px-4 py-3 font-medium">Structure</th>
+                          <th className="whitespace-nowrap px-4 py-3 font-medium">Status</th>
+                          <th className="whitespace-nowrap px-4 py-3 font-medium">Branches</th>
+                          <th className="whitespace-nowrap px-4 py-3 font-medium">Admins</th>
+                          <th className="whitespace-nowrap px-4 py-3 font-medium">Students</th>
+                          <th className="whitespace-nowrap px-4 py-3 font-medium">Onboarded</th>
+                          <th className="whitespace-nowrap px-4 py-3 text-right font-medium">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {schoolsPagination.pageItems.map((entry) => {
                         const isActive = entry.school_status === 'ACTIVE';
                         const isBusy = openingSchoolId === entry.school_id;
+                        const approval = getSchoolApprovalByTenantId(entry.school_id);
+                        const awaitingApproval = Boolean(approval && approval.status !== 'APPROVED');
                         return (
                           <tr
                             key={entry.school_id}
@@ -376,10 +399,18 @@ export default function SchoolsPage() {
                               />
                             </td>
                             <td className="whitespace-nowrap px-4 py-3">
-                              <StatusBadge
-                                label={TENANT_STATUS_LABEL[entry.school_status]}
-                                tone={TENANT_STATUS_TONE[entry.school_status]}
-                              />
+                              <div className="flex flex-col items-start gap-1">
+                                <StatusBadge
+                                  label={TENANT_STATUS_LABEL[entry.school_status]}
+                                  tone={TENANT_STATUS_TONE[entry.school_status]}
+                                />
+                                {awaitingApproval && approval ? (
+                                  <StatusBadge
+                                    label={SCHOOL_APPROVAL_STATUS_LABEL[approval.status]}
+                                    tone={SCHOOL_APPROVAL_STATUS_TONE[approval.status]}
+                                  />
+                                ) : null}
+                              </div>
                             </td>
                             <td className="whitespace-nowrap px-4 py-3 tabular-nums text-foreground">
                               {entry.active_branch_count} active
@@ -447,8 +478,23 @@ export default function SchoolsPage() {
                                         : 'text-muted-foreground hover:text-forest'
                                     }`}
                                     aria-label={`${isActive ? 'Deactivate' : 'Activate'} ${entry.school_name}`}
-                                    title={isActive ? 'Deactivate school' : 'Activate school'}
-                                    onClick={() => setStatusTarget(entry)}
+                                    title={
+                                      awaitingApproval
+                                        ? 'Complete onboarding approval before activating'
+                                        : isActive
+                                          ? 'Deactivate school'
+                                          : 'Activate school'
+                                    }
+                                    onClick={() => {
+                                      if (!isActive && awaitingApproval) {
+                                        toast.info(
+                                          `Approve ${entry.school_name} in School Approvals before activating.`
+                                        );
+                                        navigate('/admin/school-approvals');
+                                        return;
+                                      }
+                                      setStatusTarget(entry);
+                                    }}
                                   >
                                     <Power className="h-4 w-4" />
                                   </Button>
@@ -458,9 +504,18 @@ export default function SchoolsPage() {
                           </tr>
                         );
                       })}
-                    </tbody>
-                  </table>
-                </div>
+                      </tbody>
+                    </table>
+                  </div>
+                  <TablePagination
+                    page={schoolsPagination.page}
+                    pageSize={schoolsPagination.pageSize}
+                    totalItems={schoolsPagination.totalItems}
+                    onPageChange={schoolsPagination.setPage}
+                    onPageSizeChange={schoolsPagination.setPageSize}
+                    itemLabel="schools"
+                  />
+                </>
               )}
             </CardContent>
           </Card>

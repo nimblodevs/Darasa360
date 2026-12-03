@@ -4,6 +4,8 @@ import { toast } from 'sonner';
 import { PageHeader } from '@/components/common/PageHeader';
 import { EmptyState, LoadingBlock } from '@/components/common/EmptyState';
 import { StatusBadge } from '@/components/common/StatusBadge';
+import { TablePagination } from '@/components/common/TablePagination';
+import { usePagination } from '@/hooks/use-pagination';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import {
@@ -14,8 +16,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { FloatingInput } from '@/components/ui/floating-input';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import {
   Select,
   SelectContent,
@@ -188,6 +190,8 @@ export default function UsersPage() {
       return matchesQuery && matchesStatus;
     });
   }, [profiles, query, statusFilter]);
+
+  const usersPagination = usePagination(filtered);
 
   const effectiveRoles = useMemo(() => {
     if (roles.length > 0) return roles;
@@ -452,20 +456,21 @@ export default function UsersPage() {
               />
             </div>
           ) : (
-            <div className="w-full max-w-full overflow-x-auto bg-card">
-              <table className="w-full min-w-max text-sm">
-                <thead>
-                  <tr className="border-b border-border text-left text-xs uppercase tracking-[0.14em] text-muted-foreground">
-                    <th className="whitespace-nowrap px-5 py-3 font-medium">Name</th>
-                    <th className="whitespace-nowrap px-5 py-3 font-medium">Email</th>
-                    <th className="whitespace-nowrap px-5 py-3 font-medium">Status</th>
-                    <th className="whitespace-nowrap px-5 py-3 font-medium">Last login</th>
-                    <th className="whitespace-nowrap px-5 py-3 font-medium">Roles</th>
-                    <th className="whitespace-nowrap px-5 py-3 text-right font-medium">Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filtered.map((profile) => {
+            <>
+              <div className="w-full max-w-full overflow-x-auto bg-card">
+                <table className="w-full min-w-max text-sm">
+                  <thead>
+                    <tr className="border-b border-border text-left text-xs uppercase tracking-[0.14em] text-muted-foreground">
+                      <th className="whitespace-nowrap px-5 py-3 font-medium">Name</th>
+                      <th className="whitespace-nowrap px-5 py-3 font-medium">Email</th>
+                      <th className="whitespace-nowrap px-5 py-3 font-medium">Status</th>
+                      <th className="whitespace-nowrap px-5 py-3 font-medium">Last login</th>
+                      <th className="whitespace-nowrap px-5 py-3 font-medium">Roles</th>
+                      <th className="whitespace-nowrap px-5 py-3 text-right font-medium">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {usersPagination.pageItems.map((profile) => {
                     const userAssignments = assignmentsFor(profile.id);
                     return (
                       <tr key={profile.id} className="border-b border-border/60 last:border-0">
@@ -533,7 +538,16 @@ export default function UsersPage() {
                   })}
                 </tbody>
               </table>
-            </div>
+              </div>
+              <TablePagination
+                page={usersPagination.page}
+                pageSize={usersPagination.pageSize}
+                totalItems={usersPagination.totalItems}
+                onPageChange={usersPagination.setPage}
+                onPageSizeChange={usersPagination.setPageSize}
+                itemLabel="accounts"
+              />
+            </>
           )}
         </CardContent>
       </Card>
@@ -549,50 +563,34 @@ export default function UsersPage() {
             </DialogHeader>
 
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-              <div className="space-y-1.5">
-                <Label htmlFor="staff-first-name">First name</Label>
-                <Input
-                  id="staff-first-name"
-                  className="px-3"
-                  value={createForm.firstName}
-                  onChange={(e) => setCreateForm((f) => ({ ...f, firstName: e.target.value }))}
-                  placeholder="Amina"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="staff-last-name">Last name</Label>
-                <Input
-                  id="staff-last-name"
-                  className="px-3"
-                  value={createForm.lastName}
-                  onChange={(e) => setCreateForm((f) => ({ ...f, lastName: e.target.value }))}
-                  placeholder="Wanjiku"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="staff-email">Email address</Label>
-                <Input
-                  id="staff-email"
-                  type="email"
-                  className="px-3"
-                  value={createForm.email}
-                  onChange={(e) => setCreateForm((f) => ({ ...f, email: e.target.value }))}
-                  placeholder="amina.wanjiku@example.com"
-                  autoComplete="email"
-                  required
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="staff-password">Temporary password</Label>
-                <Input
-                  id="staff-password"
-                  type="password"
-                  className="px-3"
-                  value={createForm.password}
-                  onChange={(e) => setCreateForm((f) => ({ ...f, password: e.target.value }))}
-                  placeholder="At least 8 characters"
-                />
-              </div>
+              <FloatingInput
+                id="staff-first-name"
+                label="First name"
+                value={createForm.firstName}
+                onChange={(e) => setCreateForm((f) => ({ ...f, firstName: e.target.value }))}
+              />
+              <FloatingInput
+                id="staff-last-name"
+                label="Last name"
+                value={createForm.lastName}
+                onChange={(e) => setCreateForm((f) => ({ ...f, lastName: e.target.value }))}
+              />
+              <FloatingInput
+                id="staff-email"
+                label="Email address"
+                type="email"
+                value={createForm.email}
+                onChange={(e) => setCreateForm((f) => ({ ...f, email: e.target.value }))}
+                autoComplete="email"
+                required
+              />
+              <FloatingInput
+                id="staff-password"
+                label="Temporary password"
+                type="password"
+                value={createForm.password}
+                onChange={(e) => setCreateForm((f) => ({ ...f, password: e.target.value }))}
+              />
               <div className="flex items-center justify-between gap-3 rounded-sm border border-border bg-muted/30 px-3 py-2 md:col-span-2">
                 <div>
                   <p className="text-sm font-medium text-foreground">Account is active</p>
@@ -657,24 +655,18 @@ export default function UsersPage() {
             </DialogHeader>
 
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-              <div className="space-y-1.5">
-                <Label htmlFor="edit-first-name">First name</Label>
-                <Input
-                  id="edit-first-name"
-                  className="px-3"
-                  value={editForm.firstName}
-                  onChange={(e) => setEditForm((f) => ({ ...f, firstName: e.target.value }))}
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="edit-last-name">Last name</Label>
-                <Input
-                  id="edit-last-name"
-                  className="px-3"
-                  value={editForm.lastName}
-                  onChange={(e) => setEditForm((f) => ({ ...f, lastName: e.target.value }))}
-                />
-              </div>
+              <FloatingInput
+                id="edit-first-name"
+                label="First name"
+                value={editForm.firstName}
+                onChange={(e) => setEditForm((f) => ({ ...f, firstName: e.target.value }))}
+              />
+              <FloatingInput
+                id="edit-last-name"
+                label="Last name"
+                value={editForm.lastName}
+                onChange={(e) => setEditForm((f) => ({ ...f, lastName: e.target.value }))}
+              />
               <div className="flex items-center justify-between gap-3 rounded-sm border border-border bg-muted/30 px-3 py-2 md:col-span-2">
                 <div>
                   <p className="text-sm font-medium text-foreground">Account is active</p>

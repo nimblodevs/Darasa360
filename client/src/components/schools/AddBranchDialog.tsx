@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Building2, Loader2, MapPin, UserRound } from 'lucide-react';
 import { toast } from 'sonner';
+import { UseDeviceLocationButton } from '@/components/common/UseDeviceLocationButton';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -10,7 +11,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
+import { FloatingInput } from '@/components/ui/floating-input';
 import { Label } from '@/components/ui/label';
 import {
   Select,
@@ -201,26 +202,20 @@ export function AddBranchDialog({
 
         <div className="space-y-5">
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-            <div className="space-y-1.5 md:col-span-2">
-              <Label htmlFor="add-branch-name">Branch name</Label>
-              <Input
-                id="add-branch-name"
-                className="px-3"
-                value={form.name}
-                onChange={(e) => update('name', e.target.value)}
-                placeholder="Karen Campus"
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="add-branch-code">Branch code (optional)</Label>
-              <Input
-                id="add-branch-code"
-                className="px-3 uppercase"
-                value={form.code}
-                onChange={(e) => update('code', e.target.value.toUpperCase())}
-                placeholder="BR-KRN"
-              />
-            </div>
+            <FloatingInput
+              id="add-branch-name"
+              label="Branch name"
+              containerClassName="md:col-span-2"
+              value={form.name}
+              onChange={(e) => update('name', e.target.value)}
+            />
+            <FloatingInput
+              id="add-branch-code"
+              label="Branch code (optional)"
+              className="uppercase"
+              value={form.code}
+              onChange={(e) => update('code', e.target.value.toUpperCase())}
+            />
             <div className="grid grid-cols-2 gap-2">
               <div className="space-y-1.5">
                 <Label htmlFor="add-branch-tz">Timezone</Label>
@@ -261,78 +256,60 @@ export function AddBranchDialog({
               Location details
             </p>
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-              <div className="space-y-1.5">
-                <Label htmlFor="add-branch-county">County</Label>
-                <Input
-                  id="add-branch-county"
-                  className="px-3"
-                  value={form.county}
-                  onChange={(e) => update('county', e.target.value)}
-                  placeholder="Nairobi"
+              <FloatingInput
+                id="add-branch-county"
+                label="County"
+                value={form.county}
+                onChange={(e) => update('county', e.target.value)}
+              />
+              <FloatingInput
+                id="add-branch-subcounty"
+                label="Sub county"
+                value={form.subCounty}
+                onChange={(e) => update('subCounty', e.target.value)}
+              />
+              <FloatingInput
+                id="add-branch-ward"
+                label="Ward"
+                value={form.ward}
+                onChange={(e) => update('ward', e.target.value)}
+              />
+              <FloatingInput
+                id="add-branch-area"
+                label="Area"
+                value={form.area}
+                onChange={(e) => update('area', e.target.value)}
+              />
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1 md:col-span-2">
+                <span className="text-xs font-medium text-muted-foreground">GPS coordinates</span>
+                <UseDeviceLocationButton
+                  disabled={saving}
+                  onLocated={({ latitude, longitude }) =>
+                    setForm((prev) => ({ ...prev, latitude, longitude }))
+                  }
                 />
               </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="add-branch-subcounty">Sub county</Label>
-                <Input
-                  id="add-branch-subcounty"
-                  className="px-3"
-                  value={form.subCounty}
-                  onChange={(e) => update('subCounty', e.target.value)}
-                  placeholder="Langata"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="add-branch-ward">Ward</Label>
-                <Input
-                  id="add-branch-ward"
-                  className="px-3"
-                  value={form.ward}
-                  onChange={(e) => update('ward', e.target.value)}
-                  placeholder="Karen"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="add-branch-area">Area</Label>
-                <Input
-                  id="add-branch-area"
-                  className="px-3"
-                  value={form.area}
-                  onChange={(e) => update('area', e.target.value)}
-                  placeholder="Karen"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="add-branch-lat">Latitude</Label>
-                <Input
-                  id="add-branch-lat"
-                  className="px-3"
-                  inputMode="decimal"
-                  value={form.latitude}
-                  onChange={(e) => update('latitude', e.target.value)}
-                  placeholder="-1.31"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="add-branch-lng">Longitude</Label>
-                <Input
-                  id="add-branch-lng"
-                  className="px-3"
-                  inputMode="decimal"
-                  value={form.longitude}
-                  onChange={(e) => update('longitude', e.target.value)}
-                  placeholder="36.71"
-                />
-              </div>
-              <div className="space-y-1.5 md:col-span-2">
-                <Label htmlFor="add-branch-landmark">Nearest landmark</Label>
-                <Input
-                  id="add-branch-landmark"
-                  className="px-3"
-                  value={form.nearestLandmark}
-                  onChange={(e) => update('nearestLandmark', e.target.value)}
-                  placeholder="Hub Karen"
-                />
-              </div>
+              <FloatingInput
+                id="add-branch-lat"
+                label="Latitude"
+                inputMode="decimal"
+                value={form.latitude}
+                onChange={(e) => update('latitude', e.target.value)}
+              />
+              <FloatingInput
+                id="add-branch-lng"
+                label="Longitude"
+                inputMode="decimal"
+                value={form.longitude}
+                onChange={(e) => update('longitude', e.target.value)}
+              />
+              <FloatingInput
+                id="add-branch-landmark"
+                label="Nearest landmark"
+                containerClassName="md:col-span-2"
+                value={form.nearestLandmark}
+                onChange={(e) => update('nearestLandmark', e.target.value)}
+              />
             </div>
           </div>
 
@@ -363,38 +340,26 @@ export function AddBranchDialog({
                   </SelectContent>
                 </Select>
               </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="add-branch-admin-name">Branch admin name</Label>
-                <Input
-                  id="add-branch-admin-name"
-                  className="px-3"
-                  value={form.branchAdminName}
-                  onChange={(e) => update('branchAdminName', e.target.value)}
-                  placeholder="Paul Kamau"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="add-branch-admin-email">Branch admin email</Label>
-                <Input
-                  id="add-branch-admin-email"
-                  type="email"
-                  className="px-3"
-                  value={form.branchAdminEmail}
-                  onChange={(e) => update('branchAdminEmail', e.target.value)}
-                  placeholder="paul@school.edu"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="add-branch-admin-mobile">Branch admin mobile</Label>
-                <Input
-                  id="add-branch-admin-mobile"
-                  type="tel"
-                  className="px-3"
-                  value={form.branchAdminMobile}
-                  onChange={(e) => update('branchAdminMobile', e.target.value)}
-                  placeholder="+254722111333"
-                />
-              </div>
+              <FloatingInput
+                id="add-branch-admin-name"
+                label="Branch admin name"
+                value={form.branchAdminName}
+                onChange={(e) => update('branchAdminName', e.target.value)}
+              />
+              <FloatingInput
+                id="add-branch-admin-email"
+                label="Branch admin email"
+                type="email"
+                value={form.branchAdminEmail}
+                onChange={(e) => update('branchAdminEmail', e.target.value)}
+              />
+              <FloatingInput
+                id="add-branch-admin-mobile"
+                label="Branch admin mobile"
+                type="tel"
+                value={form.branchAdminMobile}
+                onChange={(e) => update('branchAdminMobile', e.target.value)}
+              />
             </div>
           </div>
         </div>

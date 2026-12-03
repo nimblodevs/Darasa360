@@ -5,6 +5,8 @@ import { toast } from 'sonner';
 import { EmptyState, LoadingBlock } from '@/components/common/EmptyState';
 import { PageHeader, SectionHeading } from '@/components/common/PageHeader';
 import { StatusBadge } from '@/components/common/StatusBadge';
+import { TablePagination } from '@/components/common/TablePagination';
+import { usePagination } from '@/hooks/use-pagination';
 import { ConfirmationDialog } from '@/components/ui/confirmation-dialog';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
@@ -16,7 +18,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
+import { FloatingInput } from '@/components/ui/floating-input';
 import { Label } from '@/components/ui/label';
 import {
   Select,
@@ -140,6 +142,8 @@ export default function ClassroomsPage() {
       }),
     [scopedClassrooms, branchFilter, gradeFilter]
   );
+
+  const classroomsPagination = usePagination(filtered);
 
   const summary = useMemo(() => {
     const seats = filtered.reduce((sum, room) => sum + Number(room.capacity ?? 0), 0);
@@ -494,21 +498,22 @@ export default function ClassroomsPage() {
               />
             </div>
           ) : (
-            <div className="w-full max-w-full overflow-x-auto bg-card">
-              <table className="w-full min-w-max text-sm">
-                <thead>
-                  <tr className="border-b border-border text-left text-xs uppercase tracking-[0.14em] text-muted-foreground">
-                    <th className="whitespace-nowrap px-5 py-3 font-medium">Classroom</th>
-                    <th className="whitespace-nowrap px-5 py-3 font-medium">Branch</th>
-                    <th className="whitespace-nowrap px-5 py-3 font-medium">Grade level</th>
-                    <th className="whitespace-nowrap px-5 py-3 text-right font-medium">Capacity</th>
-                    <th className="whitespace-nowrap px-5 py-3 text-right font-medium">Enrolled</th>
-                    <th className="whitespace-nowrap px-5 py-3 font-medium">Utilisation</th>
-                    <th className="whitespace-nowrap px-5 py-3 text-right font-medium">Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filtered.map((room) => {
+            <>
+              <div className="w-full max-w-full overflow-x-auto bg-card">
+                <table className="w-full min-w-max text-sm">
+                  <thead>
+                    <tr className="border-b border-border text-left text-xs uppercase tracking-[0.14em] text-muted-foreground">
+                      <th className="whitespace-nowrap px-5 py-3 font-medium">Classroom</th>
+                      <th className="whitespace-nowrap px-5 py-3 font-medium">Branch</th>
+                      <th className="whitespace-nowrap px-5 py-3 font-medium">Grade level</th>
+                      <th className="whitespace-nowrap px-5 py-3 text-right font-medium">Capacity</th>
+                      <th className="whitespace-nowrap px-5 py-3 text-right font-medium">Enrolled</th>
+                      <th className="whitespace-nowrap px-5 py-3 font-medium">Utilisation</th>
+                      <th className="whitespace-nowrap px-5 py-3 text-right font-medium">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {classroomsPagination.pageItems.map((room) => {
                     const enrolled = enrolledByClassroom.get(room.id) ?? 0;
                     const capacity = Number(room.capacity ?? 0);
                     const percent = capacity > 0 ? Math.round((enrolled / capacity) * 100) : 0;
@@ -569,7 +574,16 @@ export default function ClassroomsPage() {
                   })}
                 </tbody>
               </table>
-            </div>
+              </div>
+              <TablePagination
+                page={classroomsPagination.page}
+                pageSize={classroomsPagination.pageSize}
+                totalItems={classroomsPagination.totalItems}
+                onPageChange={classroomsPagination.setPage}
+                onPageSizeChange={classroomsPagination.setPageSize}
+                itemLabel="classrooms"
+              />
+            </>
           )}
         </CardContent>
       </Card>
@@ -636,28 +650,21 @@ export default function ClassroomsPage() {
               </Select>
             </div>
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-              <div className="space-y-2">
-                <Label htmlFor="room-name">Name</Label>
-                <Input
-                  id="room-name"
-                  className="px-3"
-                  placeholder="Room A"
-                  value={form.name}
-                  onChange={(event) => setForm((prev) => ({ ...prev, name: event.target.value }))}
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="room-capacity">Capacity</Label>
-                <Input
-                  id="room-capacity"
-                  type="number"
-                  min={1}
-                  step={1}
-                  className="px-3"
-                  value={form.capacity}
-                  onChange={(event) => setForm((prev) => ({ ...prev, capacity: event.target.value }))}
-                />
-              </div>
+              <FloatingInput
+                id="room-name"
+                label="Name"
+                value={form.name}
+                onChange={(event) => setForm((prev) => ({ ...prev, name: event.target.value }))}
+              />
+              <FloatingInput
+                id="room-capacity"
+                label="Capacity"
+                type="number"
+                min={1}
+                step={1}
+                value={form.capacity}
+                onChange={(event) => setForm((prev) => ({ ...prev, capacity: event.target.value }))}
+              />
             </div>
             <DialogFooter className="gap-2">
               <Button

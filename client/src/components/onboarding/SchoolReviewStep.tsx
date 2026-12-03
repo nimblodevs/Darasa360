@@ -106,7 +106,7 @@ export function SchoolReviewStep({
         <ReviewRow label="KRA PIN" value={values.schoolKraPin} />
         <ReviewRow label="School slug" value={values.schoolSlug} />
         <ReviewRow label="Custom domain" value={values.domain} />
-        <ReviewRow label="Workspace status" value={values.status} />
+        <ReviewRow label="Target status (post-approval)" value={values.status} />
         <ReviewRow
           label="School structure"
           value={isMultiBranch ? 'Multiple branches' : 'Standalone school'}
@@ -276,7 +276,8 @@ export function SchoolReviewStep({
                   accurate.
                 </Label>
                 <p className="text-xs leading-relaxed text-muted-foreground">
-                  These details will be used as the official school profile in Darasa360°.
+                  Submitting sends this school to the Darasa360° approval queue for compliance and
+                  super admin verification before workspace activation.
                 </p>
                 {errors.confirmedAccurate?.message ? (
                   <p role="alert" className="text-xs font-medium text-error">

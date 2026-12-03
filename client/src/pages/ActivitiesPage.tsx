@@ -6,6 +6,8 @@ import { toast } from 'sonner';
 import { EmptyState, LoadingBlock } from '@/components/common/EmptyState';
 import { PageHeader } from '@/components/common/PageHeader';
 import { StatusBadge } from '@/components/common/StatusBadge';
+import { TablePagination } from '@/components/common/TablePagination';
+import { usePagination } from '@/hooks/use-pagination';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import {
@@ -16,6 +18,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { FloatingInput } from '@/components/ui/floating-input';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
@@ -121,6 +124,8 @@ export default function ActivitiesPage() {
     },
     [activities, activeBranchFilter, typeFilter, statusFilter, searchQuery, branchName]
   );
+
+  const activitiesPagination = usePagination(filteredActivities);
 
   const activitySummary = useMemo(
     () => ({
@@ -384,7 +389,7 @@ export default function ActivitiesPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredActivities.map((activity) => (
+                  {activitiesPagination.pageItems.map((activity) => (
                     <tr key={activity.id} className="border-b border-border/60 last:border-0">
                       <td className="px-5 py-3">
                         <p className="font-medium text-foreground">{activity.name}</p>
@@ -433,6 +438,14 @@ export default function ActivitiesPage() {
                 </tbody>
               </table>
             </div>
+            <TablePagination
+              page={activitiesPagination.page}
+              pageSize={activitiesPagination.pageSize}
+              totalItems={activitiesPagination.totalItems}
+              onPageChange={activitiesPagination.setPage}
+              onPageSizeChange={activitiesPagination.setPageSize}
+              itemLabel="activities"
+            />
           </CardContent>
         </Card>
       ) : null}
@@ -446,10 +459,13 @@ export default function ActivitiesPage() {
             </DialogDescription>
           </DialogHeader>
           <form className="space-y-4" onSubmit={handleSave}>
-            <div className="space-y-2">
-              <Label htmlFor="activity-name">Name</Label>
-              <Input id="activity-name" value={form.name} onChange={(event) => setForm((v) => ({ ...v, name: event.target.value }))} required />
-            </div>
+            <FloatingInput
+              id="activity-name"
+              label="Name"
+              value={form.name}
+              onChange={(event) => setForm((v) => ({ ...v, name: event.target.value }))}
+              required
+            />
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-2">
                 <Label htmlFor="activity-branch">Branch</Label>
@@ -483,9 +499,16 @@ export default function ActivitiesPage() {
               <Textarea id="activity-description" value={form.description} onChange={(event) => setForm((v) => ({ ...v, description: event.target.value }))} rows={3} />
             </div>
             <div className="grid gap-4 sm:grid-cols-2">
-              <div className="space-y-2">
-                <Label htmlFor="activity-capacity">Maximum members</Label>
-                <Input id="activity-capacity" type="number" min="1" step="1" value={form.max_members} onChange={(event) => setForm((v) => ({ ...v, max_members: event.target.value }))} placeholder="No limit" />
+              <div className="flex flex-col justify-end">
+                <FloatingInput
+                  id="activity-capacity"
+                  label="Maximum members"
+                  type="number"
+                  min="1"
+                  step="1"
+                  value={form.max_members}
+                  onChange={(event) => setForm((v) => ({ ...v, max_members: event.target.value }))}
+                />
               </div>
               <div className="space-y-2">
                 <Label htmlFor="activity-status">Status</Label>

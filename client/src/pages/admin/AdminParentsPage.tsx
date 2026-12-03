@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronLeft, ChevronRight, Plus, Search } from 'lucide-react';
+import { Plus, Search } from 'lucide-react';
 import { toast } from 'sonner';
 import { EmptyState, LoadingBlock } from '@/components/common/EmptyState';
 import { PageHeader } from '@/components/common/PageHeader';
+import { TablePagination } from '@/components/common/TablePagination';
 import { MoneyDisplay } from '@/components/wallets/MoneyDisplay';
 import { WalletAccessDenied } from '@/components/wallets/WalletAccessDenied';
 import { Badge } from '@/components/ui/badge';
@@ -18,6 +19,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { FloatingInput } from '@/components/ui/floating-input';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
@@ -30,12 +32,11 @@ import {
 } from '@/components/ui/table';
 import { Textarea } from '@/components/ui/textarea';
 import { useWorkspace } from '@/contexts/WorkspaceContext';
+import type { PageSizeOption } from '@/hooks/use-pagination';
 import { createGuardianProfile, fetchAdminParents } from '@/lib/api';
 import { getParErrorMessage } from '@/lib/par-errors';
 import { parKeys } from '@/lib/par-keys';
 import { hasParPermission } from '@/lib/par-permissions';
-
-const PAGE_SIZE = 25;
 
 export default function AdminParentsPage() {
   const queryClient = useQueryClient();
@@ -58,6 +59,7 @@ export default function AdminParentsPage() {
   const [searchInput, setSearchInput] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [pageIndex, setPageIndex] = useState(0);
+  const [pageSize, setPageSize] = useState<PageSizeOption>(25);
 
   const [createOpen, setCreateOpen] = useState(false);
   const [firstName, setFirstName] = useState('');
@@ -78,8 +80,8 @@ export default function AdminParentsPage() {
 
   const queryParams = {
     search: debouncedSearch,
-    limit: PAGE_SIZE,
-    offset: pageIndex * PAGE_SIZE,
+    limit: pageSize,
+    offset: pageIndex * pageSize,
   };
 
   const { data, isLoading, isError, error, refetch } = useQuery({
@@ -149,7 +151,6 @@ export default function AdminParentsPage() {
 
   const items = data?.items ?? [];
   const totalCount = data?.total_count ?? 0;
-  const totalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE));
 
   return (
     <div className="space-y-6">
@@ -269,34 +270,18 @@ export default function AdminParentsPage() {
             </Table>
           </div>
 
-          <div className="flex items-center justify-between gap-3 border-t border-border/60 px-5 py-3">
-            <p className="text-xs text-muted-foreground">
-              Showing {pageIndex * PAGE_SIZE + 1}–{Math.min((pageIndex + 1) * PAGE_SIZE, totalCount)} of{' '}
-              {totalCount}
-            </p>
-            <div className="flex items-center gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={pageIndex === 0}
-                onClick={() => setPageIndex((p) => Math.max(0, p - 1))}
-              >
-                <ChevronLeft className="h-4 w-4" />
-                Previous
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={pageIndex + 1 >= totalPages}
-                onClick={() => setPageIndex((p) => p + 1)}
-              >
-                Next
-                <ChevronRight className="h-4 w-4" />
-              </Button>
-            </div>
-          </div>
+          <TablePagination
+            page={pageIndex + 1}
+            pageSize={pageSize}
+            totalItems={totalCount}
+            onPageChange={(nextPage) => setPageIndex(Math.max(0, nextPage - 1))}
+            onPageSizeChange={(nextSize) => {
+              setPageSize(nextSize);
+              setPageIndex(0);
+            }}
+            itemLabel="parents"
+            className="px-5"
+          />
         </Card>
       )}
 
@@ -316,59 +301,47 @@ export default function AdminParentsPage() {
             className="space-y-4"
           >
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div className="space-y-1.5">
-                <Label htmlFor="cp-first">First name</Label>
-                <Input
-                  id="cp-first"
-                  value={firstName}
-                  onChange={(e) => setFirstName(e.target.value)}
-                  required
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="cp-last">Last name</Label>
-                <Input
-                  id="cp-last"
-                  value={lastName}
-                  onChange={(e) => setLastName(e.target.value)}
-                  required
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="cp-phone">Phone number</Label>
-                <Input
-                  id="cp-phone"
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                  required
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="cp-email">Email</Label>
-                <Input
-                  id="cp-email"
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  required
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="cp-occupation">Occupation</Label>
-                <Input
-                  id="cp-occupation"
-                  value={occupation}
-                  onChange={(e) => setOccupation(e.target.value)}
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="cp-employer">Employer</Label>
-                <Input
-                  id="cp-employer"
-                  value={employer}
-                  onChange={(e) => setEmployer(e.target.value)}
-                />
-              </div>
+              <FloatingInput
+                id="cp-first"
+                label="First name"
+                value={firstName}
+                onChange={(e) => setFirstName(e.target.value)}
+                required
+              />
+              <FloatingInput
+                id="cp-last"
+                label="Last name"
+                value={lastName}
+                onChange={(e) => setLastName(e.target.value)}
+                required
+              />
+              <FloatingInput
+                id="cp-phone"
+                label="Phone number"
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                required
+              />
+              <FloatingInput
+                id="cp-email"
+                label="Email"
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                required
+              />
+              <FloatingInput
+                id="cp-occupation"
+                label="Occupation"
+                value={occupation}
+                onChange={(e) => setOccupation(e.target.value)}
+              />
+              <FloatingInput
+                id="cp-employer"
+                label="Employer"
+                value={employer}
+                onChange={(e) => setEmployer(e.target.value)}
+              />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="cp-address">Address</Label>

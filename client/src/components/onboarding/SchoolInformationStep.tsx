@@ -20,6 +20,7 @@ import {
   X,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { FloatingInput } from '@/components/ui/floating-input';
 import { Label } from '@/components/ui/label';
 import {
   Select,
@@ -227,28 +228,23 @@ export function SchoolInformationStep({
         />
 
         <div className="space-y-1.5">
-          <Label htmlFor="onboard-school-code" className="text-xs font-semibold text-deep">
-            School code <span className="text-error">*</span>
-          </Label>
           <div className="flex items-center gap-2">
-            <div className="relative flex-1">
-              <Fingerprint
-                aria-hidden="true"
-                className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
-              />
-              <input
-                id="onboard-school-code"
-                type="text"
-                readOnly
-                value={schoolCodeLoading ? 'Generating…' : schoolCode}
-                placeholder="Auto-generated"
-                className="flex h-10 w-full rounded-md border border-input bg-soft/60 pl-9 pr-3 font-mono text-sm font-medium text-foreground outline-none"
-              />
-            </div>
+            <FloatingInput
+              id="onboard-school-code"
+              label="School code"
+              required
+              showRequiredIndicator
+              readOnly
+              value={schoolCodeLoading ? 'Generating…' : schoolCode}
+              startIcon={<Fingerprint aria-hidden="true" className="size-4" />}
+              containerClassName="flex-1"
+              className="font-mono font-medium text-foreground"
+            />
             <Button
               type="button"
               variant="outline"
               size="icon"
+              className="h-11 w-11 shrink-0"
               aria-label="Regenerate school code"
               disabled={!watchedSchoolName.trim() || schoolCodeLoading}
               onClick={() => {
@@ -312,7 +308,7 @@ export function SchoolInformationStep({
           />
           <div className="space-y-1.5 sm:col-span-2">
             <Label htmlFor="onboard-status" className="text-xs font-semibold text-deep">
-              Workspace status
+              Target workspace status (after approval)
             </Label>
             <Controller
               control={control}
@@ -320,7 +316,7 @@ export function SchoolInformationStep({
               render={({ field }) => (
                 <Select value={field.value} onValueChange={field.onChange}>
                   <SelectTrigger id="onboard-status" className="h-10 bg-card px-3 sm:max-w-xs">
-                    <SelectValue placeholder="Select initial status" />
+                    <SelectValue placeholder="Select target status" />
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="ACTIVE">Active</SelectItem>
@@ -330,6 +326,10 @@ export function SchoolInformationStep({
                 </Select>
               )}
             />
+            <p className="text-xs text-muted-foreground">
+              Every newly onboarded school starts in pending approval until reviewed and activated
+              by a platform super administrator.
+            </p>
           </div>
         </div>
       </fieldset>

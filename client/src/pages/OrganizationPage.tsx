@@ -5,6 +5,8 @@ import { toast } from 'sonner';
 import { PageHeader } from '@/components/common/PageHeader';
 import { EmptyState, LoadingBlock } from '@/components/common/EmptyState';
 import { StatusBadge, TENANT_STATUS_TONE } from '@/components/common/StatusBadge';
+import { TablePagination } from '@/components/common/TablePagination';
+import { usePagination } from '@/hooks/use-pagination';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import {
@@ -15,7 +17,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
+import { FloatingInput } from '@/components/ui/floating-input';
 import { Label } from '@/components/ui/label';
 import {
   Select,
@@ -135,36 +137,27 @@ function TenantIdentityCard({
       </CardHeader>
       <CardContent className="space-y-4">
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          <div className="space-y-1.5">
-            <Label htmlFor="tenant-name">Tenant name</Label>
-            <Input
-              id="tenant-name"
-              className="px-3"
-              value={tenantForm.name}
-              onChange={(e) => setTenantForm((f) => ({ ...f, name: e.target.value }))}
-              placeholder="Meridian Education Group"
-            />
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="tenant-slug">Slug</Label>
-            <Input
-              id="tenant-slug"
-              className="px-3"
-              value={tenantForm.slug}
-              onChange={(e) => setTenantForm((f) => ({ ...f, slug: e.target.value }))}
-              placeholder="meridian"
-            />
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="tenant-domain">Domain</Label>
-            <Input
-              id="tenant-domain"
-              className="px-3"
-              value={tenantForm.domain}
-              onChange={(e) => setTenantForm((f) => ({ ...f, domain: e.target.value }))}
-              placeholder="meridian.ac.ke"
-            />
-          </div>
+          <FloatingInput
+            id="tenant-name"
+            label="Tenant name"
+            labelBgClassName="bg-card"
+            value={tenantForm.name}
+            onChange={(e) => setTenantForm((f) => ({ ...f, name: e.target.value }))}
+          />
+          <FloatingInput
+            id="tenant-slug"
+            label="Slug"
+            labelBgClassName="bg-card"
+            value={tenantForm.slug}
+            onChange={(e) => setTenantForm((f) => ({ ...f, slug: e.target.value }))}
+          />
+          <FloatingInput
+            id="tenant-domain"
+            label="Domain"
+            labelBgClassName="bg-card"
+            value={tenantForm.domain}
+            onChange={(e) => setTenantForm((f) => ({ ...f, domain: e.target.value }))}
+          />
           <div className="space-y-1.5">
             <Label htmlFor="tenant-status">Status</Label>
             <Select
@@ -222,6 +215,7 @@ export default function OrganizationPage() {
 
   const activeBranches = branches.filter((b) => b.is_active).length;
   const distinctCurrencies = new Set(branches.map((b) => b.currency)).size;
+  const branchesPagination = usePagination(branches);
 
   function openCreateBranch() {
     setEditingBranch(null);
@@ -558,7 +552,8 @@ export default function OrganizationPage() {
                   />
                 </div>
               ) : (
-                <div className="w-full max-w-full overflow-x-auto bg-card">
+                <>
+                  <div className="w-full max-w-full overflow-x-auto bg-card">
                   <table className="w-full min-w-max text-sm">
                     <thead>
                       <tr className="border-b border-border text-left text-xs uppercase tracking-[0.14em] text-muted-foreground">
@@ -572,7 +567,7 @@ export default function OrganizationPage() {
                       </tr>
                     </thead>
                     <tbody>
-                      {branches.map((branch) => (
+                      {branchesPagination.pageItems.map((branch) => (
                         <tr key={branch.id} className="border-b border-border/60 last:border-0">
                           <td className="whitespace-nowrap px-5 py-3 font-medium text-foreground">
                             {branch.name}
@@ -623,6 +618,15 @@ export default function OrganizationPage() {
                     </tbody>
                   </table>
                 </div>
+                <TablePagination
+                  page={branchesPagination.page}
+                  pageSize={branchesPagination.pageSize}
+                  totalItems={branchesPagination.totalItems}
+                  onPageChange={branchesPagination.setPage}
+                  onPageSizeChange={branchesPagination.setPageSize}
+                  itemLabel="branches"
+                />
+                </>
               )}
             </CardContent>
           </Card>
@@ -641,67 +645,46 @@ export default function OrganizationPage() {
           </DialogHeader>
 
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-            <div className="space-y-1.5 md:col-span-2">
-              <Label htmlFor="branch-name">Branch name</Label>
-              <Input
-                id="branch-name"
-                className="px-3"
-                value={branchForm.name}
-                onChange={(e) => setBranchForm((f) => ({ ...f, name: e.target.value }))}
-                placeholder="Nairobi Main Campus"
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="branch-code">Code</Label>
-              <Input
-                id="branch-code"
-                className="px-3"
-                value={branchForm.code}
-                onChange={(e) => setBranchForm((f) => ({ ...f, code: e.target.value }))}
-                placeholder="NBO"
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="branch-timezone">Timezone</Label>
-              <Input
-                id="branch-timezone"
-                className="px-3"
-                value={branchForm.timezone}
-                onChange={(e) => setBranchForm((f) => ({ ...f, timezone: e.target.value }))}
-                placeholder="Africa/Nairobi"
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="branch-currency">Currency</Label>
-              <Input
-                id="branch-currency"
-                className="px-3 uppercase"
-                maxLength={3}
-                value={branchForm.currency}
-                onChange={(e) => setBranchForm((f) => ({ ...f, currency: e.target.value }))}
-                placeholder="KES"
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="branch-city">City</Label>
-              <Input
-                id="branch-city"
-                className="px-3"
-                value={branchForm.city}
-                onChange={(e) => setBranchForm((f) => ({ ...f, city: e.target.value }))}
-                placeholder="Nairobi"
-              />
-            </div>
-            <div className="space-y-1.5 md:col-span-2">
-              <Label htmlFor="branch-line1">Address line</Label>
-              <Input
-                id="branch-line1"
-                className="px-3"
-                value={branchForm.line1}
-                onChange={(e) => setBranchForm((f) => ({ ...f, line1: e.target.value }))}
-                placeholder="Kiambu Road, P.O. Box 4021"
-              />
-            </div>
+            <FloatingInput
+              id="branch-name"
+              label="Branch name"
+              containerClassName="md:col-span-2"
+              value={branchForm.name}
+              onChange={(e) => setBranchForm((f) => ({ ...f, name: e.target.value }))}
+            />
+            <FloatingInput
+              id="branch-code"
+              label="Code"
+              value={branchForm.code}
+              onChange={(e) => setBranchForm((f) => ({ ...f, code: e.target.value }))}
+            />
+            <FloatingInput
+              id="branch-timezone"
+              label="Timezone"
+              value={branchForm.timezone}
+              onChange={(e) => setBranchForm((f) => ({ ...f, timezone: e.target.value }))}
+            />
+            <FloatingInput
+              id="branch-currency"
+              label="Currency"
+              className="uppercase"
+              maxLength={3}
+              value={branchForm.currency}
+              onChange={(e) => setBranchForm((f) => ({ ...f, currency: e.target.value }))}
+            />
+            <FloatingInput
+              id="branch-city"
+              label="City"
+              value={branchForm.city}
+              onChange={(e) => setBranchForm((f) => ({ ...f, city: e.target.value }))}
+            />
+            <FloatingInput
+              id="branch-line1"
+              label="Address line"
+              containerClassName="md:col-span-2"
+              value={branchForm.line1}
+              onChange={(e) => setBranchForm((f) => ({ ...f, line1: e.target.value }))}
+            />
             <div className="flex items-center justify-between gap-3 rounded-sm border border-border bg-muted/30 px-3 py-2 md:col-span-2">
               <div>
                 <p className="text-sm font-medium text-foreground">Branch is active</p>

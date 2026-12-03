@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Lock, Mail, Pencil, Phone, Wallet } from 'lucide-react';
@@ -6,6 +6,8 @@ import { toast } from 'sonner';
 import { EmptyState, LoadingBlock } from '@/components/common/EmptyState';
 import { PageHeader } from '@/components/common/PageHeader';
 import { StatusBadge, STUDENT_STATUS_TONE } from '@/components/common/StatusBadge';
+import { TablePagination } from '@/components/common/TablePagination';
+import { usePagination } from '@/hooks/use-pagination';
 import { MoneyDisplay } from '@/components/wallets/MoneyDisplay';
 import { WalletAccessDenied } from '@/components/wallets/WalletAccessDenied';
 import { Badge } from '@/components/ui/badge';
@@ -19,7 +21,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
+import { FloatingInput } from '@/components/ui/floating-input';
 import { Label } from '@/components/ui/label';
 import {
   Table,
@@ -99,6 +101,9 @@ export default function AdminParentDetailPage() {
       toast.error(getParErrorMessage(err));
     },
   });
+
+  const childrenList = useMemo(() => data?.children ?? [], [data?.children]);
+  const childrenPagination = usePagination(childrenList);
 
   if (!canReadAll) {
     return (
@@ -295,6 +300,7 @@ export default function AdminParentDetailPage() {
               />
             </div>
           ) : (
+            <>
             <div className="w-full overflow-x-auto">
               <Table>
                 <TableHeader>
@@ -308,7 +314,7 @@ export default function AdminParentDetailPage() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {children.map((row) => {
+                  {childrenPagination.pageItems.map((row) => {
                     const isRevoked = Boolean(row.access_revoked_at);
                     const allowedLabels = [
                       row.can_view_grades ? 'Grades' : null,
@@ -382,6 +388,16 @@ export default function AdminParentDetailPage() {
                 </TableBody>
               </Table>
             </div>
+            <TablePagination
+              page={childrenPagination.page}
+              pageSize={childrenPagination.pageSize}
+              totalItems={childrenPagination.totalItems}
+              onPageChange={childrenPagination.setPage}
+              onPageSizeChange={childrenPagination.setPageSize}
+              itemLabel="students"
+              className="px-5"
+            />
+            </>
           )}
         </CardContent>
       </Card>
@@ -402,59 +418,47 @@ export default function AdminParentDetailPage() {
             className="space-y-4"
           >
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div className="space-y-1.5">
-                <Label htmlFor="ep-first">First name</Label>
-                <Input
-                  id="ep-first"
-                  value={firstName}
-                  onChange={(e) => setFirstName(e.target.value)}
-                  required
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="ep-last">Last name</Label>
-                <Input
-                  id="ep-last"
-                  value={lastName}
-                  onChange={(e) => setLastName(e.target.value)}
-                  required
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="ep-phone">Phone</Label>
-                <Input
-                  id="ep-phone"
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                  required
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="ep-email">Email</Label>
-                <Input
-                  id="ep-email"
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  required
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="ep-occupation">Occupation</Label>
-                <Input
-                  id="ep-occupation"
-                  value={occupation}
-                  onChange={(e) => setOccupation(e.target.value)}
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="ep-employer">Employer</Label>
-                <Input
-                  id="ep-employer"
-                  value={employer}
-                  onChange={(e) => setEmployer(e.target.value)}
-                />
-              </div>
+              <FloatingInput
+                id="ep-first"
+                label="First name"
+                value={firstName}
+                onChange={(e) => setFirstName(e.target.value)}
+                required
+              />
+              <FloatingInput
+                id="ep-last"
+                label="Last name"
+                value={lastName}
+                onChange={(e) => setLastName(e.target.value)}
+                required
+              />
+              <FloatingInput
+                id="ep-phone"
+                label="Phone"
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                required
+              />
+              <FloatingInput
+                id="ep-email"
+                label="Email"
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                required
+              />
+              <FloatingInput
+                id="ep-occupation"
+                label="Occupation"
+                value={occupation}
+                onChange={(e) => setOccupation(e.target.value)}
+              />
+              <FloatingInput
+                id="ep-employer"
+                label="Employer"
+                value={employer}
+                onChange={(e) => setEmployer(e.target.value)}
+              />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="ep-address">Address</Label>

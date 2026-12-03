@@ -1,5 +1,13 @@
 import { Link } from 'react-router-dom';
-import { ArrowRight, Building2, CheckCircle2, PartyPopper, RotateCcw, School } from 'lucide-react';
+import {
+  ArrowRight,
+  Building2,
+  ClipboardCheck,
+  Clock,
+  RotateCcw,
+  School,
+  ShieldCheck,
+} from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import type { OnboardingOwnershipFormValue } from '@/schemas/onboardingSchema';
 import type { OnboardSchoolResult } from '@/types/types';
@@ -14,27 +22,27 @@ export function OnboardingSuccess({ result, ownerships, onReset }: OnboardingSuc
   return (
     <section className="mx-auto flex w-full max-w-3xl flex-col items-center rounded-2xl border border-line bg-card px-5 py-10 text-center shadow-xs sm:px-10 sm:py-12">
       <div className="relative mb-6">
-        <span className="flex size-20 items-center justify-center rounded-full bg-mint text-success shadow-inner">
-          <CheckCircle2 className="size-10" strokeWidth={1.75} />
+        <span className="flex size-20 items-center justify-center rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-400 shadow-inner">
+          <Clock className="size-10" strokeWidth={1.75} />
         </span>
         <span className="absolute -right-1 -bottom-1 flex size-8 items-center justify-center rounded-full bg-card text-forest shadow-md ring-1 ring-line">
-          <PartyPopper className="size-4" />
+          <ShieldCheck className="size-4" />
         </span>
       </div>
 
       <p className="text-xs font-semibold tracking-[0.16em] text-forest uppercase">
-        Onboarding complete
+        Onboarding complete · Pending approval
       </p>
       <h1 className="mt-2 max-w-lg text-balance text-2xl font-semibold tracking-tight text-deep sm:text-3xl">
-        {result.tenant_name} is ready
+        {result.tenant_name} submitted for approval
       </h1>
       <p className="mt-3 max-w-lg text-sm leading-relaxed text-muted-foreground">
         Workspace <span className="font-mono font-medium text-foreground">{result.slug}</span> has
-        been provisioned with{' '}
+        been staged with{' '}
         <span className="font-semibold text-foreground tabular-nums">{result.branch_count}</span>{' '}
-        {result.branch_count === 1 ? 'branch' : 'branches'}. Primary administrator{' '}
-        <span className="font-medium text-foreground">{result.admin_email}</span> is ready to sign
-        in.
+        {result.branch_count === 1 ? 'branch' : 'branches'} and primary administrator{' '}
+        <span className="font-medium text-foreground">{result.admin_email}</span>. Activation will
+        complete once a platform super admin reviews and approves the onboarding submission.
       </p>
 
       {ownerships.length > 0 ? (
@@ -43,7 +51,7 @@ export function OnboardingSuccess({ result, ownerships, onReset }: OnboardingSuc
             <div>
               <h2 className="text-sm font-semibold text-deep">School admin account details</h2>
               <p className="mt-0.5 text-xs text-muted-foreground">
-                The first ownership contact is provisioned as the primary school administrator.
+                The first ownership contact is staged as the primary school administrator.
               </p>
             </div>
             <Building2 aria-hidden="true" className="size-4 shrink-0 text-forest" />
@@ -71,8 +79,14 @@ export function OnboardingSuccess({ result, ownerships, onReset }: OnboardingSuc
         </section>
       ) : null}
 
-      <div className="mt-8 flex w-full flex-col items-center justify-center gap-3 sm:w-auto sm:flex-row">
+      <div className="mt-8 flex w-full flex-col flex-wrap items-center justify-center gap-3 sm:w-auto sm:flex-row">
         <Button asChild className="w-full whitespace-nowrap sm:w-auto">
+          <Link to="/admin/school-approvals">
+            <ClipboardCheck className="size-4" />
+            Review in approval queue
+          </Link>
+        </Button>
+        <Button variant="outline" asChild className="w-full whitespace-nowrap sm:w-auto">
           <Link to={`/school-profile?schoolId=${encodeURIComponent(result.tenant_id)}`}>
             <School className="size-4" />
             View school profile

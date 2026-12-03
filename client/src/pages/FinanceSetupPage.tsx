@@ -3,6 +3,8 @@ import { Building2, CalendarRange, Coins, GitFork, Layers } from 'lucide-react';
 import { EmptyState, LoadingBlock } from '@/components/common/EmptyState';
 import { PageHeader } from '@/components/common/PageHeader';
 import { StatusBadge } from '@/components/common/StatusBadge';
+import { TablePagination } from '@/components/common/TablePagination';
+import { usePagination } from '@/hooks/use-pagination';
 import {
   FinanceAccessDenied,
   FinanceErrorCard,
@@ -141,6 +143,10 @@ export default function FinanceSetupPage() {
   );
 
   const openPeriodCount = fiscalPeriods.filter((period) => period.status === 'OPEN').length;
+  const yearsPagination = usePagination(fiscalYears);
+  const periodsPagination = usePagination(fiscalPeriods);
+  const centresPagination = usePagination(scopedCostCentres);
+  const mappingsPagination = usePagination(mappings);
 
   if (!hasAccess) {
     return <FinanceAccessDenied title="Finance setup" />;
@@ -228,7 +234,7 @@ export default function FinanceSetupPage() {
                           </tr>
                         </thead>
                         <tbody>
-                          {fiscalYears.map((year) => (
+                          {yearsPagination.pageItems.map((year) => (
                             <tr
                               key={year.id}
                               className="border-b border-border/60 last:border-0 hover:bg-muted/50"
@@ -257,6 +263,14 @@ export default function FinanceSetupPage() {
                       </table>
                     </div>
                   )}
+                  <TablePagination
+                    page={yearsPagination.page}
+                    pageSize={yearsPagination.pageSize}
+                    totalItems={yearsPagination.totalItems}
+                    onPageChange={yearsPagination.setPage}
+                    onPageSizeChange={yearsPagination.setPageSize}
+                    itemLabel="years"
+                  />
                 </CardContent>
               </Card>
 
@@ -285,7 +299,7 @@ export default function FinanceSetupPage() {
                           </tr>
                         </thead>
                         <tbody>
-                          {fiscalPeriods.map((period) => (
+                          {periodsPagination.pageItems.map((period) => (
                             <tr
                               key={period.id}
                               className="border-b border-border/60 last:border-0 hover:bg-muted/50"
@@ -314,6 +328,14 @@ export default function FinanceSetupPage() {
                       </table>
                     </div>
                   )}
+                  <TablePagination
+                    page={periodsPagination.page}
+                    pageSize={periodsPagination.pageSize}
+                    totalItems={periodsPagination.totalItems}
+                    onPageChange={periodsPagination.setPage}
+                    onPageSizeChange={periodsPagination.setPageSize}
+                    itemLabel="periods"
+                  />
                 </CardContent>
               </Card>
             </TabsContent>
@@ -338,7 +360,7 @@ export default function FinanceSetupPage() {
                           </tr>
                         </thead>
                         <tbody>
-                          {scopedCostCentres.map((centre) => {
+                          {centresPagination.pageItems.map((centre) => {
                             const head = centre.head_staff_id
                               ? profileMap.get(centre.head_staff_id)
                               : undefined;
@@ -368,6 +390,14 @@ export default function FinanceSetupPage() {
                         </tbody>
                       </table>
                     </div>
+                    <TablePagination
+                      page={centresPagination.page}
+                      pageSize={centresPagination.pageSize}
+                      totalItems={centresPagination.totalItems}
+                      onPageChange={centresPagination.setPage}
+                      onPageSizeChange={centresPagination.setPageSize}
+                      itemLabel="cost centres"
+                    />
                   </CardContent>
                 </Card>
               )}
@@ -399,7 +429,7 @@ export default function FinanceSetupPage() {
                           </tr>
                         </thead>
                         <tbody>
-                          {mappings.map((mapping) => {
+                          {mappingsPagination.pageItems.map((mapping) => {
                             const account = accountMap.get(mapping.account_id);
                             return (
                               <tr
@@ -429,6 +459,14 @@ export default function FinanceSetupPage() {
                         </tbody>
                       </table>
                     </div>
+                    <TablePagination
+                      page={mappingsPagination.page}
+                      pageSize={mappingsPagination.pageSize}
+                      totalItems={mappingsPagination.totalItems}
+                      onPageChange={mappingsPagination.setPage}
+                      onPageSizeChange={mappingsPagination.setPageSize}
+                      itemLabel="mappings"
+                    />
                   </CardContent>
                 </Card>
               )}

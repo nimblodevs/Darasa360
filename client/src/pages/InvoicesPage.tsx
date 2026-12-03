@@ -16,8 +16,11 @@ import { ExportButton } from '@/components/common/ExportButton';
 import type { ExportColumn } from '@/lib/export';
 import { EmptyState, LoadingBlock } from '@/components/common/EmptyState';
 import { StatusBadge, INVOICE_STATUS_TONE } from '@/components/common/StatusBadge';
+import { TablePagination } from '@/components/common/TablePagination';
+import { usePagination } from '@/hooks/use-pagination';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
+import { FloatingInput } from '@/components/ui/floating-input';
 import { Input } from '@/components/ui/input';
 import { DatePicker } from '@/components/ui/date-picker';
 import { Label } from '@/components/ui/label';
@@ -225,6 +228,8 @@ export default function InvoicesPage() {
       return haystack.includes(term);
     });
   }, [scopedInvoices, branchFilter, statusFilter, pastDueOnly, search, studentMap]);
+
+  const invoicesPagination = usePagination(filteredInvoices);
 
   const exportColumns = useMemo<ExportColumn<Invoice>[]>(
     () => [
@@ -537,7 +542,10 @@ export default function InvoicesPage() {
                 <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                 <Input
                   value={search}
-                  onChange={(event) => setSearch(event.target.value)}
+                  onChange={(event) => {
+                    setSearch(event.target.value);
+                    invoicesPagination.setPage(1);
+                  }}
                   placeholder="Search invoice number, student or admission no."
                   className="h-9 px-3 pl-9"
                   aria-label="Search invoices"
@@ -545,7 +553,10 @@ export default function InvoicesPage() {
               </div>
               <Select
                 value={statusFilter}
-                onValueChange={(value) => setStatusFilter(value as 'all' | InvoiceStatus)}
+                onValueChange={(value) => {
+                  setStatusFilter(value as 'all' | InvoiceStatus);
+                  invoicesPagination.setPage(1);
+                }}
               >
                 <SelectTrigger className="h-9 w-full px-3 md:w-44" aria-label="Filter by status">
                   <SelectValue placeholder="All statuses" />
@@ -559,7 +570,13 @@ export default function InvoicesPage() {
                   ))}
                 </SelectContent>
               </Select>
-              <Select value={branchFilter} onValueChange={setBranchFilter}>
+              <Select
+                value={branchFilter}
+                onValueChange={(value) => {
+                  setBranchFilter(value);
+                  invoicesPagination.setPage(1);
+                }}
+              >
                 <SelectTrigger className="h-9 w-full px-3 md:w-52" aria-label="Filter by branch">
                   <SelectValue placeholder="All branches" />
                 </SelectTrigger>
@@ -576,7 +593,10 @@ export default function InvoicesPage() {
                 <Switch
                   id="past-due-only"
                   checked={pastDueOnly}
-                  onCheckedChange={setPastDueOnly}
+                  onCheckedChange={(checked) => {
+                    setPastDueOnly(checked);
+                    invoicesPagination.setPage(1);
+                  }}
                   aria-label="Show past due invoices only"
                 />
                 <Label htmlFor="past-due-only" className="whitespace-nowrap text-sm text-muted-foreground">
@@ -616,7 +636,7 @@ export default function InvoicesPage() {
                       </tr>
                     </thead>
                     <tbody>
-                      {filteredInvoices.map((invoice) => {
+                      {invoicesPagination.pageItems.map((invoice) => {
                         const student = studentMap.get(invoice.student_id);
                         const balance = balanceOf(invoice);
                         const canPay =
@@ -715,6 +735,14 @@ export default function InvoicesPage() {
                     </tbody>
                   </table>
                 </div>
+                <TablePagination
+                  page={invoicesPagination.page}
+                  pageSize={invoicesPagination.pageSize}
+                  totalItems={invoicesPagination.totalItems}
+                  onPageChange={invoicesPagination.setPage}
+                  onPageSizeChange={invoicesPagination.setPageSize}
+                  itemLabel="invoices"
+                />
               </CardContent>
             </Card>
           )}
@@ -778,41 +806,37 @@ export default function InvoicesPage() {
                   </SelectContent>
                 </Select>
               </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="invoice-amount">Total amount</Label>
-                <Input
-                  id="invoice-amount"
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  inputMode="decimal"
-                  value={form.total_amount}
-                  onChange={(event) =>
-                    setForm((prev) => ({ ...prev, total_amount: event.target.value }))
-                  }
-                  placeholder="0.00"
-                  className="h-9 px-3"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="invoice-currency">Currency</Label>
-                <Input
-                  id="invoice-currency"
-                  value={form.currency}
-                  onChange={(event) =>
-                    setForm((prev) => ({ ...prev, currency: event.target.value.toUpperCase() }))
-                  }
-                  placeholder="KES"
-                  maxLength={3}
-                  className="h-9 px-3 font-mono uppercase"
-                />
-              </div>
-              <DatePicker
-                label="Due date"
-                value={form.due_date}
-                onChange={(value) => setForm((prev) => ({ ...prev, due_date: value }))}
-                compact
+              <FloatingInput
+                id="invoice-amount"
+                label="Total amount"
+                type="number"
+                min="0"
+                step="0.01"
+                inputMode="decimal"
+                value={form.total_amount}
+                onChange={(event) =>
+                  setForm((prev) => ({ ...prev, total_amount: event.target.value }))
+                }
               />
+              <FloatingInput
+                id="invoice-currency"
+                label="Currency"
+                value={form.currency}
+                onChange={(event) =>
+                  setForm((prev) => ({ ...prev, currency: event.target.value.toUpperCase() }))
+                }
+                maxLength={3}
+                className="font-mono uppercase"
+              />
+              <div className="flex flex-col justify-end">
+                <DatePicker
+                  label="Due date"
+                  value={form.due_date}
+                  onChange={(value) => setForm((prev) => ({ ...prev, due_date: value }))}
+                  compact
+                  floatingLabel
+                />
+              </div>
               <div className="space-y-1.5">
                 <Label htmlFor="invoice-status">Initial status</Label>
                 <Select
@@ -910,30 +934,24 @@ export default function InvoicesPage() {
                 </Select>
               </div>
 
-              <div className="space-y-1.5">
-                <Label htmlFor="payment-reference">Receipt / transaction reference</Label>
-                <Input
-                  id="payment-reference"
-                  value={paymentReference}
-                  onChange={(event) => setPaymentReference(event.target.value)}
-                  placeholder="Optional"
-                  maxLength={120}
-                  className="h-9 px-3"
-                />
-              </div>
+              <FloatingInput
+                id="payment-reference"
+                label="Receipt / transaction reference (optional)"
+                value={paymentReference}
+                onChange={(event) => setPaymentReference(event.target.value)}
+                maxLength={120}
+              />
 
               <div className="space-y-1.5">
-                <Label htmlFor="payment-amount">Amount</Label>
-                <Input
+                <FloatingInput
                   id="payment-amount"
+                  label="Amount"
                   type="number"
                   min="0"
                   step="0.01"
                   inputMode="decimal"
                   value={paymentAmount}
                   onChange={(event) => setPaymentAmount(event.target.value)}
-                  placeholder="0.00"
-                  className="h-9 px-3"
                   autoFocus
                 />
                 <p className="text-xs text-muted-foreground">

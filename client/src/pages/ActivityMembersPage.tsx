@@ -6,6 +6,8 @@ import { toast } from 'sonner';
 import { EmptyState, LoadingBlock } from '@/components/common/EmptyState';
 import { PageHeader, SectionHeading } from '@/components/common/PageHeader';
 import { StatusBadge } from '@/components/common/StatusBadge';
+import { TablePagination } from '@/components/common/TablePagination';
+import { usePagination } from '@/hooks/use-pagination';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -41,7 +43,6 @@ import type {
 } from '@/types/types';
 
 const MEMBERSHIP_ROLES: ActivityMembershipRole[] = ['MEMBER', 'CAPTAIN', 'OFFICIAL'];
-const MEMBER_PAGE_SIZE = 25;
 
 type ActivityStudent = Pick<Student, 'id' | 'first_name' | 'last_name' | 'admission_number'>;
 
@@ -71,7 +72,6 @@ export default function ActivityMembersPage() {
   const [addingMember, setAddingMember] = useState(false);
   const [memberSearch, setMemberSearch] = useState('');
   const [memberStatusFilter, setMemberStatusFilter] = useState<'all' | ActivityMembership['status']>('all');
-  const [memberPage, setMemberPage] = useState(1);
 
   const load = useCallback(async () => {
     if (!id) {
@@ -166,11 +166,8 @@ export default function ActivityMembersPage() {
     });
   }, [memberSearch, memberStatusFilter, memberships, studentById]);
 
-  const totalMemberPages = Math.max(1, Math.ceil(filteredMemberships.length / MEMBER_PAGE_SIZE));
-  const safeMemberPage = Math.min(memberPage, totalMemberPages);
-  const pageStart = (safeMemberPage - 1) * MEMBER_PAGE_SIZE;
-  const pageEnd = Math.min(pageStart + MEMBER_PAGE_SIZE, filteredMemberships.length);
-  const visibleMemberships = filteredMemberships.slice(pageStart, pageEnd);
+  const membersPagination = usePagination(filteredMemberships);
+  const visibleMemberships = membersPagination.pageItems;
 
   const loadMembers = useCallback(async (activityId: string, termId: string) => {
     setMembersLoading(true);
@@ -208,7 +205,7 @@ export default function ActivityMembersPage() {
   function handleMemberStatusFilter(value: string) {
     if (value === 'all' || value === 'ACTIVE' || value === 'WITHDRAWN') {
       setMemberStatusFilter(value);
-      setMemberPage(1);
+      membersPagination.setPage(1);
     }
   }
 
@@ -231,7 +228,7 @@ export default function ActivityMembersPage() {
       });
       setActivityTerms((current) => [...current, linked]);
       setSelectedTermId(term.id);
-      setMemberPage(1);
+      membersPagination.setPage(1);
       setNewTermId('');
       await logAudit({
         action: 'CREATE',
@@ -266,7 +263,7 @@ export default function ActivityMembersPage() {
         const nextTerm = remainingTerms.find((term) => term.is_current)
           ?? remainingTerms[remainingTerms.length - 1];
         setSelectedTermId(nextTerm?.id ?? '');
-        setMemberPage(1);
+        membersPagination.setPage(1);
       }
       toast.success('Term removed from activity.');
     } catch (err) {
@@ -320,7 +317,7 @@ export default function ActivityMembersPage() {
         },
       });
       setSelectedStudentId('');
-      setMemberPage(1);
+      membersPagination.setPage(1);
       await loadMembers(activity.id, selectedTermId);
       toast.success('Student added to activity.');
     } catch (err) {
@@ -495,7 +492,7 @@ export default function ActivityMembersPage() {
                 value={selectedTermId}
                 onValueChange={(value) => {
                   setSelectedTermId(value);
-                  setMemberPage(1);
+                  membersPagination.setPage(1);
                 }}
               >
                 <SelectTrigger id="membership-term"><SelectValue placeholder="Select a term" /></SelectTrigger>
@@ -569,7 +566,7 @@ export default function ActivityMembersPage() {
                           value={memberSearch}
                           onChange={(event) => {
                             setMemberSearch(event.target.value);
-                            setMemberPage(1);
+                            membersPagination.setPage(1);
                           }}
                           placeholder="Name, admission number, or role"
                           className="pl-9"
@@ -603,7 +600,7 @@ export default function ActivityMembersPage() {
                         onClick={() => {
                           setMemberSearch('');
                           setMemberStatusFilter('all');
-                          setMemberPage(1);
+                          membersPagination.setPage(1);
                         }}
                       >
                         Clear filters
@@ -667,32 +664,14 @@ export default function ActivityMembersPage() {
                           </tbody>
                         </table>
                       </div>
-                      <div className="flex flex-col gap-3 border-t border-border px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-                        <p aria-live="polite" className="text-xs text-muted-foreground">
-                          Showing {pageStart + 1}–{pageEnd} of {filteredMemberships.length} members
-                        </p>
-                        <div className="flex items-center gap-2">
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            disabled={safeMemberPage <= 1}
-                            onClick={() => setMemberPage((page) => Math.max(1, page - 1))}
-                          >
-                            Previous
-                          </Button>
-                          <span className="text-xs text-muted-foreground">
-                            Page {safeMemberPage} of {totalMemberPages}
-                          </span>
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            disabled={safeMemberPage >= totalMemberPages}
-                            onClick={() => setMemberPage((page) => Math.min(totalMemberPages, page + 1))}
-                          >
-                            Next
-                          </Button>
-                        </div>
-                      </div>
+                      <TablePagination
+                        page={membersPagination.page}
+                        pageSize={membersPagination.pageSize}
+                        totalItems={membersPagination.totalItems}
+                        onPageChange={membersPagination.setPage}
+                        onPageSizeChange={membersPagination.setPageSize}
+                        itemLabel="members"
+                      />
                     </>
                   )}
                 </div>

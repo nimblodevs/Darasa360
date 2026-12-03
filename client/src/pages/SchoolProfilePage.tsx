@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { Controller, useFieldArray, useForm, useWatch, type Resolver } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -29,6 +29,10 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { EmptyState, LoadingBlock } from '@/components/common/EmptyState';
+import { StatusBadge } from '@/components/common/StatusBadge';
+import { TablePagination } from '@/components/common/TablePagination';
+import { UseDeviceLocationButton } from '@/components/common/UseDeviceLocationButton';
+import { usePagination } from '@/hooks/use-pagination';
 import { FormInput, FormTextarea } from '@/components/onboarding/FormField';
 import { AddBranchDialog } from '@/components/schools/AddBranchDialog';
 import { Button } from '@/components/ui/button';
@@ -44,6 +48,11 @@ import {
 import { useWorkspace } from '@/contexts/WorkspaceContext';
 import { logAudit, updateBranch, updateTenant } from '@/lib/api';
 import { TENANT_STATUS_LABEL } from '@/lib/format';
+import {
+  getSchoolApprovalByTenantId,
+  SCHOOL_APPROVAL_STATUS_LABEL,
+  SCHOOL_APPROVAL_STATUS_TONE,
+} from '@/lib/school-approvals';
 import {
   BRANCH_ADMIN_TITLES,
   extractBranchLocation,
@@ -141,7 +150,7 @@ function SchoolCrest({
   return (
     <span
       className={cn(
-        'flex shrink-0 items-center justify-center overflow-hidden rounded-xl border border-white/20 bg-white/10 font-bold tracking-tight text-mint-strong',
+        'flex shrink-0 items-center justify-center overflow-hidden rounded-2xl border border-on-forest/20 bg-on-forest/10 font-bold tracking-tight text-on-forest shadow-xs',
         sizeClass
       )}
     >
@@ -186,6 +195,7 @@ function SchoolProfileEditor({
     register,
     handleSubmit,
     reset,
+    setValue,
     formState: { errors, isDirty },
   } = useForm<SchoolProfileFormValues>({
     resolver: zodResolver(schoolProfileSchema) as unknown as Resolver<SchoolProfileFormValues>,
@@ -398,13 +408,17 @@ function SchoolProfileEditor({
     <div className="space-y-6">
       <section
         aria-label="Edit school profile header"
-        className="sticky top-[4.25rem] z-20 isolate overflow-hidden rounded-xl border border-white/10 bg-sidebar p-4 text-white shadow-md md:top-[4.5rem] md:px-6 md:py-5"
+        className="sticky top-[4.25rem] z-20 isolate overflow-hidden rounded-2xl bg-gradient-to-br from-forest-dark via-forest to-forest-dark p-4 text-on-forest shadow-lg shadow-forest/10 md:top-[4.5rem] md:px-6 md:py-5"
       >
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(circle_at_86%_10%,rgba(167,215,188,0.26),transparent_36%),radial-gradient(circle_at_8%_110%,rgba(228,242,234,0.12),transparent_40%)] opacity-85"
+          className="pointer-events-none absolute -right-16 -top-28 h-64 w-64 rounded-full border border-on-forest/10"
         />
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -right-6 -top-20 h-44 w-44 rounded-full border border-on-forest/10"
+        />
+        <div className="relative flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex min-w-0 items-center gap-3.5 sm:gap-4">
             <SchoolCrest
               logoUrl={logoDataUrl}
@@ -415,22 +429,22 @@ function SchoolProfileEditor({
               <button
                 type="button"
                 onClick={onCancel}
-                className="inline-flex items-center gap-1.5 text-xs font-medium text-white/75 transition hover:text-white"
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-on-forest/80 transition hover:text-on-forest"
               >
                 <ArrowLeft className="h-3.5 w-3.5" />
                 Back to school profile
               </button>
-              <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs text-mint-strong">
-                <span className="font-semibold">Edit school profile</span>
-                <span aria-hidden="true" className="text-white/40">
+              <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs text-on-forest/80">
+                <span className="font-semibold text-on-forest">Edit school profile</span>
+                <span aria-hidden="true" className="text-on-forest/40">
                   ·
                 </span>
-                <span className="text-white/75">{initialSnapshot.schoolCode}</span>
+                <span className="font-mono">{initialSnapshot.schoolCode}</span>
               </div>
               <h1 className="mt-0.5 truncate text-lg font-bold tracking-tight sm:text-2xl">
                 {watchedSchoolName || tenant.name}
               </h1>
-              <p className="mt-0.5 line-clamp-1 font-editorial text-xs italic text-white/75 sm:text-sm">
+              <p className="mt-0.5 line-clamp-1 font-editorial text-xs italic text-on-forest/80 sm:text-sm">
                 {watchedSchoolMotto ||
                   'Update institutional identity, locations, contact channels, and ownership records.'}
               </p>
@@ -439,9 +453,9 @@ function SchoolProfileEditor({
           <div className="flex shrink-0 flex-wrap items-center gap-2">
             <Button
               type="button"
-              variant="outline"
+              variant="ghost"
               onClick={onCancel}
-              className="whitespace-nowrap border-white/25 bg-white/10 text-white hover:bg-white/20 hover:text-white"
+              className="whitespace-nowrap rounded-xl border border-on-forest/25 bg-on-forest/10 text-on-forest hover:bg-on-forest/20 hover:text-on-forest"
             >
               Cancel editing
             </Button>
@@ -504,66 +518,63 @@ function SchoolProfileEditor({
                 </p>
               </div>
 
-              <div className="flex flex-col items-start gap-4 border-b border-border pb-6 sm:flex-row sm:items-center">
-                <label
-                  htmlFor="profile-logo-upload"
-                  className="flex h-20 w-20 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-xl border border-dashed border-input bg-soft/60 text-muted-foreground transition hover:border-primary hover:text-primary"
-                >
-                  {logoDataUrl ? (
-                    <img
-                      src={logoDataUrl}
-                      alt="School logo preview"
-                      className="h-full w-full object-contain p-1.5"
-                      referrerPolicy="no-referrer"
-                    />
-                  ) : (
-                    <ImagePlus className="h-7 w-7" />
-                  )}
-                  <input
-                    id="profile-logo-upload"
-                    aria-label="Choose school logo"
-                    type="file"
-                    accept="image/png,image/jpeg,image/webp"
-                    className="sr-only"
-                    onChange={(e) => {
-                      void handleLogoSelect(e.target.files?.[0]);
-                      e.target.value = '';
-                    }}
-                  />
-                </label>
-                <div className="space-y-1">
-                  <p className="text-sm font-medium text-foreground">Institutional crest or logo</p>
-                  <p className="text-xs text-muted-foreground">PNG, JPEG, or WebP up to 2 MB.</p>
-                  <div className="flex flex-wrap gap-2 pt-1.5">
-                    <label
-                      htmlFor="profile-logo-upload"
-                      className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md border border-border bg-card px-3 text-xs font-medium text-foreground transition hover:bg-soft"
-                    >
-                      <Upload className="h-3.5 w-3.5" />
-                      {logoDataUrl ? 'Change logo' : 'Upload logo'}
-                    </label>
+              <div className="flex flex-col items-center justify-center gap-2 border-b border-border pb-6">
+                <div className="relative">
+                  <label
+                    htmlFor="profile-logo-upload"
+                    title={logoDataUrl ? 'Change school logo' : 'Upload school logo'}
+                    className="group relative flex h-28 w-28 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-2xl border-2 border-dashed border-input bg-soft/60 text-muted-foreground transition hover:border-primary hover:bg-soft hover:text-primary focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2"
+                  >
                     {logoDataUrl ? (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        className="h-8 text-xs text-destructive"
-                        onClick={() => {
-                          setLogoDataUrl('');
-                          setMediaDirty(true);
-                        }}
-                      >
-                        <X className="h-3.5 w-3.5" />
-                        Remove
-                      </Button>
-                    ) : null}
-                  </div>
-                  {logoError ? (
-                    <p role="alert" className="text-xs font-medium text-destructive">
-                      {logoError}
-                    </p>
+                      <>
+                        <img
+                          src={logoDataUrl}
+                          alt="School logo preview"
+                          className="h-full w-full bg-white object-contain p-2"
+                          referrerPolicy="no-referrer"
+                        />
+                        <span
+                          aria-hidden="true"
+                          className="absolute inset-0 flex items-center justify-center bg-black/55 text-white opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"
+                        >
+                          <Upload className="h-5 w-5" />
+                        </span>
+                      </>
+                    ) : (
+                      <ImagePlus className="h-7 w-7" aria-hidden="true" />
+                    )}
+                    <input
+                      id="profile-logo-upload"
+                      aria-label="Choose school logo"
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      className="sr-only"
+                      onChange={(e) => {
+                        void handleLogoSelect(e.target.files?.[0]);
+                        e.target.value = '';
+                      }}
+                    />
+                  </label>
+                  {logoDataUrl ? (
+                    <button
+                      type="button"
+                      aria-label="Remove logo"
+                      title="Remove logo"
+                      onClick={() => {
+                        setLogoDataUrl('');
+                        setMediaDirty(true);
+                      }}
+                      className="absolute -right-2 -top-2 flex h-6 w-6 items-center justify-center rounded-full border border-border bg-card text-muted-foreground shadow-sm transition hover:border-destructive/40 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <X className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
                   ) : null}
                 </div>
+                {logoError ? (
+                  <p role="alert" className="text-xs font-medium text-destructive">
+                    {logoError}
+                  </p>
+                ) : null}
               </div>
 
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -709,6 +720,24 @@ function SchoolProfileEditor({
                             error={branchErrors?.area?.message}
                             registration={register(`branches.${idx}.area`)}
                           />
+                          <div className="flex flex-wrap items-center justify-between gap-2 pt-1 sm:col-span-2">
+                            <span className="text-xs font-medium text-muted-foreground">
+                              GPS coordinates
+                            </span>
+                            <UseDeviceLocationButton
+                              disabled={saving}
+                              onLocated={({ latitude, longitude }) => {
+                                setValue(`branches.${idx}.latitude`, latitude, {
+                                  shouldDirty: true,
+                                  shouldValidate: true,
+                                });
+                                setValue(`branches.${idx}.longitude`, longitude, {
+                                  shouldDirty: true,
+                                  shouldValidate: true,
+                                });
+                              }}
+                            />
+                          </div>
                           <FormInput
                             id={`edit-branch-lat-${branch.id}`}
                             label="Latitude"
@@ -1175,15 +1204,38 @@ export function SchoolProfilePage() {
     }
   }
 
-  function setMode(mode: 'view' | 'edit') {
+  function setMode(mode: 'view' | 'edit', hash = '') {
     const next = new URLSearchParams(searchParams);
     if (mode === 'edit') {
       next.set('mode', 'edit');
     } else {
       next.delete('mode');
     }
+    if (hash) {
+      const nextSearch = next.toString();
+      navigate({
+        pathname: location.pathname,
+        search: nextSearch ? `?${nextSearch}` : '',
+        hash,
+      });
+      return;
+    }
     setSearchParams(next);
   }
+
+  const locations = useMemo(
+    () =>
+      branches.map((b) => ({
+        id: b.id,
+        name: b.name,
+        code: b.code,
+        currency: b.currency,
+        isActive: b.is_active,
+        ...extractBranchLocation(b),
+      })),
+    [branches]
+  );
+  const locationsPagination = usePagination(locations);
 
   if (!can('organization')) {
     return (
@@ -1250,45 +1302,42 @@ export function SchoolProfilePage() {
   }
 
   const snapshot = extractSchoolProfile(tenant, profiles);
-  const locations = branches.map((b) => ({
-    id: b.id,
-    name: b.name,
-    code: b.code,
-    currency: b.currency,
-    isActive: b.is_active,
-    ...extractBranchLocation(b),
-  }));
   const primaryOwnership = snapshot.ownerships[0];
   const structureLabel =
     tenant.school_type === 'MULTI_BRANCH' ? 'Multi-branch institution' : 'Standalone campus';
+  const onboardingApproval = getSchoolApprovalByTenantId(tenant.id);
+  const showApprovalBanner = Boolean(onboardingApproval && onboardingApproval.status !== 'APPROVED');
 
   return (
     <div className="space-y-6">
-      <section className="relative isolate overflow-hidden rounded-xl border border-white/10 bg-sidebar p-6 text-white md:p-7">
+      <section className="relative isolate overflow-hidden rounded-2xl bg-gradient-to-br from-forest-dark via-forest to-forest-dark px-6 py-7 text-on-forest shadow-lg shadow-forest/10 md:px-8">
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(circle_at_88%_12%,rgba(167,215,188,0.28),transparent_38%),radial-gradient(circle_at_6%_108%,rgba(228,242,234,0.12),transparent_42%)] opacity-85"
+          className="pointer-events-none absolute -right-20 -top-36 h-80 w-80 rounded-full border border-on-forest/10"
         />
-        <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -right-8 -top-24 h-56 w-56 rounded-full border border-on-forest/10"
+        />
+        <div className="relative flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
           <div className="flex min-w-0 items-start gap-4 sm:gap-5">
             <SchoolCrest logoUrl={snapshot.logoDataUrl} schoolName={tenant.name} />
             <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-white/75">
-                <span className="font-semibold text-mint-strong">School profile</span>
-                <span aria-hidden="true">·</span>
-                <span>{structureLabel}</span>
-                <span aria-hidden="true">·</span>
-                <span className="tabular-nums">{TENANT_STATUS_LABEL[tenant.status]}</span>
-              </div>
+              <p className="text-xs font-medium text-on-forest/80">
+                School profile · {structureLabel} ·{' '}
+                <span className="tabular-nums font-semibold text-on-forest">
+                  {TENANT_STATUS_LABEL[tenant.status]}
+                </span>
+              </p>
               <h1 className="mt-1.5 max-w-2xl text-balance text-2xl font-bold tracking-tight sm:text-3xl">
                 {tenant.name}
               </h1>
               {snapshot.schoolMotto ? (
-                <p className="mt-1.5 max-w-2xl font-editorial text-sm italic text-white/80">
+                <p className="mt-1.5 max-w-2xl font-editorial text-sm italic text-on-forest/85">
                   {snapshot.schoolMotto}
                 </p>
               ) : null}
-              <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-white/75">
+              <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-on-forest/80">
                 <span className="font-mono">Code: {snapshot.schoolCode}</span>
                 <span aria-hidden="true">·</span>
                 <span>{tenant.slug}</span>
@@ -1305,9 +1354,9 @@ export function SchoolProfilePage() {
           <div className="flex shrink-0 flex-wrap items-center gap-2">
             {isPlatformAdmin ? (
               <Button
-                variant="outline"
+                variant="ghost"
                 asChild
-                className="whitespace-nowrap border-white/25 bg-white/10 text-white hover:bg-white/20 hover:text-white"
+                className="h-10 whitespace-nowrap rounded-xl border border-on-forest/25 bg-on-forest/10 px-4 text-on-forest hover:bg-on-forest/20 hover:text-on-forest"
               >
                 <Link to="/schools">
                   <ArrowLeft className="h-4 w-4" />
@@ -1317,17 +1366,18 @@ export function SchoolProfilePage() {
             ) : null}
             <Button
               type="button"
-              variant="outline"
+              variant="ghost"
               onClick={() => setAddBranchOpen(true)}
-              className="whitespace-nowrap border-white/25 bg-white/10 text-white hover:bg-white/20 hover:text-white"
+              className="h-10 whitespace-nowrap rounded-xl border border-on-forest/25 bg-on-forest/10 px-4 text-on-forest hover:bg-on-forest/20 hover:text-on-forest"
             >
               <Plus className="h-4 w-4" />
               Add branch
             </Button>
             <Button
               type="button"
+              variant="secondary"
               onClick={() => setMode('edit')}
-              className="whitespace-nowrap bg-mint-strong font-semibold text-[#0b261b] hover:bg-mint dark:text-[#081c13] dark:hover:bg-mint-strong/90"
+              className="h-10 whitespace-nowrap rounded-xl px-4 font-semibold"
             >
               <Pencil className="h-4 w-4" />
               Edit school profile
@@ -1336,65 +1386,115 @@ export function SchoolProfilePage() {
         </div>
       </section>
 
-      <Card aria-label="School profile summary" className="paper-surface border-border bg-card">
-        <CardContent className="grid grid-cols-2 divide-y divide-border p-0 sm:grid-cols-4 sm:divide-x sm:divide-y-0">
-          {[
-            {
-              label: 'Campuses',
-              value: String(locations.length),
-              detail:
-                locations.length === 1 ? '1 active campus' : `${locations.length} registered branches`,
-            },
-            {
-              label: 'Governance contacts',
-              value: String(snapshot.ownerships.length),
-              detail: primaryOwnership?.schoolAdminName || 'Administrator on record',
-            },
-            {
-              label: 'Compliance files',
-              value: String(snapshot.documents.length),
-              detail:
-                snapshot.documents.length === 0 ? 'None uploaded' : 'On institutional record',
-            },
-            {
-              label: 'Ownership',
-              value: primaryOwnership?.ownershipType
-                ? `${primaryOwnership.ownershipType.charAt(0).toUpperCase()}${primaryOwnership.ownershipType.slice(1)}`
-                : 'Unspecified',
-              detail: tenant.school_type === 'MULTI_BRANCH' ? 'Multi-branch group' : 'Single campus',
-            },
-          ].map((stat) => (
-            <div key={stat.label} className="px-5 py-4">
-              <p className="text-xs font-medium text-muted-foreground">{stat.label}</p>
-              <p className="mt-1 text-xl font-semibold tabular-nums text-foreground">
-                {stat.value}
-              </p>
-              <p className="mt-0.5 truncate text-xs text-muted-foreground">{stat.detail}</p>
-            </div>
-          ))}
-        </CardContent>
-      </Card>
-
-      <Card className="paper-surface border-border bg-card">
-        <CardContent className="p-0">
-          <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-border px-6 py-4">
-            <div>
-              <h2 className="text-base font-semibold text-foreground">Identity &amp; ethos</h2>
-              <p className="text-sm text-muted-foreground">
-                Statutory identifiers, vision, and mission statements.
+      {showApprovalBanner && onboardingApproval ? (
+        <Card className="album-card rounded-2xl border-warning/35 bg-warning-soft/50">
+          <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <StatusBadge
+                  label={SCHOOL_APPROVAL_STATUS_LABEL[onboardingApproval.status]}
+                  tone={SCHOOL_APPROVAL_STATUS_TONE[onboardingApproval.status]}
+                />
+                <span className="text-sm font-semibold text-foreground">
+                  Onboarding approval workflow
+                </span>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                {onboardingApproval.rejection_reason
+                  ? onboardingApproval.rejection_reason
+                  : onboardingApproval.review_notes
+                    ? onboardingApproval.review_notes
+                    : 'This school workspace remains suspended until reviewed and approved by a platform super administrator.'}
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() => setMode('edit')}
-              className="text-xs font-medium text-primary hover:underline"
-            >
-              Update identity
-            </button>
-          </div>
+            {isPlatformAdmin ? (
+              <Button variant="outline" size="sm" asChild className="shrink-0">
+                <Link to="/admin/school-approvals">
+                  <ShieldCheck className="h-4 w-4" />
+                  Open approval queue
+                </Link>
+              </Button>
+            ) : null}
+          </CardContent>
+        </Card>
+      ) : null}
 
-          <div className="grid grid-cols-1 divide-y divide-border lg:grid-cols-12 lg:divide-x lg:divide-y-0">
-            <dl className="grid grid-cols-1 divide-y divide-border sm:grid-cols-2 sm:divide-x lg:col-span-5">
+      <div
+        aria-label="School profile summary"
+        className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4"
+      >
+        {[
+          {
+            label: 'Campuses',
+            value: String(locations.length),
+            detail:
+              locations.length === 1 ? '1 active campus' : `${locations.length} registered branches`,
+            icon: Building2,
+          },
+          {
+            label: 'Governance contacts',
+            value: String(snapshot.ownerships.length),
+            detail: primaryOwnership?.schoolAdminName || 'Administrator on record',
+            icon: UserRound,
+          },
+          {
+            label: 'Compliance files',
+            value: String(snapshot.documents.length),
+            detail:
+              snapshot.documents.length === 0 ? 'None uploaded' : 'On institutional record',
+            icon: FileCheck2,
+          },
+          {
+            label: 'Ownership',
+            value: primaryOwnership?.ownershipType
+              ? `${primaryOwnership.ownershipType.charAt(0).toUpperCase()}${primaryOwnership.ownershipType.slice(1)}`
+              : 'Unspecified',
+            detail: tenant.school_type === 'MULTI_BRANCH' ? 'Multi-branch group' : 'Single campus',
+            icon: ShieldCheck,
+          },
+        ].map((stat) => {
+          const StatIcon = stat.icon;
+          return (
+            <Card key={stat.label} className="album-card rounded-2xl border-border/70 bg-card">
+              <CardContent className="flex h-full flex-col gap-2 p-4">
+                <div className="flex items-start justify-between gap-3">
+                  <p className="text-xs font-medium text-muted-foreground">{stat.label}</p>
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                    <StatIcon className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
+                  </span>
+                </div>
+                <p className="tabular tabular-nums text-xl font-bold tracking-tight text-foreground">
+                  {stat.value}
+                </p>
+                <p className="mt-auto truncate text-xs text-muted-foreground">{stat.detail}</p>
+              </CardContent>
+            </Card>
+          );
+        })}
+      </div>
+
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
+        <Card className="album-card flex flex-col overflow-hidden rounded-2xl border-border/70 bg-card xl:col-span-8">
+          <CardContent className="flex flex-1 flex-col p-0">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 px-6 py-4">
+              <div>
+                <h2 className="text-base font-semibold text-foreground">Identity &amp; ethos</h2>
+                <p className="text-sm text-muted-foreground">
+                  Statutory identifiers, vision, and mission statements.
+                </p>
+              </div>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => setMode('edit', '#edit-identity')}
+                className="text-primary hover:text-primary"
+              >
+                Update identity
+              </Button>
+            </div>
+
+            <dl className="grid grid-cols-2 divide-y divide-border/60 sm:grid-cols-4 sm:divide-x sm:divide-y-0">
               {[
                 { label: 'School code', value: snapshot.schoolCode, mono: true },
                 { label: 'School slug', value: tenant.slug, mono: true },
@@ -1415,98 +1515,132 @@ export function SchoolProfilePage() {
               ))}
             </dl>
 
-            <div className="grid grid-cols-1 divide-y divide-border sm:grid-cols-2 sm:divide-x sm:divide-y-0 lg:col-span-7">
+            <div className="grid flex-1 grid-cols-1 divide-y divide-border/60 border-t border-border/60 sm:grid-cols-2 sm:divide-x sm:divide-y-0">
               <article className="px-6 py-5">
-                <h3 className="text-xs font-semibold text-primary">Vision statement</h3>
-                <p className="mt-2 whitespace-pre-wrap font-editorial text-sm leading-6 text-foreground">
+                <h3 className="text-xs font-semibold uppercase tracking-[0.12em] text-primary">
+                  Vision statement
+                </h3>
+                <p className="mt-2.5 whitespace-pre-wrap font-editorial text-sm leading-6 text-foreground">
                   {snapshot.visionStatement || 'No vision statement recorded yet.'}
                 </p>
               </article>
               <article className="px-6 py-5">
-                <h3 className="text-xs font-semibold text-primary">Mission statement</h3>
-                <p className="mt-2 whitespace-pre-wrap font-editorial text-sm leading-6 text-foreground">
+                <h3 className="text-xs font-semibold uppercase tracking-[0.12em] text-primary">
+                  Mission statement
+                </h3>
+                <p className="mt-2.5 whitespace-pre-wrap font-editorial text-sm leading-6 text-foreground">
                   {snapshot.missionStatement || 'No mission statement recorded yet.'}
                 </p>
               </article>
             </div>
-          </div>
-        </CardContent>
-      </Card>
+          </CardContent>
+        </Card>
 
-      <Card className="paper-surface border-border bg-card">
-        <CardContent className="p-0">
-          <div className="border-b border-border px-6 py-4">
-            <h2 className="text-base font-semibold text-foreground">Official contact channels</h2>
-            <p className="text-sm text-muted-foreground">
-              Public contact details and central administrative office.
-            </p>
-          </div>
-          <dl className="grid grid-cols-1 divide-y divide-border sm:grid-cols-2 lg:grid-cols-4 lg:divide-x lg:divide-y-0">
-            <div className="px-6 py-4">
-              <dt className="text-xs font-medium text-muted-foreground">Official phone</dt>
-              <dd className="mt-1.5 text-sm font-medium text-foreground tabular-nums">
-                {snapshot.officialPhone ? (
-                  <a
-                    href={`tel:${snapshot.officialPhone}`}
-                    className="inline-flex items-center gap-1.5 text-primary hover:underline"
-                  >
-                    <Phone className="h-3.5 w-3.5 shrink-0" />
-                    {snapshot.officialPhone}
-                  </a>
-                ) : (
-                  <span className="text-muted-foreground">Not provided</span>
-                )}
-              </dd>
+        <Card className="album-card flex flex-col overflow-hidden rounded-2xl border-border/70 bg-card xl:col-span-4">
+          <CardContent className="flex flex-1 flex-col p-0">
+            <div className="flex items-center justify-between gap-2 border-b border-border/60 px-6 py-4">
+              <div>
+                <h2 className="text-base font-semibold text-foreground">
+                  Official contact channels
+                </h2>
+                <p className="text-sm text-muted-foreground">
+                  Public lines and central office.
+                </p>
+              </div>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => setMode('edit', '#edit-contact')}
+                className="shrink-0 text-primary hover:text-primary"
+              >
+                Update
+              </Button>
             </div>
-            <div className="px-6 py-4">
-              <dt className="text-xs font-medium text-muted-foreground">School email</dt>
-              <dd className="mt-1.5 break-all text-sm font-medium text-foreground">
-                {snapshot.schoolEmail ? (
-                  <a
-                    href={`mailto:${snapshot.schoolEmail}`}
-                    className="inline-flex items-center gap-1.5 text-primary hover:underline"
-                  >
-                    <Mail className="h-3.5 w-3.5 shrink-0" />
-                    <span>{snapshot.schoolEmail}</span>
-                  </a>
-                ) : (
-                  <span className="text-muted-foreground">Not provided</span>
-                )}
-              </dd>
-            </div>
-            <div className="px-6 py-4">
-              <dt className="text-xs font-medium text-muted-foreground">Website</dt>
-              <dd className="mt-1.5 break-all text-sm font-medium text-foreground">
-                {snapshot.website ? (
-                  <a
-                    href={snapshot.website}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1.5 text-primary hover:underline"
-                  >
-                    <Globe className="h-3.5 w-3.5 shrink-0" />
-                    <span>{snapshot.website}</span>
-                  </a>
-                ) : (
-                  <span className="text-muted-foreground">Not provided</span>
-                )}
-              </dd>
-            </div>
-            <div className="px-6 py-4">
-              <dt className="text-xs font-medium text-muted-foreground">Head office address</dt>
-              <dd className="mt-1.5 text-sm font-medium text-foreground">
-                {snapshot.headOfficeAddress || (
-                  <span className="font-normal text-muted-foreground">Not provided</span>
-                )}
-              </dd>
-            </div>
-          </dl>
-        </CardContent>
-      </Card>
+            <dl className="divide-y divide-border/60 px-6">
+              <div className="flex items-start gap-3 py-3.5">
+                <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-muted text-primary">
+                  <Phone className="h-3.5 w-3.5" aria-hidden="true" />
+                </span>
+                <div className="min-w-0">
+                  <dt className="text-xs font-medium text-muted-foreground">Official phone</dt>
+                  <dd className="mt-0.5 text-sm font-medium text-foreground tabular-nums">
+                    {snapshot.officialPhone ? (
+                      <a
+                        href={`tel:${snapshot.officialPhone}`}
+                        className="text-primary hover:underline"
+                      >
+                        {snapshot.officialPhone}
+                      </a>
+                    ) : (
+                      <span className="font-normal text-muted-foreground">Not provided</span>
+                    )}
+                  </dd>
+                </div>
+              </div>
+              <div className="flex items-start gap-3 py-3.5">
+                <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-muted text-primary">
+                  <Mail className="h-3.5 w-3.5" aria-hidden="true" />
+                </span>
+                <div className="min-w-0">
+                  <dt className="text-xs font-medium text-muted-foreground">School email</dt>
+                  <dd className="mt-0.5 break-all text-sm font-medium text-foreground">
+                    {snapshot.schoolEmail ? (
+                      <a
+                        href={`mailto:${snapshot.schoolEmail}`}
+                        className="text-primary hover:underline"
+                      >
+                        {snapshot.schoolEmail}
+                      </a>
+                    ) : (
+                      <span className="font-normal text-muted-foreground">Not provided</span>
+                    )}
+                  </dd>
+                </div>
+              </div>
+              <div className="flex items-start gap-3 py-3.5">
+                <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-muted text-primary">
+                  <Globe className="h-3.5 w-3.5" aria-hidden="true" />
+                </span>
+                <div className="min-w-0">
+                  <dt className="text-xs font-medium text-muted-foreground">Website</dt>
+                  <dd className="mt-0.5 break-all text-sm font-medium text-foreground">
+                    {snapshot.website ? (
+                      <a
+                        href={snapshot.website}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-primary hover:underline"
+                      >
+                        {snapshot.website}
+                      </a>
+                    ) : (
+                      <span className="font-normal text-muted-foreground">Not provided</span>
+                    )}
+                  </dd>
+                </div>
+              </div>
+              <div className="flex items-start gap-3 py-3.5">
+                <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-muted text-primary">
+                  <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
+                </span>
+                <div className="min-w-0">
+                  <dt className="text-xs font-medium text-muted-foreground">Head office address</dt>
+                  <dd className="mt-0.5 text-sm font-medium text-foreground">
+                    {snapshot.headOfficeAddress || (
+                      <span className="font-normal text-muted-foreground">Not provided</span>
+                    )}
+                  </dd>
+                </div>
+              </div>
+            </dl>
+          </CardContent>
+        </Card>
+      </div>
 
-      <Card className="paper-surface border-border bg-card">
+      <Card className="album-card overflow-hidden rounded-2xl border-border/70 bg-card">
         <CardContent className="p-0">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-6 py-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/60 px-6 py-4">
             <div>
               <h2 className="text-base font-semibold text-foreground">Locations &amp; branches</h2>
               <p className="text-sm text-muted-foreground">
@@ -1524,79 +1658,100 @@ export function SchoolProfilePage() {
               No campus locations recorded yet.
             </p>
           ) : (
-            <div className="w-full max-w-full overflow-x-auto">
-              <table className="w-full min-w-[780px] border-collapse text-left text-sm">
-                <thead>
-                  <tr className="border-b border-border bg-soft/45 text-xs uppercase tracking-[0.12em] text-muted-foreground">
-                    <th className="px-6 py-3 font-medium">Campus</th>
-                    <th className="px-4 py-3 font-medium">County / Sub county</th>
-                    <th className="px-4 py-3 font-medium">Ward / Area</th>
-                    <th className="px-4 py-3 font-medium">Nearest landmark</th>
-                    <th className="px-4 py-3 font-medium">Coordinates</th>
-                    <th className="px-6 py-3 font-medium">Branch admin</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border">
-                  {locations.map((loc) => (
-                    <tr key={loc.id} className="transition-colors hover:bg-soft/35">
-                      <td className="px-6 py-3.5">
-                        <p className="font-semibold text-foreground">{loc.name}</p>
-                        <p className="mt-0.5 text-xs text-muted-foreground tabular-nums">
-                          {loc.code} · {loc.currency}
-                          {loc.isActive ? '' : ' · Inactive'}
-                        </p>
-                      </td>
-                      <td className="px-4 py-3.5 text-xs text-foreground">
-                        {[loc.county, loc.subCounty].filter(Boolean).join(', ') || '—'}
-                      </td>
-                      <td className="px-4 py-3.5 text-xs text-foreground">
-                        {[loc.ward, loc.area].filter(Boolean).join(', ') || '—'}
-                      </td>
-                      <td className="px-4 py-3.5 text-xs text-foreground">
-                        {loc.nearestLandmark || '—'}
-                      </td>
-                      <td className="px-4 py-3.5 font-mono text-xs tabular-nums text-muted-foreground">
-                        {loc.latitude || loc.longitude
-                          ? `${loc.latitude || '—'}, ${loc.longitude || '—'}`
-                          : '—'}
-                      </td>
-                      <td className="px-6 py-3.5 text-xs">
-                        {loc.branchAdminName ? (
-                          <div>
-                            <p className="font-semibold text-foreground">{loc.branchAdminName}</p>
-                            <p className="mt-0.5 text-muted-foreground">
-                              {formatBranchAdminTitle(loc.branchAdminTitle)
-                                ? `${formatBranchAdminTitle(loc.branchAdminTitle)} · `
-                                : ''}
-                              {loc.branchAdminEmail || loc.branchAdminMobile}
-                            </p>
-                          </div>
-                        ) : (
-                          '—'
-                        )}
-                      </td>
+            <>
+              <div className="w-full max-w-full overflow-x-auto">
+                <table className="w-full min-w-[780px] border-collapse text-left text-sm">
+                  <thead>
+                    <tr className="border-b border-border/60 bg-soft/45 text-xs uppercase tracking-[0.12em] text-muted-foreground">
+                      <th className="px-6 py-3 font-medium">Campus</th>
+                      <th className="px-4 py-3 font-medium">County / Sub county</th>
+                      <th className="px-4 py-3 font-medium">Ward / Area</th>
+                      <th className="px-4 py-3 font-medium">Nearest landmark</th>
+                      <th className="px-4 py-3 font-medium">Coordinates</th>
+                      <th className="px-6 py-3 font-medium">Branch admin</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody className="divide-y divide-border/60">
+                    {locationsPagination.pageItems.map((loc) => (
+                      <tr key={loc.id} className="transition-colors hover:bg-soft/35">
+                        <td className="px-6 py-3.5">
+                          <p className="font-semibold text-foreground">{loc.name}</p>
+                          <p className="mt-0.5 text-xs text-muted-foreground tabular-nums">
+                            {loc.code} · {loc.currency}
+                            {loc.isActive ? '' : ' · Inactive'}
+                          </p>
+                        </td>
+                        <td className="px-4 py-3.5 text-xs text-foreground">
+                          {[loc.county, loc.subCounty].filter(Boolean).join(', ') || '—'}
+                        </td>
+                        <td className="px-4 py-3.5 text-xs text-foreground">
+                          {[loc.ward, loc.area].filter(Boolean).join(', ') || '—'}
+                        </td>
+                        <td className="px-4 py-3.5 text-xs text-foreground">
+                          {loc.nearestLandmark || '—'}
+                        </td>
+                        <td className="px-4 py-3.5 font-mono text-xs tabular-nums text-muted-foreground">
+                          {loc.latitude || loc.longitude
+                            ? `${loc.latitude || '—'}, ${loc.longitude || '—'}`
+                            : '—'}
+                        </td>
+                        <td className="px-6 py-3.5 text-xs">
+                          {loc.branchAdminName ? (
+                            <div>
+                              <p className="font-semibold text-foreground">{loc.branchAdminName}</p>
+                              <p className="mt-0.5 text-muted-foreground">
+                                {formatBranchAdminTitle(loc.branchAdminTitle)
+                                  ? `${formatBranchAdminTitle(loc.branchAdminTitle)} · `
+                                  : ''}
+                                {loc.branchAdminEmail || loc.branchAdminMobile}
+                              </p>
+                            </div>
+                          ) : (
+                            '—'
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <TablePagination
+                page={locationsPagination.page}
+                pageSize={locationsPagination.pageSize}
+                totalItems={locationsPagination.totalItems}
+                onPageChange={locationsPagination.setPage}
+                onPageSizeChange={locationsPagination.setPageSize}
+                itemLabel="branches"
+              />
+            </>
           )}
         </CardContent>
       </Card>
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <Card className="paper-surface border-border bg-card">
+        <Card className="album-card overflow-hidden rounded-2xl border-border/70 bg-card">
           <CardContent className="p-0">
-            <div className="border-b border-border px-6 py-4">
-              <h2 className="text-base font-semibold text-foreground">
-                Ownership &amp; administration
-              </h2>
-              <p className="text-sm text-muted-foreground">
-                Governance classification and administrator contacts.
-              </p>
+            <div className="flex items-center justify-between gap-2 border-b border-border/60 px-6 py-4">
+              <div>
+                <h2 className="text-base font-semibold text-foreground">
+                  Ownership &amp; administration
+                </h2>
+                <p className="text-sm text-muted-foreground">
+                  Governance classification and administrator contacts.
+                </p>
+              </div>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => setMode('edit', '#edit-ownership')}
+                className="shrink-0 text-primary hover:text-primary"
+              >
+                Update
+              </Button>
             </div>
 
-            <div className="divide-y divide-border">
+            <div className="divide-y divide-border/60">
               {snapshot.ownerships.map((owner, idx) => (
                 <div key={owner.id} className="px-6 py-4 text-xs">
                   <div className="flex items-center justify-between gap-2">
@@ -1617,13 +1772,31 @@ export function SchoolProfilePage() {
                     <div>
                       <dt className="text-muted-foreground">Email</dt>
                       <dd className="mt-0.5 break-all font-medium text-foreground">
-                        {owner.schoolAdminEmail || '—'}
+                        {owner.schoolAdminEmail ? (
+                          <a
+                            href={`mailto:${owner.schoolAdminEmail}`}
+                            className="text-primary hover:underline"
+                          >
+                            {owner.schoolAdminEmail}
+                          </a>
+                        ) : (
+                          '—'
+                        )}
                       </dd>
                     </div>
                     <div>
                       <dt className="text-muted-foreground">Mobile</dt>
                       <dd className="mt-0.5 font-medium text-foreground tabular-nums">
-                        {owner.schoolAdminMobile || '—'}
+                        {owner.schoolAdminMobile ? (
+                          <a
+                            href={`tel:${owner.schoolAdminMobile}`}
+                            className="text-primary hover:underline"
+                          >
+                            {owner.schoolAdminMobile}
+                          </a>
+                        ) : (
+                          '—'
+                        )}
                       </dd>
                     </div>
                     <div>
@@ -1639,22 +1812,24 @@ export function SchoolProfilePage() {
           </CardContent>
         </Card>
 
-        <Card className="paper-surface border-border bg-card">
+        <Card className="album-card overflow-hidden rounded-2xl border-border/70 bg-card">
           <CardContent className="p-0">
-            <div className="flex items-center justify-between gap-2 border-b border-border px-6 py-4">
+            <div className="flex items-center justify-between gap-2 border-b border-border/60 px-6 py-4">
               <div>
                 <h2 className="text-base font-semibold text-foreground">Compliance documents</h2>
                 <p className="text-sm text-muted-foreground">
                   Certificates and approvals supplied for this institution.
                 </p>
               </div>
-              <button
+              <Button
                 type="button"
-                onClick={() => setMode('edit')}
-                className="shrink-0 text-xs font-medium text-primary hover:underline"
+                variant="ghost"
+                size="sm"
+                onClick={() => setMode('edit', '#edit-documents')}
+                className="shrink-0 text-primary hover:text-primary"
               >
                 Manage files
-              </button>
+              </Button>
             </div>
 
             {snapshot.documents.length === 0 ? (
@@ -1664,18 +1839,23 @@ export function SchoolProfilePage() {
                 </p>
               </div>
             ) : (
-              <div className="divide-y divide-border">
+              <div className="divide-y divide-border/60">
                 {snapshot.documents.map((doc) => (
                   <div
                     key={doc.id}
-                    className="flex flex-col gap-2 px-6 py-3.5 sm:flex-row sm:items-center sm:justify-between"
+                    className="flex flex-col gap-3 px-6 py-3.5 sm:flex-row sm:items-center sm:justify-between"
                   >
-                    <div className="min-w-0">
-                      <p className="text-sm font-medium text-foreground">{doc.label}</p>
-                      <p className="mt-0.5 truncate text-xs text-muted-foreground tabular-nums">
-                        {doc.originalName}
-                        {doc.size ? ` · ${formatFileSize(doc.size)}` : ''}
-                      </p>
+                    <div className="flex min-w-0 items-start gap-3">
+                      <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-muted text-primary">
+                        <FileCheck2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      </span>
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium text-foreground">{doc.label}</p>
+                        <p className="mt-0.5 truncate text-xs text-muted-foreground tabular-nums">
+                          {doc.originalName}
+                          {doc.size ? ` · ${formatFileSize(doc.size)}` : ''}
+                        </p>
+                      </div>
                     </div>
                     {doc.url ? (
                       <Button

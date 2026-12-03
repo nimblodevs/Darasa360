@@ -4,6 +4,7 @@ import {
   BookOpen,
   Building2,
   CalendarDays,
+  ClipboardCheck,
   ClipboardList,
   DoorOpen,
   GraduationCap,
@@ -66,6 +67,20 @@ const NAV_GROUPS: NavGroup[] = [
         to: '/onboard',
         module: 'organization',
         icon: School,
+        platformOnly: true,
+      },
+      {
+        label: 'School Approvals',
+        to: '/admin/school-approvals',
+        module: 'organization',
+        icon: ShieldCheck,
+        platformOnly: true,
+      },
+      {
+        label: 'Demo Requests',
+        to: '/admin/demo-requests',
+        module: 'organization',
+        icon: ClipboardCheck,
         platformOnly: true,
       },
       { label: 'Users', to: '/users', module: 'users', icon: Users },
@@ -325,7 +340,9 @@ export function Sidebar() {
         <SheetContent side="left" className="flex w-72 flex-col bg-sidebar p-0 text-white">
           <SheetTitle className="sr-only">Navigation</SheetTitle>
           <div className="flex h-16 items-center border-b border-sidebar-border px-4">
-            <BrandMark />
+            <Link to="/" onClick={() => setMobileNavOpen(false)} className="min-w-0">
+              <BrandMark />
+            </Link>
           </div>
           <NavList onNavigate={() => setMobileNavOpen(false)} />
         </SheetContent>

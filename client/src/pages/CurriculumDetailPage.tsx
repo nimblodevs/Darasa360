@@ -6,6 +6,8 @@ import { toast } from 'sonner';
 import { PageHeader, SectionHeading } from '@/components/common/PageHeader';
 import { EmptyState, LoadingBlock } from '@/components/common/EmptyState';
 import { StatusBadge } from '@/components/common/StatusBadge';
+import { TablePagination } from '@/components/common/TablePagination';
+import { usePagination } from '@/hooks/use-pagination';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import {
@@ -18,8 +20,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { ConfirmationDialog } from '@/components/ui/confirmation-dialog';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
+import { FloatingInput } from '@/components/ui/floating-input';
 import { Switch } from '@/components/ui/switch';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
@@ -231,6 +232,10 @@ export default function CurriculumDetailPage() {
       .forEach((row) => map.set(row.branch_id, row));
     return map;
   }, [branchCurricula, id]);
+
+  const boundariesPagination = usePagination(scaleBoundaries);
+  const subjectsPagination = usePagination(curriculumSubjects);
+  const branchesPagination = usePagination(branches);
 
   const stripSegments = useMemo(() => {
     const ranged = scaleBoundaries.filter(
@@ -779,7 +784,10 @@ export default function CurriculumDetailPage() {
                       >
                         <button
                           type="button"
-                          onClick={() => setSelectedScaleId(scale.id)}
+                          onClick={() => {
+                            setSelectedScaleId(scale.id);
+                            boundariesPagination.setPage(1);
+                          }}
                           className="flex min-w-0 flex-1 items-center gap-2 text-left"
                         >
                           <span className="truncate text-sm font-medium text-foreground">
@@ -799,7 +807,10 @@ export default function CurriculumDetailPage() {
                             variant="ghost"
                             size="sm"
                             className="h-8"
-                            onClick={() => setSelectedScaleId(scale.id)}
+                            onClick={() => {
+                              setSelectedScaleId(scale.id);
+                              boundariesPagination.setPage(1);
+                            }}
                           >
                             View boundaries
                           </Button>
@@ -901,7 +912,7 @@ export default function CurriculumDetailPage() {
                         </tr>
                       </thead>
                       <tbody>
-                        {scaleBoundaries.map((boundary) => (
+                        {boundariesPagination.pageItems.map((boundary) => (
                           <tr
                             key={boundary.id}
                             className="border-b border-border/60 last:border-0"
@@ -962,6 +973,14 @@ export default function CurriculumDetailPage() {
                       </tbody>
                     </table>
                   </div>
+                  <TablePagination
+                    page={boundariesPagination.page}
+                    pageSize={boundariesPagination.pageSize}
+                    totalItems={boundariesPagination.totalItems}
+                    onPageChange={boundariesPagination.setPage}
+                    onPageSizeChange={boundariesPagination.setPageSize}
+                    itemLabel="boundaries"
+                  />
                 </>
               )}
             </CardContent>
@@ -997,67 +1016,77 @@ export default function CurriculumDetailPage() {
                   />
                 </div>
               ) : (
-                <div className="w-full max-w-full overflow-x-auto bg-card">
-                  <table className="w-full min-w-max text-sm">
-                    <thead>
-                      <tr className="border-b border-border text-left text-xs uppercase tracking-[0.14em] text-muted-foreground">
-                        <th className="whitespace-nowrap px-5 py-3 font-medium">Code</th>
-                        <th className="whitespace-nowrap px-5 py-3 font-medium">Name</th>
-                        <th className="whitespace-nowrap px-5 py-3 font-medium">Type</th>
-                        <th className="whitespace-nowrap px-5 py-3 font-medium">Metadata</th>
-                        <th className="whitespace-nowrap px-5 py-3 text-right font-medium">
-                          Actions
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {curriculumSubjects.map((subject) => (
-                        <tr key={subject.id} className="border-b border-border/60 last:border-0">
-                          <td className="whitespace-nowrap px-5 py-3 font-medium text-foreground">
-                            {subject.code}
-                          </td>
-                          <td className="whitespace-nowrap px-5 py-3">{subject.name}</td>
-                          <td className="whitespace-nowrap px-5 py-3">
-                            <StatusBadge
-                              label={subject.is_core ? 'Core' : 'Elective'}
-                              tone={subject.is_core ? 'ink' : 'neutral'}
-                            />
-                          </td>
-                          <td className="whitespace-nowrap px-5 py-3 text-muted-foreground">
-                            <span className="inline-block max-w-[18rem] truncate align-middle">
-                              {metadataSummary(subject.metadata)}
-                            </span>
-                          </td>
-                          <td className="whitespace-nowrap px-5 py-3">
-                            <div className="flex items-center justify-end gap-1">
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                className="h-8 w-8"
-                                aria-label={`Edit ${subject.name}`}
-                                onClick={() => openSubjectEdit(subject)}
-                              >
-                                <Pencil className="h-4 w-4" />
-                              </Button>
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                className="h-8 w-8"
-                                aria-label={`Delete ${subject.name}`}
-                                onClick={() => {
-                                  setSubjectDeleteTarget(subject);
-                                  setSubjectDeleteError(null);
-                                }}
-                              >
-                                <Trash2 className="h-4 w-4 text-destructive" />
-                              </Button>
-                            </div>
-                          </td>
+                <>
+                  <div className="w-full max-w-full overflow-x-auto bg-card">
+                    <table className="w-full min-w-max text-sm">
+                      <thead>
+                        <tr className="border-b border-border text-left text-xs uppercase tracking-[0.14em] text-muted-foreground">
+                          <th className="whitespace-nowrap px-5 py-3 font-medium">Code</th>
+                          <th className="whitespace-nowrap px-5 py-3 font-medium">Name</th>
+                          <th className="whitespace-nowrap px-5 py-3 font-medium">Type</th>
+                          <th className="whitespace-nowrap px-5 py-3 font-medium">Metadata</th>
+                          <th className="whitespace-nowrap px-5 py-3 text-right font-medium">
+                            Actions
+                          </th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                      </thead>
+                      <tbody>
+                        {subjectsPagination.pageItems.map((subject) => (
+                          <tr key={subject.id} className="border-b border-border/60 last:border-0">
+                            <td className="whitespace-nowrap px-5 py-3 font-medium text-foreground">
+                              {subject.code}
+                            </td>
+                            <td className="whitespace-nowrap px-5 py-3">{subject.name}</td>
+                            <td className="whitespace-nowrap px-5 py-3">
+                              <StatusBadge
+                                label={subject.is_core ? 'Core' : 'Elective'}
+                                tone={subject.is_core ? 'ink' : 'neutral'}
+                              />
+                            </td>
+                            <td className="whitespace-nowrap px-5 py-3 text-muted-foreground">
+                              <span className="inline-block max-w-[18rem] truncate align-middle">
+                                {metadataSummary(subject.metadata)}
+                              </span>
+                            </td>
+                            <td className="whitespace-nowrap px-5 py-3">
+                              <div className="flex items-center justify-end gap-1">
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  className="h-8 w-8"
+                                  aria-label={`Edit ${subject.name}`}
+                                  onClick={() => openSubjectEdit(subject)}
+                                >
+                                  <Pencil className="h-4 w-4" />
+                                </Button>
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  className="h-8 w-8"
+                                  aria-label={`Delete ${subject.name}`}
+                                  onClick={() => {
+                                    setSubjectDeleteTarget(subject);
+                                    setSubjectDeleteError(null);
+                                  }}
+                                >
+                                  <Trash2 className="h-4 w-4 text-destructive" />
+                                </Button>
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  <TablePagination
+                    page={subjectsPagination.page}
+                    pageSize={subjectsPagination.pageSize}
+                    totalItems={subjectsPagination.totalItems}
+                    onPageChange={subjectsPagination.setPage}
+                    onPageSizeChange={subjectsPagination.setPageSize}
+                    itemLabel="subjects"
+                  />
+                </>
               )}
             </CardContent>
           </Card>
@@ -1080,56 +1109,66 @@ export default function CurriculumDetailPage() {
                   />
                 </div>
               ) : (
-                <div className="w-full max-w-full overflow-x-auto bg-card">
-                  <table className="w-full min-w-max text-sm">
-                    <thead>
-                      <tr className="border-b border-border text-left text-xs uppercase tracking-[0.14em] text-muted-foreground">
-                        <th className="whitespace-nowrap px-5 py-3 font-medium">Branch</th>
-                        <th className="whitespace-nowrap px-5 py-3 font-medium">Code</th>
-                        <th className="whitespace-nowrap px-5 py-3 font-medium">State</th>
-                        <th className="whitespace-nowrap px-5 py-3 font-medium">Enabled</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {branches.map((branch) => {
-                        const row = enablement.get(branch.id);
-                        const active = row?.is_active ?? false;
-                        const saving = togglingBranchId === branch.id;
-                        return (
-                          <tr key={branch.id} className="border-b border-border/60 last:border-0">
-                            <td className="whitespace-nowrap px-5 py-3 font-medium text-foreground">
-                              {branch.name}
-                            </td>
-                            <td className="whitespace-nowrap px-5 py-3 text-muted-foreground">
-                              {branch.code}
-                            </td>
-                            <td className="whitespace-nowrap px-5 py-3">
-                              <StatusBadge
-                                label={active ? 'Enabled' : 'Not enabled'}
-                                tone={active ? 'positive' : 'neutral'}
-                              />
-                            </td>
-                            <td className="whitespace-nowrap px-5 py-3">
-                              <div className="flex items-center gap-2">
-                                <Switch
-                                  checked={active}
-                                  disabled={saving}
-                                  onCheckedChange={(checked) =>
-                                    void handleToggleBranch(branch, checked)
-                                  }
-                                  aria-label={`Enable ${curriculum.name} for ${branch.name}`}
+                <>
+                  <div className="w-full max-w-full overflow-x-auto bg-card">
+                    <table className="w-full min-w-max text-sm">
+                      <thead>
+                        <tr className="border-b border-border text-left text-xs uppercase tracking-[0.14em] text-muted-foreground">
+                          <th className="whitespace-nowrap px-5 py-3 font-medium">Branch</th>
+                          <th className="whitespace-nowrap px-5 py-3 font-medium">Code</th>
+                          <th className="whitespace-nowrap px-5 py-3 font-medium">State</th>
+                          <th className="whitespace-nowrap px-5 py-3 font-medium">Enabled</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {branchesPagination.pageItems.map((branch) => {
+                          const row = enablement.get(branch.id);
+                          const active = row?.is_active ?? false;
+                          const saving = togglingBranchId === branch.id;
+                          return (
+                            <tr key={branch.id} className="border-b border-border/60 last:border-0">
+                              <td className="whitespace-nowrap px-5 py-3 font-medium text-foreground">
+                                {branch.name}
+                              </td>
+                              <td className="whitespace-nowrap px-5 py-3 text-muted-foreground">
+                                {branch.code}
+                              </td>
+                              <td className="whitespace-nowrap px-5 py-3">
+                                <StatusBadge
+                                  label={active ? 'Enabled' : 'Not enabled'}
+                                  tone={active ? 'positive' : 'neutral'}
                                 />
-                                <span className="text-xs text-muted-foreground">
-                                  {saving ? 'Saving…' : active ? 'Active' : 'Inactive'}
-                                </span>
-                              </div>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
+                              </td>
+                              <td className="whitespace-nowrap px-5 py-3">
+                                <div className="flex items-center gap-2">
+                                  <Switch
+                                    checked={active}
+                                    disabled={saving}
+                                    onCheckedChange={(checked) =>
+                                      void handleToggleBranch(branch, checked)
+                                    }
+                                    aria-label={`Enable ${curriculum.name} for ${branch.name}`}
+                                  />
+                                  <span className="text-xs text-muted-foreground">
+                                    {saving ? 'Saving…' : active ? 'Active' : 'Inactive'}
+                                  </span>
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                  <TablePagination
+                    page={branchesPagination.page}
+                    pageSize={branchesPagination.pageSize}
+                    totalItems={branchesPagination.totalItems}
+                    onPageChange={branchesPagination.setPage}
+                    onPageSizeChange={branchesPagination.setPageSize}
+                    itemLabel="branches"
+                  />
+                </>
               )}
             </CardContent>
           </Card>
@@ -1145,17 +1184,13 @@ export default function CurriculumDetailPage() {
             </DialogDescription>
           </DialogHeader>
           <form className="space-y-4" onSubmit={handleSaveScale}>
-            <div className="space-y-2">
-              <Label htmlFor="scale-name">Name</Label>
-              <Input
-                id="scale-name"
-                className="px-3"
-                value={scaleName}
-                onChange={(event) => setScaleName(event.target.value)}
-                placeholder="e.g. IGCSE A*–G"
-                autoComplete="off"
-              />
-            </div>
+            <FloatingInput
+              id="scale-name"
+              label="Name"
+              value={scaleName}
+              onChange={(event) => setScaleName(event.target.value)}
+              autoComplete="off"
+            />
             <div className="flex items-center justify-between gap-3 rounded-sm border border-border bg-muted/40 px-3 py-2">
               <div className="min-w-0">
                 <p className="text-sm font-medium text-foreground">Default scale</p>
@@ -1197,88 +1232,64 @@ export default function CurriculumDetailPage() {
           </DialogHeader>
           <form className="space-y-4" onSubmit={handleSaveBoundary}>
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-              <div className="space-y-2">
-                <Label htmlFor="boundary-symbol">Symbol</Label>
-                <Input
-                  id="boundary-symbol"
-                  className="px-3"
-                  value={boundaryForm.symbol}
-                  onChange={(event) =>
-                    setBoundaryForm((prev) => ({ ...prev, symbol: event.target.value }))
-                  }
-                  placeholder="e.g. A*"
-                  autoComplete="off"
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="boundary-label">Label</Label>
-                <Input
-                  id="boundary-label"
-                  className="px-3"
-                  value={boundaryForm.label}
-                  onChange={(event) =>
-                    setBoundaryForm((prev) => ({ ...prev, label: event.target.value }))
-                  }
-                  placeholder="e.g. Outstanding"
-                  autoComplete="off"
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="boundary-min">Min score</Label>
-                <Input
-                  id="boundary-min"
-                  className="px-3"
-                  type="number"
-                  step="0.01"
-                  value={boundaryForm.min_score}
-                  onChange={(event) =>
-                    setBoundaryForm((prev) => ({ ...prev, min_score: event.target.value }))
-                  }
-                  placeholder="0"
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="boundary-max">Max score</Label>
-                <Input
-                  id="boundary-max"
-                  className="px-3"
-                  type="number"
-                  step="0.01"
-                  value={boundaryForm.max_score}
-                  onChange={(event) =>
-                    setBoundaryForm((prev) => ({ ...prev, max_score: event.target.value }))
-                  }
-                  placeholder="100"
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="boundary-gpa">GPA points</Label>
-                <Input
-                  id="boundary-gpa"
-                  className="px-3"
-                  type="number"
-                  step="0.01"
-                  value={boundaryForm.gpa_points}
-                  onChange={(event) =>
-                    setBoundaryForm((prev) => ({ ...prev, gpa_points: event.target.value }))
-                  }
-                  placeholder="4.00"
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="boundary-order">Sort order</Label>
-                <Input
-                  id="boundary-order"
-                  className="px-3"
-                  type="number"
-                  step="1"
-                  value={boundaryForm.sort_order}
-                  onChange={(event) =>
-                    setBoundaryForm((prev) => ({ ...prev, sort_order: event.target.value }))
-                  }
-                  placeholder="0"
-                />
-              </div>
+              <FloatingInput
+                id="boundary-symbol"
+                label="Symbol"
+                value={boundaryForm.symbol}
+                onChange={(event) =>
+                  setBoundaryForm((prev) => ({ ...prev, symbol: event.target.value }))
+                }
+                autoComplete="off"
+              />
+              <FloatingInput
+                id="boundary-label"
+                label="Label"
+                value={boundaryForm.label}
+                onChange={(event) =>
+                  setBoundaryForm((prev) => ({ ...prev, label: event.target.value }))
+                }
+                autoComplete="off"
+              />
+              <FloatingInput
+                id="boundary-min"
+                label="Min score"
+                type="number"
+                step="0.01"
+                value={boundaryForm.min_score}
+                onChange={(event) =>
+                  setBoundaryForm((prev) => ({ ...prev, min_score: event.target.value }))
+                }
+              />
+              <FloatingInput
+                id="boundary-max"
+                label="Max score"
+                type="number"
+                step="0.01"
+                value={boundaryForm.max_score}
+                onChange={(event) =>
+                  setBoundaryForm((prev) => ({ ...prev, max_score: event.target.value }))
+                }
+              />
+              <FloatingInput
+                id="boundary-gpa"
+                label="GPA points"
+                type="number"
+                step="0.01"
+                value={boundaryForm.gpa_points}
+                onChange={(event) =>
+                  setBoundaryForm((prev) => ({ ...prev, gpa_points: event.target.value }))
+                }
+              />
+              <FloatingInput
+                id="boundary-order"
+                label="Sort order"
+                type="number"
+                step="1"
+                value={boundaryForm.sort_order}
+                onChange={(event) =>
+                  setBoundaryForm((prev) => ({ ...prev, sort_order: event.target.value }))
+                }
+              />
             </div>
             <DialogFooter className="gap-2">
               <DialogClose asChild>
@@ -1309,32 +1320,25 @@ export default function CurriculumDetailPage() {
             </DialogDescription>
           </DialogHeader>
           <form className="space-y-4" onSubmit={handleSaveSubject}>
-            <div className="space-y-2">
-              <Label htmlFor="subject-code">Code</Label>
-              <Input
-                id="subject-code"
-                className="px-3 uppercase"
-                value={subjectForm.code}
-                onChange={(event) =>
-                  setSubjectForm((prev) => ({ ...prev, code: event.target.value.toUpperCase() }))
-                }
-                placeholder="e.g. MATH"
-                autoComplete="off"
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="subject-name">Name</Label>
-              <Input
-                id="subject-name"
-                className="px-3"
-                value={subjectForm.name}
-                onChange={(event) =>
-                  setSubjectForm((prev) => ({ ...prev, name: event.target.value }))
-                }
-                placeholder="e.g. Mathematics"
-                autoComplete="off"
-              />
-            </div>
+            <FloatingInput
+              id="subject-code"
+              label="Code"
+              className="uppercase"
+              value={subjectForm.code}
+              onChange={(event) =>
+                setSubjectForm((prev) => ({ ...prev, code: event.target.value.toUpperCase() }))
+              }
+              autoComplete="off"
+            />
+            <FloatingInput
+              id="subject-name"
+              label="Name"
+              value={subjectForm.name}
+              onChange={(event) =>
+                setSubjectForm((prev) => ({ ...prev, name: event.target.value }))
+              }
+              autoComplete="off"
+            />
             <div className="flex items-center justify-between gap-3 rounded-sm border border-border bg-muted/40 px-3 py-2">
               <div className="min-w-0">
                 <p className="text-sm font-medium text-foreground">Core subject</p>

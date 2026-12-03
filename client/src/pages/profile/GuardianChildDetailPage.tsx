@@ -1,8 +1,11 @@
+import { useMemo } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, Award, CalendarCheck, CreditCard, ShieldAlert, Wallet } from 'lucide-react';
 import { EmptyState, LoadingBlock } from '@/components/common/EmptyState';
 import { INVOICE_STATUS_TONE, StatusBadge, STUDENT_STATUS_TONE } from '@/components/common/StatusBadge';
+import { TablePagination } from '@/components/common/TablePagination';
+import { usePagination } from '@/hooks/use-pagination';
 import { WalletAccessDenied } from '@/components/wallets/WalletAccessDenied';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -46,6 +49,11 @@ export default function GuardianChildDetailPage() {
     queryFn: () => fetchMyChildDetail(studentId),
     enabled: canReadOwn && Boolean(studentId) && (Boolean(guardian) || !isPlatformAdmin),
   });
+
+  const enrollmentsList = useMemo(() => data?.enrollments ?? [], [data?.enrollments]);
+  const invoicesList = useMemo(() => data?.invoices ?? [], [data?.invoices]);
+  const enrollmentsPagination = usePagination(enrollmentsList);
+  const invoicesPagination = usePagination(invoicesList);
 
   if (!canReadOwn) {
     return (
@@ -184,32 +192,42 @@ export default function GuardianChildDetailPage() {
           </div>
 
           {enrollments.length > 0 ? (
-            <div className="overflow-x-auto rounded-lg border border-border/60">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Academic year</TableHead>
-                    <TableHead>Grade level</TableHead>
-                    <TableHead>Classroom</TableHead>
-                    <TableHead>State</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {enrollments.map((enr) => (
-                    <TableRow key={enr.id}>
-                      <TableCell className="font-medium">{enr.academic_year}</TableCell>
-                      <TableCell>{enr.grade_level}</TableCell>
-                      <TableCell>{enr.classroom ?? 'Unassigned'}</TableCell>
-                      <TableCell>
-                        <StatusBadge
-                          label={enr.is_active ? 'Active' : 'Past'}
-                          tone={enr.is_active ? 'positive' : 'neutral'}
-                        />
-                      </TableCell>
+            <div className="overflow-hidden rounded-lg border border-border/60">
+              <div className="overflow-x-auto">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Academic year</TableHead>
+                      <TableHead>Grade level</TableHead>
+                      <TableHead>Classroom</TableHead>
+                      <TableHead>State</TableHead>
                     </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+                  </TableHeader>
+                  <TableBody>
+                    {enrollmentsPagination.pageItems.map((enr) => (
+                      <TableRow key={enr.id}>
+                        <TableCell className="font-medium">{enr.academic_year}</TableCell>
+                        <TableCell>{enr.grade_level}</TableCell>
+                        <TableCell>{enr.classroom ?? 'Unassigned'}</TableCell>
+                        <TableCell>
+                          <StatusBadge
+                            label={enr.is_active ? 'Active' : 'Past'}
+                            tone={enr.is_active ? 'positive' : 'neutral'}
+                          />
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+              <TablePagination
+                page={enrollmentsPagination.page}
+                pageSize={enrollmentsPagination.pageSize}
+                totalItems={enrollmentsPagination.totalItems}
+                onPageChange={enrollmentsPagination.setPage}
+                onPageSizeChange={enrollmentsPagination.setPageSize}
+                itemLabel="enrollments"
+              />
             </div>
           ) : null}
         </CardContent>
@@ -294,48 +312,59 @@ export default function GuardianChildDetailPage() {
                 description="Fee invoices issued for this student will appear here."
               />
             ) : (
-              <div className="overflow-x-auto">
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Invoice</TableHead>
-                      <TableHead className="text-right">Total</TableHead>
-                      <TableHead className="text-right">Paid</TableHead>
-                      <TableHead className="text-right">Outstanding</TableHead>
-                      <TableHead>Due date</TableHead>
-                      <TableHead>Status</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {invoices.map((inv) => (
-                      <TableRow key={inv.id}>
-                        <TableCell className="font-medium">{inv.invoice_number}</TableCell>
-                        <TableCell className="tabular text-right">
-                          {formatCurrency(inv.total_amount, inv.currency)}
-                        </TableCell>
-                        <TableCell className="tabular text-right text-muted-foreground">
-                          {formatCurrency(inv.paid_amount, inv.currency)}
-                        </TableCell>
-                        <TableCell className="tabular text-right font-semibold">
-                          {formatCurrency(
-                            outstanding(inv.total_amount, inv.paid_amount),
-                            inv.currency
-                          )}
-                        </TableCell>
-                        <TableCell className="text-muted-foreground">
-                          {formatDate(inv.due_date)}
-                        </TableCell>
-                        <TableCell>
-                          <StatusBadge
-                            label={INVOICE_STATUS_LABEL[inv.status]}
-                            tone={INVOICE_STATUS_TONE[inv.status]}
-                          />
-                        </TableCell>
+              <>
+                <div className="overflow-x-auto">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Invoice</TableHead>
+                        <TableHead className="text-right">Total</TableHead>
+                        <TableHead className="text-right">Paid</TableHead>
+                        <TableHead className="text-right">Outstanding</TableHead>
+                        <TableHead>Due date</TableHead>
+                        <TableHead>Status</TableHead>
                       </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </div>
+                    </TableHeader>
+                    <TableBody>
+                      {invoicesPagination.pageItems.map((inv) => (
+                        <TableRow key={inv.id}>
+                          <TableCell className="font-medium">{inv.invoice_number}</TableCell>
+                          <TableCell className="tabular text-right">
+                            {formatCurrency(inv.total_amount, inv.currency)}
+                          </TableCell>
+                          <TableCell className="tabular text-right text-muted-foreground">
+                            {formatCurrency(inv.paid_amount, inv.currency)}
+                          </TableCell>
+                          <TableCell className="tabular text-right font-semibold">
+                            {formatCurrency(
+                              outstanding(inv.total_amount, inv.paid_amount),
+                              inv.currency
+                            )}
+                          </TableCell>
+                          <TableCell className="text-muted-foreground">
+                            {formatDate(inv.due_date)}
+                          </TableCell>
+                          <TableCell>
+                            <StatusBadge
+                              label={INVOICE_STATUS_LABEL[inv.status]}
+                              tone={INVOICE_STATUS_TONE[inv.status]}
+                            />
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
+                <TablePagination
+                  page={invoicesPagination.page}
+                  pageSize={invoicesPagination.pageSize}
+                  totalItems={invoicesPagination.totalItems}
+                  onPageChange={invoicesPagination.setPage}
+                  onPageSizeChange={invoicesPagination.setPageSize}
+                  itemLabel="invoices"
+                  className="rounded-lg border border-border/60 px-3"
+                />
+              </>
             )}
           </CardContent>
         </Card>

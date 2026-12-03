@@ -7,8 +7,11 @@ import { BoardingProgressOverview } from '@/components/boarding/BoardingProgress
 import { BoardingStepNavigation } from '@/components/boarding/BoardingStepNavigation';
 import { EmptyState, LoadingBlock } from '@/components/common/EmptyState';
 import { PageHeader } from '@/components/common/PageHeader';
+import { TablePagination } from '@/components/common/TablePagination';
+import { usePagination } from '@/hooks/use-pagination';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { FloatingInput } from '@/components/ui/floating-input';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
@@ -348,6 +351,14 @@ export default function BoardingPage() {
     const room = roomById.get(bed.room_id);
     return room?.is_active === true && (room.type === 'DORM' || room.type === 'CUBICLE');
   }).length;
+  const profileRows = useMemo(
+    () => [...profiles].sort((a, b) => b.start_date.localeCompare(a.start_date)),
+    [profiles]
+  );
+  const hostelsPagination = usePagination(hostels);
+  const profilesPagination = usePagination(profileRows);
+  const allocationsPagination = usePagination(activeAllocations);
+  const staffPagination = usePagination(staffAssignments);
 
   async function runAction(
     action: () => Promise<unknown>,
@@ -543,7 +554,6 @@ export default function BoardingPage() {
 
   const selectedHostelRooms = rooms.filter((room) => room.hostel_id === selectedHostel?.id);
   const selectedHostelBeds = beds.filter((bed) => bed.hostel_id === selectedHostel?.id);
-  const profileRows = [...profiles].sort((a, b) => b.start_date.localeCompare(a.start_date));
   const staffNameById = new Map(
     staffOptions.map((staff) => [staff.id, `${staff.first_name} ${staff.last_name}`])
   );
@@ -627,7 +637,8 @@ export default function BoardingPage() {
             </p>
           </div>
           {hostels.length ? (
-            <div className="overflow-x-auto">
+            <>
+              <div className="overflow-x-auto">
               <table className="w-full min-w-[600px] text-left text-sm">
                 <thead className="border-b border-border text-xs uppercase tracking-wide text-muted-foreground">
                   <tr>
@@ -640,7 +651,7 @@ export default function BoardingPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {hostels.map((hostel) => {
+                  {hostelsPagination.pageItems.map((hostel) => {
                     const hostelRooms = rooms.filter((room) => room.hostel_id === hostel.id);
                     const hostelBedCount = beds.filter((bed) => {
                       const room = roomById.get(bed.room_id);
@@ -692,6 +703,15 @@ export default function BoardingPage() {
                 </tbody>
               </table>
             </div>
+            <TablePagination
+              page={hostelsPagination.page}
+              pageSize={hostelsPagination.pageSize}
+              totalItems={hostelsPagination.totalItems}
+              onPageChange={hostelsPagination.setPage}
+              onPageSizeChange={hostelsPagination.setPageSize}
+              itemLabel="hostels"
+            />
+            </>
           ) : (
             <EmptyState
               title="No hostels yet"
@@ -700,13 +720,12 @@ export default function BoardingPage() {
           )}
           {canManageBoarding ? (
             <form onSubmit={(event) => void saveHostel(event)} className="grid gap-4 border-t border-border pt-5 md:grid-cols-2">
-              <div className="space-y-2">
-                <Label htmlFor="hostel-name">Hostel name</Label>
-                <Input
+              <div className="flex flex-col justify-end">
+                <FloatingInput
                   id="hostel-name"
+                  label="Hostel name"
                   value={hostelName}
                   onChange={(event) => setHostelName(event.target.value)}
-                  placeholder="North Wing"
                   maxLength={100}
                   required
                 />
@@ -796,26 +815,48 @@ export default function BoardingPage() {
                 </Select>
               </div>
               <form onSubmit={(event) => void saveRoomBatch(event)} className="grid gap-4 rounded-lg border border-border bg-muted/20 p-4 sm:grid-cols-2 lg:grid-cols-3">
-                <div className="space-y-2">
-                  <Label htmlFor="room-prefix">Room name prefix</Label>
-                  <Input id="room-prefix" value={roomPrefix} onChange={(event) => setRoomPrefix(event.target.value)} required />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="first-room-number">First room number</Label>
-                  <Input id="first-room-number" type="number" min="1" value={firstRoomNumber} onChange={(event) => setFirstRoomNumber(event.target.value)} required />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="room-count">Number of rooms</Label>
-                  <Input id="room-count" type="number" min="1" max="100" value={roomCount} onChange={(event) => setRoomCount(event.target.value)} required />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="beds-per-room">Beds per room</Label>
-                  <Input id="beds-per-room" type="number" min="1" max="20" value={bedsPerRoom} onChange={(event) => setBedsPerRoom(event.target.value)} required />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="room-floor">Floor <span className="text-muted-foreground">(optional)</span></Label>
-                  <Input id="room-floor" value={roomFloor} onChange={(event) => setRoomFloor(event.target.value)} placeholder="Ground floor" />
-                </div>
+                <FloatingInput
+                  id="room-prefix"
+                  label="Room name prefix"
+                  value={roomPrefix}
+                  onChange={(event) => setRoomPrefix(event.target.value)}
+                  required
+                />
+                <FloatingInput
+                  id="first-room-number"
+                  label="First room number"
+                  type="number"
+                  min="1"
+                  value={firstRoomNumber}
+                  onChange={(event) => setFirstRoomNumber(event.target.value)}
+                  required
+                />
+                <FloatingInput
+                  id="room-count"
+                  label="Number of rooms"
+                  type="number"
+                  min="1"
+                  max="100"
+                  value={roomCount}
+                  onChange={(event) => setRoomCount(event.target.value)}
+                  required
+                />
+                <FloatingInput
+                  id="beds-per-room"
+                  label="Beds per room"
+                  type="number"
+                  min="1"
+                  max="20"
+                  value={bedsPerRoom}
+                  onChange={(event) => setBedsPerRoom(event.target.value)}
+                  required
+                />
+                <FloatingInput
+                  id="room-floor"
+                  label="Floor (optional)"
+                  value={roomFloor}
+                  onChange={(event) => setRoomFloor(event.target.value)}
+                />
                 <div className="space-y-2">
                   <Label htmlFor="room-type">Room type</Label>
                   <Select
@@ -979,9 +1020,14 @@ export default function BoardingPage() {
                 <Label htmlFor="profile-start">Effective date</Label>
                 <Input id="profile-start" type="date" value={profileStartDate} onChange={(event) => setProfileStartDate(event.target.value)} required />
               </div>
-              <div className="space-y-2">
-                <Label htmlFor="profile-notes">Notes <span className="text-muted-foreground">(optional)</span></Label>
-                <Input id="profile-notes" value={profileNotes} onChange={(event) => setProfileNotes(event.target.value)} maxLength={500} placeholder="Boarding arrangement notes" />
+              <div className="flex flex-col justify-end">
+                <FloatingInput
+                  id="profile-notes"
+                  label="Notes (optional)"
+                  value={profileNotes}
+                  onChange={(event) => setProfileNotes(event.target.value)}
+                  maxLength={500}
+                />
               </div>
               <div className="flex items-end justify-end sm:col-span-2">
                 <Button type="submit" disabled={saving || students.length === 0}>
@@ -1001,7 +1047,8 @@ export default function BoardingPage() {
             </p>
           )}
           {profileRows.length ? (
-            <div className="overflow-x-auto">
+            <>
+              <div className="overflow-x-auto">
               <table className="w-full min-w-[680px] text-left text-sm">
                 <thead className="border-b border-border text-xs uppercase tracking-wide text-muted-foreground">
                   <tr>
@@ -1013,7 +1060,7 @@ export default function BoardingPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {profileRows.map((profile) => (
+                  {profilesPagination.pageItems.map((profile) => (
                     <tr key={profile.id} className="border-b border-border/70 last:border-0">
                       <td className="px-3 py-3 font-medium">{studentLabel(studentById.get(profile.student_id))}</td>
                       <td className="px-3 py-3">{profile.boarding_type === 'FULL' ? 'Full boarder' : 'Day student'}</td>
@@ -1025,6 +1072,15 @@ export default function BoardingPage() {
                 </tbody>
               </table>
             </div>
+            <TablePagination
+              page={profilesPagination.page}
+              pageSize={profilesPagination.pageSize}
+              totalItems={profilesPagination.totalItems}
+              onPageChange={profilesPagination.setPage}
+              onPageSizeChange={profilesPagination.setPageSize}
+              itemLabel="profiles"
+            />
+            </>
           ) : (
             <EmptyState
               title="No boarding profiles yet"
@@ -1146,10 +1202,15 @@ export default function BoardingPage() {
                     });
                   }}
                 >
-                  <div className="flex-1 space-y-2">
-                    <Label htmlFor="allocation-end-reason">Reason for ending allocation</Label>
-                    <Input id="allocation-end-reason" value={endAllocationReason} onChange={(event) => setEndAllocationReason(event.target.value)} maxLength={300} required />
-                  </div>
+                  <FloatingInput
+                    id="allocation-end-reason"
+                    label="Reason for ending allocation"
+                    containerClassName="flex-1"
+                    value={endAllocationReason}
+                    onChange={(event) => setEndAllocationReason(event.target.value)}
+                    maxLength={300}
+                    required
+                  />
                   <Button type="submit" variant="destructive" disabled={saving}>Confirm end</Button>
                   <Button type="button" variant="outline" onClick={() => setEndAllocationId('')}>Cancel</Button>
                 </form>
@@ -1166,7 +1227,7 @@ export default function BoardingPage() {
                     </tr>
                   </thead>
                   <tbody>
-                    {activeAllocations.map((allocation) => (
+                    {allocationsPagination.pageItems.map((allocation) => (
                       <tr key={allocation.id} className="border-b border-border/70 last:border-0">
                         <td className="px-3 py-3 font-medium">{studentLabel(studentById.get(allocation.student_id))}</td>
                         <td className="px-3 py-3">
@@ -1189,6 +1250,14 @@ export default function BoardingPage() {
                   </tbody>
                 </table>
               </div>
+              <TablePagination
+                page={allocationsPagination.page}
+                pageSize={allocationsPagination.pageSize}
+                totalItems={allocationsPagination.totalItems}
+                onPageChange={allocationsPagination.setPage}
+                onPageSizeChange={allocationsPagination.setPageSize}
+                itemLabel="allocations"
+              />
               {swapOptions.length > 1 ? (
                 <details className="rounded-lg border border-border p-4">
                   <summary className="cursor-pointer font-medium">Swap two occupied beds</summary>
@@ -1301,7 +1370,8 @@ export default function BoardingPage() {
           </p>
         )}
         {staffAssignments.length ? (
-          <div className="overflow-x-auto">
+          <>
+            <div className="overflow-x-auto">
             <table className="w-full min-w-[640px] text-left text-sm">
               <thead className="border-b border-border text-xs uppercase tracking-wide text-muted-foreground">
                 <tr>
@@ -1314,7 +1384,7 @@ export default function BoardingPage() {
                 </tr>
               </thead>
               <tbody>
-                {staffAssignments.map((assignment) => (
+                {staffPagination.pageItems.map((assignment) => (
                   <tr key={assignment.id} className="border-b border-border/70 last:border-0">
                     <td className="px-3 py-3 font-medium">{staffNameById.get(assignment.staff_id) ?? 'Assigned staff'}</td>
                     <td className="px-3 py-3">{hostelById.get(assignment.hostel_id)?.name ?? 'Unknown hostel'}</td>
@@ -1346,6 +1416,15 @@ export default function BoardingPage() {
               </tbody>
             </table>
           </div>
+          <TablePagination
+            page={staffPagination.page}
+            pageSize={staffPagination.pageSize}
+            totalItems={staffPagination.totalItems}
+            onPageChange={staffPagination.setPage}
+            onPageSizeChange={staffPagination.setPageSize}
+            itemLabel="assignments"
+          />
+          </>
         ) : (
           <EmptyState
             title="No hostel staff assigned"

@@ -4,6 +4,7 @@ import {
   type FieldErrors,
   type UseFormClearErrors,
   type UseFormRegister,
+  type UseFormSetValue,
   useFieldArray,
 } from 'react-hook-form';
 import {
@@ -25,6 +26,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { UseDeviceLocationButton } from '@/components/common/UseDeviceLocationButton';
 import { FormInput } from '@/components/onboarding/FormField';
 import { BRANCH_ADMIN_TITLES, CURRENCIES, TIMEZONES } from '@/lib/school-profile';
 import { cn } from '@/lib/utils';
@@ -34,6 +36,7 @@ interface LocationFieldsProps {
   prefix: 'schoolLocation' | `branches.${number}`;
   idPrefix: string;
   register: UseFormRegister<OnboardingFormValues>;
+  setValue: UseFormSetValue<OnboardingFormValues>;
   errors?: {
     county?: { message?: string };
     subCounty?: { message?: string };
@@ -45,7 +48,7 @@ interface LocationFieldsProps {
   };
 }
 
-function LocationFields({ prefix, idPrefix, register, errors }: LocationFieldsProps) {
+function LocationFields({ prefix, idPrefix, register, setValue, errors }: LocationFieldsProps) {
   return (
     <div className="grid gap-4 sm:grid-cols-2">
       <FormInput
@@ -84,6 +87,15 @@ function LocationFields({ prefix, idPrefix, register, errors }: LocationFieldsPr
         registration={register(`${prefix}.area`)}
         required
       />
+      <div className="flex flex-wrap items-center justify-between gap-2 pt-1 sm:col-span-2">
+        <span className="text-xs font-medium text-muted-foreground">GPS coordinates</span>
+        <UseDeviceLocationButton
+          onLocated={({ latitude, longitude }) => {
+            setValue(`${prefix}.latitude`, latitude, { shouldDirty: true, shouldValidate: true });
+            setValue(`${prefix}.longitude`, longitude, { shouldDirty: true, shouldValidate: true });
+          }}
+        />
+      </div>
       <FormInput
         id={`${idPrefix}-latitude`}
         label="Latitude"
@@ -120,6 +132,7 @@ function LocationFields({ prefix, idPrefix, register, errors }: LocationFieldsPr
 
 interface SchoolLocationStepProps {
   register: UseFormRegister<OnboardingFormValues>;
+  setValue: UseFormSetValue<OnboardingFormValues>;
   errors: FieldErrors<OnboardingFormValues>;
   control: Control<OnboardingFormValues>;
   clearErrors: UseFormClearErrors<OnboardingFormValues>;
@@ -128,6 +141,7 @@ interface SchoolLocationStepProps {
 
 export function SchoolLocationStep({
   register,
+  setValue,
   errors,
   control,
   clearErrors,
@@ -218,6 +232,7 @@ export function SchoolLocationStep({
             prefix="schoolLocation"
             idPrefix="loc"
             register={register}
+            setValue={setValue}
             errors={errors.schoolLocation}
           />
 
@@ -435,6 +450,7 @@ export function SchoolLocationStep({
                   prefix={`branches.${index}`}
                   idPrefix={`branch-${index}`}
                   register={register}
+                  setValue={setValue}
                   errors={branchErrors}
                 />
 

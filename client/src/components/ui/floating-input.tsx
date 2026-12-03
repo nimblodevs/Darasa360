@@ -7,6 +7,7 @@ export interface FloatingInputProps extends React.ComponentProps<'input'> {
   endAdornment?: React.ReactNode;
   containerClassName?: string;
   labelBgClassName?: string;
+  showRequiredIndicator?: boolean;
 }
 
 const FloatingInput = React.forwardRef<HTMLInputElement, FloatingInputProps>(
@@ -19,6 +20,7 @@ const FloatingInput = React.forwardRef<HTMLInputElement, FloatingInputProps>(
       className,
       containerClassName,
       labelBgClassName = 'bg-surface',
+      showRequiredIndicator = false,
       type = 'text',
       ...props
     },
@@ -39,18 +41,19 @@ const FloatingInput = React.forwardRef<HTMLInputElement, FloatingInputProps>(
           id={inputId}
           ref={ref}
           type={type}
-          placeholder=" "
           data-slot="input"
           className={cn(
             'peer flex h-11 w-full min-w-0 rounded-md border border-line bg-surface px-3.5 py-2 text-sm text-ink shadow-xs transition-[color,border-color,box-shadow] outline-hidden',
             'focus-visible:border-forest focus-visible:ring-[3px] focus-visible:ring-forest/15',
             'aria-invalid:border-error aria-invalid:ring-[3px] aria-invalid:ring-error/15',
             'disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50',
+            'read-only:bg-soft/60 read-only:text-muted-foreground',
             startIcon ? 'pl-10' : 'pl-3.5',
             endAdornment ? 'pr-11' : 'pr-3.5',
             className
           )}
           {...props}
+          placeholder=" "
         />
 
         <label
@@ -65,6 +68,9 @@ const FloatingInput = React.forwardRef<HTMLInputElement, FloatingInputProps>(
           )}
         >
           {label}
+          {props.required && showRequiredIndicator ? (
+            <span aria-hidden="true" className="ml-0.5 text-error before:content-['*']" />
+          ) : null}
         </label>
 
         {endAdornment ? (

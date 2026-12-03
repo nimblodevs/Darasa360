@@ -22,6 +22,8 @@ import { ExportButton } from '@/components/common/ExportButton';
 import type { ExportColumn } from '@/lib/export';
 import { EmptyState, LoadingBlock } from '@/components/common/EmptyState';
 import { StatusBadge, STUDENT_STATUS_TONE } from '@/components/common/StatusBadge';
+import { TablePagination } from '@/components/common/TablePagination';
+import { usePagination } from '@/hooks/use-pagination';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import {
@@ -33,6 +35,7 @@ import {
   FormMessage,
 } from '@/components/ui/form';
 import { Input } from '@/components/ui/input';
+import { FloatingInput } from '@/components/ui/floating-input';
 import { DatePicker } from '@/components/ui/date-picker';
 import {
   Select,
@@ -170,6 +173,8 @@ export default function StudentsPage() {
       return haystack.includes(term);
     });
   }, [scopedStudents, branchFilter, statusFilter, search]);
+
+  const studentsPagination = usePagination(filteredStudents);
 
   const exportColumns = useMemo<ExportColumn<Student>[]>(
     () => [
@@ -455,7 +460,7 @@ export default function StudentsPage() {
                       </tr>
                     </thead>
                     <tbody>
-                      {filteredStudents.map((student) => (
+                      {studentsPagination.pageItems.map((student) => (
                         <tr
                           key={student.id}
                           className="cursor-pointer border-b border-border/60 transition-colors last:border-0 hover:bg-muted/50"
@@ -521,6 +526,14 @@ export default function StudentsPage() {
                     </tbody>
                   </table>
                 </div>
+                <TablePagination
+                  page={studentsPagination.page}
+                  pageSize={studentsPagination.pageSize}
+                  totalItems={studentsPagination.totalItems}
+                  onPageChange={studentsPagination.setPage}
+                  onPageSizeChange={studentsPagination.setPageSize}
+                  itemLabel="students"
+                />
               </CardContent>
             </Card>
           )}
@@ -579,9 +592,8 @@ export default function StudentsPage() {
                   name="admission_number"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>Admission number</FormLabel>
                       <FormControl>
-                        <Input placeholder="ADM-2026-001" className="h-9 px-3" {...field} />
+                        <FloatingInput label="Admission number" {...field} />
                       </FormControl>
                       <FormMessage />
                     </FormItem>
@@ -592,9 +604,8 @@ export default function StudentsPage() {
                   name="first_name"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>First name</FormLabel>
                       <FormControl>
-                        <Input placeholder="Aisha" className="h-9 px-3" {...field} />
+                        <FloatingInput label="First name" {...field} />
                       </FormControl>
                       <FormMessage />
                     </FormItem>
@@ -605,9 +616,8 @@ export default function StudentsPage() {
                   name="last_name"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>Last name</FormLabel>
                       <FormControl>
-                        <Input placeholder="Kimani" className="h-9 px-3" {...field} />
+                        <FloatingInput label="Last name" {...field} />
                       </FormControl>
                       <FormMessage />
                     </FormItem>

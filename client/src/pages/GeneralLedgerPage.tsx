@@ -5,6 +5,8 @@ import { EmptyState, LoadingBlock } from '@/components/common/EmptyState';
 import { ExportButton } from '@/components/common/ExportButton';
 import { PageHeader } from '@/components/common/PageHeader';
 import { StatusBadge } from '@/components/common/StatusBadge';
+import { TablePagination } from '@/components/common/TablePagination';
+import { usePagination } from '@/hooks/use-pagination';
 import {
   FinanceAccessDenied,
   FinanceErrorCard,
@@ -221,6 +223,9 @@ export default function GeneralLedgerPage() {
     [lines, filteredEntryIds]
   );
 
+  const entriesPagination = usePagination(filteredEntries);
+  const linesPagination = usePagination(filteredLines);
+
   const summary = useMemo(() => {
     const scopedIds = new Set(scopedEntries.map((entry) => entry.id));
     const scopedLines = lines.filter((line) => scopedIds.has(line.entry_id));
@@ -379,7 +384,11 @@ export default function GeneralLedgerPage() {
                 <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                 <Input
                   value={search}
-                  onChange={(event) => setSearch(event.target.value)}
+                  onChange={(event) => {
+                    setSearch(event.target.value);
+                    entriesPagination.setPage(1);
+                    linesPagination.setPage(1);
+                  }}
                   placeholder="Search entry no., description, account or memo"
                   className="h-9 px-3 pl-9"
                   aria-label="Search journal entries"
@@ -387,7 +396,11 @@ export default function GeneralLedgerPage() {
               </div>
               <Select
                 value={sourceFilter}
-                onValueChange={(value) => setSourceFilter(value as 'all' | JournalSourceType)}
+                onValueChange={(value) => {
+                  setSourceFilter(value as 'all' | JournalSourceType);
+                  entriesPagination.setPage(1);
+                  linesPagination.setPage(1);
+                }}
               >
                 <SelectTrigger className="h-9 w-full px-3 lg:w-44" aria-label="Filter by source">
                   <SelectValue placeholder="All sources" />
@@ -403,7 +416,11 @@ export default function GeneralLedgerPage() {
               </Select>
               <Select
                 value={statusFilter}
-                onValueChange={(value) => setStatusFilter(value as 'all' | JournalEntryStatus)}
+                onValueChange={(value) => {
+                  setStatusFilter(value as 'all' | JournalEntryStatus);
+                  entriesPagination.setPage(1);
+                  linesPagination.setPage(1);
+                }}
               >
                 <SelectTrigger className="h-9 w-full px-3 lg:w-36" aria-label="Filter by status">
                   <SelectValue placeholder="All statuses" />
@@ -414,7 +431,14 @@ export default function GeneralLedgerPage() {
                   <SelectItem value="REVERSED">Reversed</SelectItem>
                 </SelectContent>
               </Select>
-              <Select value={periodFilter} onValueChange={setPeriodFilter}>
+              <Select
+                value={periodFilter}
+                onValueChange={(value) => {
+                  setPeriodFilter(value);
+                  entriesPagination.setPage(1);
+                  linesPagination.setPage(1);
+                }}
+              >
                 <SelectTrigger className="h-9 w-full px-3 lg:w-44" aria-label="Filter by fiscal period">
                   <SelectValue placeholder="All periods" />
                 </SelectTrigger>
@@ -427,7 +451,14 @@ export default function GeneralLedgerPage() {
                   ))}
                 </SelectContent>
               </Select>
-              <Select value={branchFilter} onValueChange={setBranchFilter}>
+              <Select
+                value={branchFilter}
+                onValueChange={(value) => {
+                  setBranchFilter(value);
+                  entriesPagination.setPage(1);
+                  linesPagination.setPage(1);
+                }}
+              >
                 <SelectTrigger className="h-9 w-full px-3 lg:w-48" aria-label="Filter by branch">
                   <SelectValue placeholder="All branches" />
                 </SelectTrigger>
@@ -478,7 +509,7 @@ export default function GeneralLedgerPage() {
                           </tr>
                         </thead>
                         <tbody>
-                          {filteredEntries.map((entry) => {
+                          {entriesPagination.pageItems.map((entry) => {
                             const entryLines = linesByEntry.get(entry.id) ?? [];
                             const total = entryLines.reduce(
                               (sum, line) => sum + Number(line.debit ?? 0),
@@ -535,6 +566,14 @@ export default function GeneralLedgerPage() {
                         </tbody>
                       </table>
                     </div>
+                    <TablePagination
+                      page={entriesPagination.page}
+                      pageSize={entriesPagination.pageSize}
+                      totalItems={entriesPagination.totalItems}
+                      onPageChange={entriesPagination.setPage}
+                      onPageSizeChange={entriesPagination.setPageSize}
+                      itemLabel="entries"
+                    />
                   </CardContent>
                 </Card>
               )}
@@ -563,7 +602,7 @@ export default function GeneralLedgerPage() {
                           </tr>
                         </thead>
                         <tbody>
-                          {filteredLines.map((line) => {
+                          {linesPagination.pageItems.map((line) => {
                             const entry = entryMap.get(line.entry_id);
                             const account = accountMap.get(line.account_id);
                             const costCentre = line.cost_centre_id
@@ -620,6 +659,14 @@ export default function GeneralLedgerPage() {
                         </tbody>
                       </table>
                     </div>
+                    <TablePagination
+                      page={linesPagination.page}
+                      pageSize={linesPagination.pageSize}
+                      totalItems={linesPagination.totalItems}
+                      onPageChange={linesPagination.setPage}
+                      onPageSizeChange={linesPagination.setPageSize}
+                      itemLabel="lines"
+                    />
                   </CardContent>
                 </Card>
               )}

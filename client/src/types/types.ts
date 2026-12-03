@@ -933,3 +933,57 @@ export interface GuardianReconcileReport {
   missing_primary_fee_payer: Array<{ student_id: string; admission_number: string; student_name: string }>;
   missing_primary_communication: Array<{ student_id: string; admission_number: string; student_name: string }>;
 }
+
+export type DemoRequestStatus = 'PENDING' | 'UNDER_REVIEW' | 'APPROVED' | 'REJECTED';
+
+export interface DemoRequest {
+  id: string;
+  reference_code: string;
+  first_name: string;
+  last_name: string;
+  email: string;
+  school_name: string;
+  role_title: string;
+  status: DemoRequestStatus;
+  assigned_specialist: string | null;
+  review_notes: string | null;
+  rejection_reason: string | null;
+  scheduled_for: string | null;
+  reviewed_by: string | null;
+  reviewed_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export type SchoolApprovalStatus =
+  | 'PENDING_APPROVAL'
+  | 'UNDER_REVIEW'
+  | 'CHANGES_REQUESTED'
+  | 'APPROVED'
+  | 'REJECTED';
+
+export interface SchoolApprovalRecord {
+  id: string;
+  tenant_id: string;
+  school_name: string;
+  school_slug: string;
+  school_code: string;
+  school_type: SchoolType;
+  requested_status: TenantStatus;
+  branch_count: number;
+  admin_name: string;
+  admin_email: string;
+  official_phone: string;
+  school_email: string;
+  county: string;
+  documents_count: number;
+  document_names: string[];
+  status: SchoolApprovalStatus;
+  reviewer_name: string | null;
+  review_notes: string | null;
+  rejection_reason: string | null;
+  submitted_by: string | null;
+  submitted_at: string;
+  reviewed_at: string | null;
+  updated_at: string;
+}

@@ -19,7 +19,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { ConfirmationDialog } from '@/components/ui/confirmation-dialog';
-import { Input } from '@/components/ui/input';
+import { FloatingInput } from '@/components/ui/floating-input';
 import { Label } from '@/components/ui/label';
 import {
   Select,
@@ -388,27 +388,22 @@ export default function CurriculaPage() {
             </DialogDescription>
           </DialogHeader>
           <form className="space-y-4" onSubmit={handleSubmit}>
+            <FloatingInput
+              id="curriculum-name"
+              label="Name"
+              value={form.name}
+              onChange={(e) => setForm((prev) => ({ ...prev, name: e.target.value }))}
+              autoComplete="off"
+            />
             <div className="space-y-2">
-              <Label htmlFor="curriculum-name">Name</Label>
-              <Input
-                id="curriculum-name"
-                className="px-3"
-                value={form.name}
-                onChange={(e) => setForm((prev) => ({ ...prev, name: e.target.value }))}
-                placeholder="e.g. Cambridge IGCSE"
-                autoComplete="off"
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="curriculum-code">Code</Label>
-              <Input
+              <FloatingInput
                 id="curriculum-code"
-                className="px-3 uppercase"
+                label="Code"
+                className="uppercase"
                 value={form.code}
                 onChange={(e) =>
                   setForm((prev) => ({ ...prev, code: e.target.value.toUpperCase() }))
                 }
-                placeholder="e.g. IGCSE"
                 autoComplete="off"
               />
               <p className="text-xs text-muted-foreground">

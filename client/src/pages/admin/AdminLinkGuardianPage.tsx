@@ -10,6 +10,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { FloatingInput } from '@/components/ui/floating-input';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
@@ -345,60 +346,53 @@ export default function AdminLinkGuardianPage() {
 
               <TabsContent value="new" className="mt-4 space-y-4">
                 <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                  <div className="space-y-1.5">
-                    <Label htmlFor="np-first">First name</Label>
-                    <Input
-                      id="np-first"
-                      value={firstName}
-                      onChange={(e) => setFirstName(e.target.value)}
-                      required={mode === 'new'}
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label htmlFor="np-last">Last name</Label>
-                    <Input
-                      id="np-last"
-                      value={lastName}
-                      onChange={(e) => setLastName(e.target.value)}
-                      required={mode === 'new'}
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label htmlFor="np-phone">Phone number</Label>
-                    <Input
-                      id="np-phone"
-                      value={phone}
-                      onChange={(e) => setPhone(e.target.value)}
-                      placeholder="+2547..."
-                      required={mode === 'new'}
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label htmlFor="np-email">Email address</Label>
-                    <Input
-                      id="np-email"
-                      type="email"
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      required={mode === 'new'}
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label htmlFor="np-occupation">Occupation</Label>
-                    <Input
-                      id="np-occupation"
-                      value={occupation}
-                      onChange={(e) => setOccupation(e.target.value)}
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label htmlFor="np-employer">Employer</Label>
-                    <Input
-                      id="np-employer"
-                      value={employer}
-                      onChange={(e) => setEmployer(e.target.value)}
-                    />
-                  </div>
+                  <FloatingInput
+                    id="np-first"
+                    label="First name"
+                    labelBgClassName="bg-card"
+                    value={firstName}
+                    onChange={(e) => setFirstName(e.target.value)}
+                    required={mode === 'new'}
+                  />
+                  <FloatingInput
+                    id="np-last"
+                    label="Last name"
+                    labelBgClassName="bg-card"
+                    value={lastName}
+                    onChange={(e) => setLastName(e.target.value)}
+                    required={mode === 'new'}
+                  />
+                  <FloatingInput
+                    id="np-phone"
+                    label="Phone number"
+                    labelBgClassName="bg-card"
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                    required={mode === 'new'}
+                  />
+                  <FloatingInput
+                    id="np-email"
+                    label="Email address"
+                    labelBgClassName="bg-card"
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    required={mode === 'new'}
+                  />
+                  <FloatingInput
+                    id="np-occupation"
+                    label="Occupation"
+                    labelBgClassName="bg-card"
+                    value={occupation}
+                    onChange={(e) => setOccupation(e.target.value)}
+                  />
+                  <FloatingInput
+                    id="np-employer"
+                    label="Employer"
+                    labelBgClassName="bg-card"
+                    value={employer}
+                    onChange={(e) => setEmployer(e.target.value)}
+                  />
                 </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="np-address">Address</Label>

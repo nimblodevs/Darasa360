@@ -4,6 +4,8 @@ import { Banknote, Building2, Eye, Receipt, Search, Smartphone, Wallet } from 'l
 import { EmptyState, LoadingBlock } from '@/components/common/EmptyState';
 import { ExportButton } from '@/components/common/ExportButton';
 import { PageHeader } from '@/components/common/PageHeader';
+import { TablePagination } from '@/components/common/TablePagination';
+import { usePagination } from '@/hooks/use-pagination';
 import {
   FinanceAccessDenied,
   FinanceErrorCard,
@@ -204,6 +206,8 @@ export default function FeePaymentsPage() {
     });
   }, [scopedPayments, branchFilter, methodFilter, search, invoiceMap, studentMap, entryMap]);
 
+  const paymentsPagination = usePagination(filteredPayments);
+
   const totals = useMemo(() => {
     const sumByMethod = (method: FeePaymentMethod) =>
       scopedPayments
@@ -327,7 +331,10 @@ export default function FeePaymentsPage() {
                 <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                 <Input
                   value={search}
-                  onChange={(event) => setSearch(event.target.value)}
+                  onChange={(event) => {
+                    setSearch(event.target.value);
+                    paymentsPagination.setPage(1);
+                  }}
                   placeholder="Search reference, invoice no., journal no. or student"
                   className="h-9 px-3 pl-9"
                   aria-label="Search fee payments"
@@ -335,7 +342,10 @@ export default function FeePaymentsPage() {
               </div>
               <Select
                 value={methodFilter}
-                onValueChange={(value) => setMethodFilter(value as 'all' | FeePaymentMethod)}
+                onValueChange={(value) => {
+                  setMethodFilter(value as 'all' | FeePaymentMethod);
+                  paymentsPagination.setPage(1);
+                }}
               >
                 <SelectTrigger className="h-9 w-full px-3 md:w-44" aria-label="Filter by payment method">
                   <SelectValue placeholder="All methods" />
@@ -349,7 +359,13 @@ export default function FeePaymentsPage() {
                   ))}
                 </SelectContent>
               </Select>
-              <Select value={branchFilter} onValueChange={setBranchFilter}>
+              <Select
+                value={branchFilter}
+                onValueChange={(value) => {
+                  setBranchFilter(value);
+                  paymentsPagination.setPage(1);
+                }}
+              >
                 <SelectTrigger className="h-9 w-full px-3 md:w-52" aria-label="Filter by branch">
                   <SelectValue placeholder="All branches" />
                 </SelectTrigger>
@@ -393,7 +409,7 @@ export default function FeePaymentsPage() {
                       </tr>
                     </thead>
                     <tbody>
-                      {filteredPayments.map((payment) => {
+                      {paymentsPagination.pageItems.map((payment) => {
                         const invoice = invoiceMap.get(payment.invoice_id);
                         const student = invoice ? studentMap.get(invoice.student_id) : undefined;
                         const entry = entryMap.get(payment.journal_entry_id);
@@ -459,6 +475,14 @@ export default function FeePaymentsPage() {
                     </tbody>
                   </table>
                 </div>
+                <TablePagination
+                  page={paymentsPagination.page}
+                  pageSize={paymentsPagination.pageSize}
+                  totalItems={paymentsPagination.totalItems}
+                  onPageChange={paymentsPagination.setPage}
+                  onPageSizeChange={paymentsPagination.setPageSize}
+                  itemLabel="payments"
+                />
               </CardContent>
             </Card>
           )}

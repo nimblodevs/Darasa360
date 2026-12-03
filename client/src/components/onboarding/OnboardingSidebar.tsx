@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import { BookOpen, GraduationCap, Layers, ShieldCheck } from 'lucide-react';
 import {
   OnboardingStepper,
@@ -47,7 +48,7 @@ export function OnboardingSidebar({
       />
 
       <div className="relative">
-        <div className="mb-7 flex items-center gap-3">
+        <Link to="/" className="mb-7 flex w-fit items-center gap-3 transition-opacity hover:opacity-90">
           <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-white/10 ring-1 ring-white/20">
             <BookOpen aria-hidden="true" className="size-5 text-mint-strong" />
           </span>
@@ -55,7 +56,7 @@ export function OnboardingSidebar({
             <p className="truncate text-sm font-semibold tracking-wide text-white">Darasa360°</p>
             <p className="truncate text-xs text-white/65">School onboarding workspace</p>
           </div>
-        </div>
+        </Link>
 
         <h1 className="max-w-xs text-2xl font-semibold tracking-tight text-balance text-white lg:text-[28px] lg:leading-tight">
           Let&apos;s set up your school

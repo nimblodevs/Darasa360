@@ -7,6 +7,8 @@ import { ExportButton } from '@/components/common/ExportButton';
 import type { ExportColumn } from '@/lib/export';
 import { EmptyState, LoadingBlock } from '@/components/common/EmptyState';
 import { StatusBadge } from '@/components/common/StatusBadge';
+import { TablePagination } from '@/components/common/TablePagination';
+import { usePagination } from '@/hooks/use-pagination';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -178,6 +180,8 @@ export default function EnrollmentsPage() {
       return haystack.includes(term);
     });
   }, [branchScoped, stateFilter, search, studentById]);
+
+  const enrollmentsPagination = usePagination(filteredEnrollments);
 
   const exportColumns = useMemo<ExportColumn<Enrollment>[]>(() => {
     const yearById = new Map(academicYears.map((year) => [year.id, year.name]));
@@ -538,7 +542,7 @@ export default function EnrollmentsPage() {
                       </tr>
                     </thead>
                     <tbody>
-                      {filteredEnrollments.map((enrollment) => {
+                      {enrollmentsPagination.pageItems.map((enrollment) => {
                         const student = studentById.get(enrollment.student_id);
                         return (
                           <tr
@@ -612,6 +616,14 @@ export default function EnrollmentsPage() {
                     </tbody>
                   </table>
                 </div>
+                <TablePagination
+                  page={enrollmentsPagination.page}
+                  pageSize={enrollmentsPagination.pageSize}
+                  totalItems={enrollmentsPagination.totalItems}
+                  onPageChange={enrollmentsPagination.setPage}
+                  onPageSizeChange={enrollmentsPagination.setPageSize}
+                  itemLabel="enrollments"
+                />
               </CardContent>
             </Card>
           )}

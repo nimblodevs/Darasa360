@@ -1,7 +1,10 @@
+import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { AlertOctagon, CheckCircle2, RefreshCw } from 'lucide-react';
 import { LoadingBlock } from '@/components/common/EmptyState';
 import { PageHeader } from '@/components/common/PageHeader';
+import { TablePagination } from '@/components/common/TablePagination';
+import { usePagination } from '@/hooks/use-pagination';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -32,6 +35,9 @@ export default function AdminWalletsReconcilePage() {
     enabled: canReconcile,
   });
 
+  const drifts = useMemo(() => data?.drifts ?? [], [data?.drifts]);
+  const pagination = usePagination(drifts);
+
   if (!canReconcile) {
     return (
       <WalletAccessDenied
@@ -55,7 +61,6 @@ export default function AdminWalletsReconcilePage() {
     }).format(d);
   };
 
-  const drifts = data?.drifts ?? [];
   const lastRunTime = formatRunTime(data?.checked_at);
 
   return (
@@ -128,7 +133,7 @@ export default function AdminWalletsReconcilePage() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {drifts.map((row) => (
+                  {pagination.pageItems.map((row) => (
                     <TableRow key={row.wallet_id}>
                       <TableCell className="font-mono text-xs">{row.wallet_id}</TableCell>
                       <TableCell className="font-medium">{row.guardian_name}</TableCell>
@@ -149,6 +154,15 @@ export default function AdminWalletsReconcilePage() {
                 </TableBody>
               </Table>
             </div>
+            <TablePagination
+              page={pagination.page}
+              pageSize={pagination.pageSize}
+              totalItems={pagination.totalItems}
+              onPageChange={pagination.setPage}
+              onPageSizeChange={pagination.setPageSize}
+              itemLabel="discrepancies"
+              className="px-5"
+            />
           </Card>
         </div>
       )}

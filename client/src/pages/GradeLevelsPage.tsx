@@ -4,6 +4,8 @@ import { Pencil, Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { PageHeader } from '@/components/common/PageHeader';
 import { EmptyState, LoadingBlock } from '@/components/common/EmptyState';
+import { TablePagination } from '@/components/common/TablePagination';
+import { usePagination } from '@/hooks/use-pagination';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import {
@@ -16,7 +18,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { ConfirmationDialog } from '@/components/ui/confirmation-dialog';
-import { Input } from '@/components/ui/input';
+import { FloatingInput } from '@/components/ui/floating-input';
 import { Label } from '@/components/ui/label';
 import {
   Select,
@@ -116,6 +118,8 @@ export default function GradeLevelsPage() {
       ),
     [gradeLevels, branchFilter, curriculumFilter]
   );
+
+  const levelsPagination = usePagination(filteredLevels);
 
   const curriculumName = useCallback(
     (curriculumId: string) =>
@@ -417,7 +421,7 @@ export default function GradeLevelsPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredLevels.map((level) => (
+                  {levelsPagination.pageItems.map((level) => (
                     <tr key={level.id} className="border-b border-border/60 last:border-0">
                       <td className="whitespace-nowrap px-5 py-3 font-medium text-foreground">
                         {level.name}
@@ -464,6 +468,14 @@ export default function GradeLevelsPage() {
                 </tbody>
               </table>
             </div>
+            <TablePagination
+              page={levelsPagination.page}
+              pageSize={levelsPagination.pageSize}
+              totalItems={levelsPagination.totalItems}
+              onPageChange={levelsPagination.setPage}
+              onPageSizeChange={levelsPagination.setPageSize}
+              itemLabel="grade levels"
+            />
           </CardContent>
         </Card>
       ) : null}
@@ -525,33 +537,25 @@ export default function GradeLevelsPage() {
                 </SelectContent>
               </Select>
             </div>
-            <div className="space-y-2">
-              <Label htmlFor="grade-level-name">Name</Label>
-              <Input
-                id="grade-level-name"
-                className="px-3"
-                value={form.name}
-                onChange={(event) =>
-                  setForm((prev) => ({ ...prev, name: event.target.value }))
-                }
-                placeholder="e.g. Year 7"
-                autoComplete="off"
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="grade-level-sequence">Sequence order</Label>
-              <Input
-                id="grade-level-sequence"
-                className="px-3"
-                type="number"
-                step="1"
-                value={form.sequence_order}
-                onChange={(event) =>
-                  setForm((prev) => ({ ...prev, sequence_order: event.target.value }))
-                }
-                placeholder="1"
-              />
-            </div>
+            <FloatingInput
+              id="grade-level-name"
+              label="Name"
+              value={form.name}
+              onChange={(event) =>
+                setForm((prev) => ({ ...prev, name: event.target.value }))
+              }
+              autoComplete="off"
+            />
+            <FloatingInput
+              id="grade-level-sequence"
+              label="Sequence order"
+              type="number"
+              step="1"
+              value={form.sequence_order}
+              onChange={(event) =>
+                setForm((prev) => ({ ...prev, sequence_order: event.target.value }))
+              }
+            />
             <DialogFooter className="gap-2">
               <DialogClose asChild>
                 <Button

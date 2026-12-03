@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { ChevronLeft, ChevronRight, Search, ShieldCheck } from 'lucide-react';
+import { Search, ShieldCheck } from 'lucide-react';
 import { EmptyState, LoadingBlock } from '@/components/common/EmptyState';
 import { PageHeader } from '@/components/common/PageHeader';
+import { TablePagination } from '@/components/common/TablePagination';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -20,12 +21,11 @@ import {
 import { MoneyDisplay } from '@/components/wallets/MoneyDisplay';
 import { WalletAccessDenied } from '@/components/wallets/WalletAccessDenied';
 import { useWorkspace } from '@/contexts/WorkspaceContext';
+import type { PageSizeOption } from '@/hooks/use-pagination';
 import { useSchoolSettings } from '@/hooks/use-school-settings';
 import { fetchAdminWallets } from '@/lib/api';
 import { getWalletErrorMessage } from '@/lib/wallet-errors';
 import { walletKeys } from '@/lib/wallet-keys';
-
-const PAGE_SIZE = 25;
 
 function parseMajorToCents(raw: string): number | null {
   const cleaned = raw.trim().replace(/,/g, '');
@@ -48,6 +48,7 @@ export default function AdminWalletsPage() {
   const [maxMajor, setMaxMajor] = useState('');
   const [lowBalanceOnly, setLowBalanceOnly] = useState(false);
   const [pageIndex, setPageIndex] = useState(0);
+  const [pageSize, setPageSize] = useState<PageSizeOption>(25);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -65,8 +66,8 @@ export default function AdminWalletsPage() {
     minBalanceCents,
     maxBalanceCents,
     lowBalanceOnly,
-    limit: PAGE_SIZE,
-    offset: pageIndex * PAGE_SIZE,
+    limit: pageSize,
+    offset: pageIndex * pageSize,
   };
 
   const { data, isLoading, isError, error, refetch } = useQuery({
@@ -118,7 +119,6 @@ export default function AdminWalletsPage() {
 
   const items = data?.items ?? [];
   const totalCount = data?.total_count ?? 0;
-  const totalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE));
 
   const formatLastTx = (iso: string | null) => {
     if (!iso) return '—';
@@ -310,34 +310,18 @@ export default function AdminWalletsPage() {
             </Table>
           </div>
 
-          <div className="flex items-center justify-between gap-3 border-t border-border/60 px-5 py-3">
-            <p className="text-xs text-muted-foreground">
-              Showing {pageIndex * PAGE_SIZE + 1}–{Math.min((pageIndex + 1) * PAGE_SIZE, totalCount)} of{' '}
-              {totalCount}
-            </p>
-            <div className="flex items-center gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={pageIndex === 0}
-                onClick={() => setPageIndex((p) => Math.max(0, p - 1))}
-              >
-                <ChevronLeft className="h-4 w-4" />
-                Previous
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={pageIndex + 1 >= totalPages}
-                onClick={() => setPageIndex((p) => p + 1)}
-              >
-                Next
-                <ChevronRight className="h-4 w-4" />
-              </Button>
-            </div>
-          </div>
+          <TablePagination
+            page={pageIndex + 1}
+            pageSize={pageSize}
+            totalItems={totalCount}
+            onPageChange={(nextPage) => setPageIndex(Math.max(0, nextPage - 1))}
+            onPageSizeChange={(nextSize) => {
+              setPageSize(nextSize);
+              setPageIndex(0);
+            }}
+            itemLabel="wallets"
+            className="px-5"
+          />
         </Card>
       )}
     </div>

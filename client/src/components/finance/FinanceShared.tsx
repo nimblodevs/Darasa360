@@ -2,6 +2,8 @@ import type { LucideIcon } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { PageHeader } from '@/components/common/PageHeader';
 import { StatusBadge } from '@/components/common/StatusBadge';
+import { TablePagination } from '@/components/common/TablePagination';
+import { usePagination } from '@/hooks/use-pagination';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import {
@@ -112,6 +114,7 @@ export function JournalEntryDetailDialog({
   reversalEntry?: JournalEntry | null;
   onClose: () => void;
 }) {
+  const linesPagination = usePagination(lines);
   const debitTotal = lines.reduce((sum, line) => sum + Number(line.debit ?? 0), 0);
   const creditTotal = lines.reduce((sum, line) => sum + Number(line.credit ?? 0), 0);
   const period = entry ? periodMap.get(entry.period_id) : undefined;
@@ -184,7 +187,7 @@ export function JournalEntryDetailDialog({
                       </td>
                     </tr>
                   ) : (
-                    lines.map((line) => {
+                    linesPagination.pageItems.map((line) => {
                       const account = accountMap.get(line.account_id);
                       const costCentre = line.cost_centre_id
                         ? costCentreMap.get(line.cost_centre_id)
@@ -233,6 +236,15 @@ export function JournalEntryDetailDialog({
                 ) : null}
               </table>
             </div>
+            <TablePagination
+              page={linesPagination.page}
+              pageSize={linesPagination.pageSize}
+              totalItems={linesPagination.totalItems}
+              onPageChange={linesPagination.setPage}
+              onPageSizeChange={linesPagination.setPageSize}
+              itemLabel="lines"
+              className="rounded-sm border border-border px-3"
+            />
 
             <DialogFooter>
               <Button variant="outline" size="sm" onClick={onClose}>

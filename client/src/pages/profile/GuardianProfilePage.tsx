@@ -8,7 +8,7 @@ import { PageHeader } from '@/components/common/PageHeader';
 import { WalletAccessDenied } from '@/components/wallets/WalletAccessDenied';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Input } from '@/components/ui/input';
+import { FloatingInput } from '@/components/ui/floating-input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { useWorkspace } from '@/contexts/WorkspaceContext';
@@ -178,62 +178,53 @@ export default function GuardianProfilePage() {
             className="space-y-4"
           >
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-              <div className="space-y-1.5">
-                <Label htmlFor="gp-first">First name</Label>
-                <Input
-                  id="gp-first"
-                  value={firstName}
-                  onChange={(e) => setFirstName(e.target.value)}
-                  required
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="gp-last">Last name</Label>
-                <Input
-                  id="gp-last"
-                  value={lastName}
-                  onChange={(e) => setLastName(e.target.value)}
-                  required
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="gp-phone">Phone number</Label>
-                <Input
-                  id="gp-phone"
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                  placeholder="+2547..."
-                  required
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="gp-email">Email address</Label>
-                <Input
-                  id="gp-email"
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  required
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="gp-occupation">Occupation</Label>
-                <Input
-                  id="gp-occupation"
-                  value={occupation}
-                  onChange={(e) => setOccupation(e.target.value)}
-                  placeholder="e.g. Civil Engineer"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="gp-employer">Employer</Label>
-                <Input
-                  id="gp-employer"
-                  value={employer}
-                  onChange={(e) => setEmployer(e.target.value)}
-                  placeholder="e.g. Kenya Urban Roads Authority"
-                />
-              </div>
+              <FloatingInput
+                id="gp-first"
+                label="First name"
+                labelBgClassName="bg-card"
+                value={firstName}
+                onChange={(e) => setFirstName(e.target.value)}
+                required
+              />
+              <FloatingInput
+                id="gp-last"
+                label="Last name"
+                labelBgClassName="bg-card"
+                value={lastName}
+                onChange={(e) => setLastName(e.target.value)}
+                required
+              />
+              <FloatingInput
+                id="gp-phone"
+                label="Phone number"
+                labelBgClassName="bg-card"
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                required
+              />
+              <FloatingInput
+                id="gp-email"
+                label="Email address"
+                labelBgClassName="bg-card"
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                required
+              />
+              <FloatingInput
+                id="gp-occupation"
+                label="Occupation"
+                labelBgClassName="bg-card"
+                value={occupation}
+                onChange={(e) => setOccupation(e.target.value)}
+              />
+              <FloatingInput
+                id="gp-employer"
+                label="Employer"
+                labelBgClassName="bg-card"
+                value={employer}
+                onChange={(e) => setEmployer(e.target.value)}
+              />
             </div>
 
             <div className="space-y-1.5">

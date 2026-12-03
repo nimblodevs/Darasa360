@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import LoginPage from './pages/LoginPage';
 import ResetPasswordPage from './pages/ResetPasswordPage';
+import DemoStatusPage from './pages/DemoStatusPage';
 import DashboardPage from './pages/DashboardPage';
 import OrganizationPage from './pages/OrganizationPage';
 import OnboardSchoolPage from './pages/OnboardSchoolPage';
@@ -40,6 +41,8 @@ import AdminStudentGuardiansPage from './pages/admin/AdminStudentGuardiansPage';
 import AdminLinkGuardianPage from './pages/admin/AdminLinkGuardianPage';
 import AdminParentsPage from './pages/admin/AdminParentsPage';
 import AdminParentDetailPage from './pages/admin/AdminParentDetailPage';
+import AdminDemoRequestsPage from './pages/admin/AdminDemoRequestsPage';
+import AdminSchoolApprovalsPage from './pages/admin/AdminSchoolApprovalsPage';
 
 export interface RouteConfig {
   name: string;
@@ -54,12 +57,15 @@ export interface RouteConfig {
 export const routes: RouteConfig[] = [
   { name: 'Login', path: '/login', element: <LoginPage />, public: true },
   { name: 'Reset Password', path: '/reset-password', element: <ResetPasswordPage />, public: true },
+  { name: 'Demo Status', path: '/demo/status', element: <DemoStatusPage />, public: true },
   { name: 'Dashboard', path: '/', element: <DashboardPage /> },
   { name: 'Organization', path: '/organization', element: <OrganizationPage /> },
   { name: 'School Profile', path: '/school-profile', element: <SchoolProfilePage /> },
   { name: 'Document Preview', path: '/documents/preview', element: <DocumentPreviewPage />, visible: false },
   { name: 'School Directory', path: '/schools', element: <SchoolsPage />, platformOnly: true },
   { name: 'Onboard School', path: '/onboard', element: <OnboardSchoolPage />, platformOnly: true },
+  { name: 'School Approvals', path: '/admin/school-approvals', element: <AdminSchoolApprovalsPage />, platformOnly: true },
+  { name: 'Demo Requests', path: '/admin/demo-requests', element: <AdminDemoRequestsPage />, platformOnly: true },
   { name: 'Users', path: '/users', element: <UsersPage /> },
   { name: 'Roles', path: '/roles', element: <RolesPage /> },
   { name: 'Curricula', path: '/curricula', element: <CurriculaPage /> },

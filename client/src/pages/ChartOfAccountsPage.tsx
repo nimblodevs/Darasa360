@@ -5,6 +5,8 @@ import { EmptyState, LoadingBlock } from '@/components/common/EmptyState';
 import { ExportButton } from '@/components/common/ExportButton';
 import { PageHeader } from '@/components/common/PageHeader';
 import { StatusBadge } from '@/components/common/StatusBadge';
+import { TablePagination } from '@/components/common/TablePagination';
+import { usePagination } from '@/hooks/use-pagination';
 import {
   FinanceAccessDenied,
   FinanceErrorCard,
@@ -229,6 +231,9 @@ export default function ChartOfAccountsPage() {
       .sort((a, b) => b.entry.entry_date.localeCompare(a.entry.entry_date));
   }, [inspectedAccount, lines, entryMap]);
 
+  const rowsPagination = usePagination(filteredRows);
+  const inspectedLinesPagination = usePagination(inspectedLines);
+
   if (!hasAccess) {
     return <FinanceAccessDenied title="Chart of accounts" />;
   }
@@ -307,7 +312,10 @@ export default function ChartOfAccountsPage() {
           <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
             <Tabs
               value={typeFilter}
-              onValueChange={(value) => setTypeFilter(value as 'ALL' | AccountType)}
+              onValueChange={(value) => {
+                setTypeFilter(value as 'ALL' | AccountType);
+                rowsPagination.setPage(1);
+              }}
             >
               <TabsList className="flex-wrap">
                 {ACCOUNT_TYPES.map((type) => (
@@ -321,7 +329,10 @@ export default function ChartOfAccountsPage() {
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
               <Input
                 value={search}
-                onChange={(event) => setSearch(event.target.value)}
+                onChange={(event) => {
+                  setSearch(event.target.value);
+                  rowsPagination.setPage(1);
+                }}
                 placeholder="Search code or account name"
                 className="h-9 px-3 pl-9"
                 aria-label="Search accounts"
@@ -353,7 +364,7 @@ export default function ChartOfAccountsPage() {
                       </tr>
                     </thead>
                     <tbody>
-                      {filteredRows.map((row) => (
+                      {rowsPagination.pageItems.map((row) => (
                         <tr
                           key={row.id}
                           className="border-b border-border/60 transition-colors last:border-0 hover:bg-muted/50"
@@ -392,7 +403,10 @@ export default function ChartOfAccountsPage() {
                               className="h-8 w-8"
                               title="View account activity"
                               aria-label={`View activity for ${row.code} ${row.name}`}
-                              onClick={() => setInspectAccountId(row.id)}
+                              onClick={() => {
+                                setInspectAccountId(row.id);
+                                inspectedLinesPagination.setPage(1);
+                              }}
                             >
                               <Eye className="h-4 w-4" />
                             </Button>
@@ -402,6 +416,14 @@ export default function ChartOfAccountsPage() {
                     </tbody>
                   </table>
                 </div>
+                <TablePagination
+                  page={rowsPagination.page}
+                  pageSize={rowsPagination.pageSize}
+                  totalItems={rowsPagination.totalItems}
+                  onPageChange={rowsPagination.setPage}
+                  onPageSizeChange={rowsPagination.setPageSize}
+                  itemLabel="accounts"
+                />
               </CardContent>
             </Card>
           )}
@@ -433,43 +455,54 @@ export default function ChartOfAccountsPage() {
               No journal lines have posted to this account in the current scope.
             </p>
           ) : (
-            <div className="w-full overflow-x-auto rounded-sm border border-border">
-              <table className="w-full min-w-max text-sm">
-                <thead>
-                  <tr className="border-b border-border bg-muted/40 text-left text-xs uppercase tracking-[0.14em] text-muted-foreground">
-                    <th className="whitespace-nowrap px-3 py-2.5 font-medium">Date</th>
-                    <th className="whitespace-nowrap px-3 py-2.5 font-medium">Entry no.</th>
-                    <th className="whitespace-nowrap px-3 py-2.5 font-medium">Description</th>
-                    <th className="whitespace-nowrap px-3 py-2.5 text-right font-medium">Debit</th>
-                    <th className="whitespace-nowrap px-3 py-2.5 text-right font-medium">Credit</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {inspectedLines.map(({ line, entry }) => (
-                    <tr key={line.id} className="border-b border-border/60 last:border-0">
-                      <td className="tabular whitespace-nowrap px-3 py-2.5 text-muted-foreground">
-                        {formatDate(entry.entry_date)}
-                      </td>
-                      <td className="whitespace-nowrap px-3 py-2.5 font-mono text-xs font-medium text-foreground">
-                        {entry.entry_no}
-                      </td>
-                      <td className="max-w-xs truncate px-3 py-2.5 text-foreground">
-                        {line.memo || entry.description}
-                      </td>
-                      <td className="tabular whitespace-nowrap px-3 py-2.5 text-right text-foreground">
-                        {Number(line.debit) > 0
-                          ? formatCurrency(line.debit, baseCurrency)
-                          : '—'}
-                      </td>
-                      <td className="tabular whitespace-nowrap px-3 py-2.5 text-right text-foreground">
-                        {Number(line.credit) > 0
-                          ? formatCurrency(line.credit, baseCurrency)
-                          : '—'}
-                      </td>
+            <div className="space-y-3">
+              <div className="w-full overflow-x-auto rounded-sm border border-border">
+                <table className="w-full min-w-max text-sm">
+                  <thead>
+                    <tr className="border-b border-border bg-muted/40 text-left text-xs uppercase tracking-[0.14em] text-muted-foreground">
+                      <th className="whitespace-nowrap px-3 py-2.5 font-medium">Date</th>
+                      <th className="whitespace-nowrap px-3 py-2.5 font-medium">Entry no.</th>
+                      <th className="whitespace-nowrap px-3 py-2.5 font-medium">Description</th>
+                      <th className="whitespace-nowrap px-3 py-2.5 text-right font-medium">Debit</th>
+                      <th className="whitespace-nowrap px-3 py-2.5 text-right font-medium">Credit</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {inspectedLinesPagination.pageItems.map(({ line, entry }) => (
+                      <tr key={line.id} className="border-b border-border/60 last:border-0">
+                        <td className="tabular whitespace-nowrap px-3 py-2.5 text-muted-foreground">
+                          {formatDate(entry.entry_date)}
+                        </td>
+                        <td className="whitespace-nowrap px-3 py-2.5 font-mono text-xs font-medium text-foreground">
+                          {entry.entry_no}
+                        </td>
+                        <td className="max-w-xs truncate px-3 py-2.5 text-foreground">
+                          {line.memo || entry.description}
+                        </td>
+                        <td className="tabular whitespace-nowrap px-3 py-2.5 text-right text-foreground">
+                          {Number(line.debit) > 0
+                            ? formatCurrency(line.debit, baseCurrency)
+                            : '—'}
+                        </td>
+                        <td className="tabular whitespace-nowrap px-3 py-2.5 text-right text-foreground">
+                          {Number(line.credit) > 0
+                            ? formatCurrency(line.credit, baseCurrency)
+                            : '—'}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <TablePagination
+                page={inspectedLinesPagination.page}
+                pageSize={inspectedLinesPagination.pageSize}
+                totalItems={inspectedLinesPagination.totalItems}
+                onPageChange={inspectedLinesPagination.setPage}
+                onPageSizeChange={inspectedLinesPagination.setPageSize}
+                itemLabel="lines"
+                className="rounded-sm border border-border px-3"
+              />
             </div>
           )}
 

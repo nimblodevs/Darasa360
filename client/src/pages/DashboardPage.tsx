@@ -46,6 +46,7 @@ import {
 import { PageHeader } from '@/components/common/PageHeader';
 import { LoadingBlock } from '@/components/common/EmptyState';
 import { StatusBadge, INVOICE_STATUS_TONE } from '@/components/common/StatusBadge';
+import { TablePagination } from '@/components/common/TablePagination';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -105,11 +106,19 @@ const INVOICE_STATUSES: InvoiceStatus[] = [
 
 const STUDENT_STATUSES: StudentStatus[] = [
   'ACTIVE',
+  'GRADUATED',
   'APPLICANT',
   'TRANSFERRED',
-  'GRADUATED',
   'WITHDRAWN',
 ];
+
+const STUDENT_STATUS_COLOR: Record<StudentStatus, string> = {
+  ACTIVE: 'var(--color-chart-1)',
+  GRADUATED: 'var(--color-chart-2)',
+  APPLICANT: 'var(--color-chart-3)',
+  TRANSFERRED: 'var(--color-chart-4)',
+  WITHDRAWN: 'var(--color-muted-foreground)',
+};
 
 const EMPTY_STUDENTS: Student[] = [];
 const EMPTY_CLASSROOMS: Classroom[] = [];
@@ -125,6 +134,7 @@ function KpiCard({
   icon: Icon,
   hintIcon: HintIcon,
   tone = 'default',
+  to,
 }: {
   label: string;
   value: string;
@@ -132,13 +142,16 @@ function KpiCard({
   icon: LucideIcon;
   hintIcon?: LucideIcon;
   tone?: 'default' | 'featured' | 'warning';
+  to?: string;
 }) {
   const featured = tone === 'featured';
   const warning = tone === 'warning';
 
-  return (
+  const card = (
     <Card
       className={`album-card group relative h-full overflow-hidden rounded-2xl border-border/70 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg ${
+        to ? 'cursor-pointer ' : ''
+      }${
         featured
           ? 'border-forest-dark bg-gradient-to-br from-forest-dark to-forest text-on-forest shadow-md shadow-forest/10'
           : 'bg-card'
@@ -197,6 +210,19 @@ function KpiCard({
       </CardContent>
     </Card>
   );
+
+  if (to) {
+    return (
+      <Link
+        to={to}
+        className="block h-full rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+      >
+        {card}
+      </Link>
+    );
+  }
+
+  return card;
 }
 
 export default function DashboardPage() {
@@ -338,7 +364,7 @@ export default function DashboardPage() {
     data: filteredInvoices,
     columns,
     state: { sorting },
-    initialState: { pagination: { pageSize: 6 } },
+    initialState: { pagination: { pageSize: 25 } },
     onSortingChange: setSorting,
     getCoreRowModel: getCoreRowModel(),
     getPaginationRowModel: getPaginationRowModel(),
@@ -420,11 +446,20 @@ export default function DashboardPage() {
 
   const studentStatusData = useMemo(
     () =>
-      STUDENT_STATUSES.map((status) => ({
-        key: status,
-        status: STUDENT_STATUS_LABEL[status],
-        count: scopedStudents.filter((student) => student.status === status).length,
-      })).filter((row) => row.count > 0),
+      STUDENT_STATUSES.map((status) => {
+        const count = scopedStudents.filter((student) => student.status === status).length;
+        const share =
+          scopedStudents.length > 0 ? Math.round((count / scopedStudents.length) * 100) : 0;
+        return {
+          key: status,
+          status: STUDENT_STATUS_LABEL[status],
+          count,
+          share,
+          color: STUDENT_STATUS_COLOR[status],
+        };
+      }).filter(
+        (row) => row.key === 'ACTIVE' || row.key === 'GRADUATED' || row.count > 0
+      ),
     [scopedStudents]
   );
   const collectionData = [
@@ -574,6 +609,7 @@ export default function DashboardPage() {
           icon={Users}
           hintIcon={studentsInsightIcon}
           tone="featured"
+          to="/students"
         />
         <KpiCard
           label="Classrooms"
@@ -581,6 +617,7 @@ export default function DashboardPage() {
           hint={classroomsInsight}
           icon={DoorOpen}
           hintIcon={classroomsInsightIcon}
+          to="/classrooms"
         />
         <KpiCard
           label="Fees billed"
@@ -588,6 +625,7 @@ export default function DashboardPage() {
           hint={feesBilledInsight}
           icon={Receipt}
           hintIcon={feesBilledInsightIcon}
+          to="/invoices"
         />
         <KpiCard
           label="Outstanding"
@@ -596,84 +634,101 @@ export default function DashboardPage() {
           icon={Wallet}
           hintIcon={outstandingInsightIcon}
           tone={overdue > 0 ? 'warning' : 'default'}
+          to="/invoices"
         />
       </div>
 
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
-        <Card className="album-card overflow-hidden rounded-2xl border-border/70 xl:col-span-3">
-          <CardHeader className="p-5 pb-2">
-            <CardTitle className="text-base">Student counts</CardTitle>
-            <p className="text-sm text-muted-foreground">Enrollment status across this school.</p>
-          </CardHeader>
-          <CardContent className="px-5 pb-5">
-            {studentStatusData.length === 0 ? (
-              <p className="py-12 text-center text-sm text-muted-foreground">
-                No students recorded for this scope yet.
-              </p>
-            ) : (
-              <>
-                <div className="relative">
-                  <ResponsiveContainer width="100%" height={128}>
-                    <PieChart>
-                      <Pie
-                        data={studentStatusData}
-                        dataKey="count"
-                        nameKey="status"
-                        innerRadius={42}
-                        outerRadius={56}
-                        paddingAngle={2}
-                        stroke="none"
-                      >
-                        {studentStatusData.map((entry) => (
-                          <Cell
-                            key={entry.key}
-                            fill={CHART_COLORS[STUDENT_STATUSES.indexOf(entry.key)]}
-                          />
-                        ))}
-                      </Pie>
-                      <Tooltip
-                        formatter={(value) => [
-                          typeof value === 'number' ? value : 0,
-                          'Students',
-                        ]}
-                        contentStyle={{
-                          background: 'var(--color-popover)',
-                          border: '1px solid var(--color-border)',
-                          borderRadius: 8,
-                          fontSize: 12,
-                          color: 'var(--color-popover-foreground)',
-                        }}
-                        itemStyle={{ color: 'var(--color-popover-foreground)' }}
-                      />
-                    </PieChart>
-                  </ResponsiveContainer>
-                  <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
-                    <span className="tabular text-xl font-bold text-foreground">
-                      {scopedStudents.length.toLocaleString()}
-                    </span>
-                    <span className="text-xs text-muted-foreground">Total students</span>
-                  </div>
-                </div>
-                <div className="grid grid-cols-2 gap-x-3 gap-y-2">
-                  {studentStatusData.map((entry) => (
-                    <div key={entry.key} className="flex items-center justify-between gap-2 text-xs">
-                      <span className="flex min-w-0 items-center gap-2 text-muted-foreground">
-                        <span
-                          className="h-2 w-2 shrink-0 rounded-full"
-                          style={{
-                            backgroundColor: CHART_COLORS[STUDENT_STATUSES.indexOf(entry.key)],
+        <Link
+          to="/students"
+          className="group block h-full rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 xl:col-span-3"
+        >
+          <Card className="album-card flex h-full cursor-pointer flex-col overflow-hidden rounded-2xl border-border/70 transition-all duration-200 group-hover:-translate-y-0.5 group-hover:shadow-lg">
+            <CardHeader className="p-5 pb-2">
+              <CardTitle className="text-base">Student counts</CardTitle>
+              <p className="text-sm text-muted-foreground">Enrollment status across this school.</p>
+            </CardHeader>
+            <CardContent className="flex flex-1 flex-col px-5 pb-5">
+              {scopedStudents.length === 0 ? (
+                <p className="py-12 text-center text-sm text-muted-foreground">
+                  No students recorded for this scope yet.
+                </p>
+              ) : (
+                <div className="flex flex-1 flex-col">
+                  <div className="relative">
+                    <ResponsiveContainer width="100%" height={128}>
+                      <PieChart>
+                        <Pie
+                          data={studentStatusData.filter((entry) => entry.count > 0)}
+                          dataKey="count"
+                          nameKey="status"
+                          innerRadius={42}
+                          outerRadius={56}
+                          paddingAngle={2}
+                          stroke="none"
+                        >
+                          {studentStatusData
+                            .filter((entry) => entry.count > 0)
+                            .map((entry) => (
+                              <Cell key={entry.key} fill={entry.color} />
+                            ))}
+                        </Pie>
+                        <Tooltip
+                          formatter={(value) => [
+                            typeof value === 'number' ? formatNumber(value) : '0',
+                            'Students',
+                          ]}
+                          contentStyle={{
+                            background: 'var(--color-popover)',
+                            border: '1px solid var(--color-border)',
+                            borderRadius: 8,
+                            fontSize: 12,
+                            color: 'var(--color-popover-foreground)',
                           }}
+                          itemStyle={{ color: 'var(--color-popover-foreground)' }}
                         />
-                        <span className="truncate">{entry.status}</span>
+                      </PieChart>
+                    </ResponsiveContainer>
+                    <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
+                      <span className="tabular tabular-nums text-xl font-bold text-foreground">
+                        {formatNumber(scopedStudents.length)}
                       </span>
-                      <span className="tabular font-medium text-foreground">{entry.count}</span>
+                      <span className="text-xs text-muted-foreground">Total students</span>
                     </div>
-                  ))}
+                  </div>
+                  <div className="mt-2 flex flex-1 flex-col divide-y divide-border/60">
+                    {studentStatusData.map((entry) => (
+                      <div
+                        key={entry.key}
+                        className="flex items-center justify-between gap-3 py-2.5 first:pt-1.5 last:pb-0"
+                      >
+                        <span className="flex min-w-0 items-center gap-2.5">
+                          <span
+                            aria-hidden="true"
+                            className="h-3 w-1 shrink-0 rounded-full"
+                            style={{ backgroundColor: entry.color }}
+                          />
+                          <span className="truncate text-xs font-medium text-foreground">
+                            {entry.status}
+                          </span>
+                        </span>
+                        <span className="flex shrink-0 items-baseline gap-2.5">
+                          <span className="tabular tabular-nums text-xs text-muted-foreground">
+                            {entry.share}%
+                          </span>
+                          <span className="tabular tabular-nums text-sm font-semibold text-foreground">
+                            {formatNumber(entry.count)}
+                          </span>
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                
                 </div>
-              </>
-            )}
-          </CardContent>
-        </Card>
+              )}
+            </CardContent>
+          </Card>
+        </Link>
 
         <Card className="album-card overflow-hidden rounded-2xl border-border/70 xl:col-span-6">
           <CardHeader className="p-5 pb-2">
@@ -736,98 +791,104 @@ export default function DashboardPage() {
           </CardContent>
         </Card>
 
-        <Card className="album-card overflow-hidden rounded-2xl border-border/70 xl:col-span-3">
-          <CardHeader className="p-5 pb-2">
-            <CardTitle className="text-base">Fee collection</CardTitle>
-            <p className="text-sm text-muted-foreground">Collected against outstanding balances.</p>
-          </CardHeader>
-          <CardContent className="px-5 pb-5">
-            {collectionData.length === 0 ? (
-              <p className="py-12 text-center text-sm text-muted-foreground">
-                No fee activity recorded for this scope yet.
-              </p>
-            ) : (
-              <>
-                <div className="relative">
-                  <ResponsiveContainer width="100%" height={128}>
-                    <PieChart>
-                      <Pie
-                        data={collectionData}
-                        dataKey="amount"
-                        nameKey="status"
-                        innerRadius={42}
-                        outerRadius={56}
-                        paddingAngle={2}
-                        stroke="none"
-                      >
-                        {collectionData.map((entry) => (
-                          <Cell
-                            key={entry.status}
-                            fill={entry.status === 'Collected' ? CHART_COLORS[0] : CHART_COLORS[1]}
-                          />
-                        ))}
-                      </Pie>
-                      <Tooltip
-                        formatter={(value) =>
-                          formatCurrency(
-                            typeof value === 'number' || typeof value === 'string' ? value : 0,
-                            displayCurrency
-                          )
-                        }
-                        contentStyle={{
-                          background: 'var(--color-popover)',
-                          border: '1px solid var(--color-border)',
-                          borderRadius: 8,
-                          fontSize: 12,
-                          color: 'var(--color-popover-foreground)',
-                        }}
-                        itemStyle={{ color: 'var(--color-popover-foreground)' }}
-                      />
-                    </PieChart>
-                  </ResponsiveContainer>
-                  <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
-                    <span className="tabular text-xl font-bold text-foreground">
-                      {collectionRate}%
-                    </span>
-                    <span className="text-xs text-muted-foreground">Collected</span>
-                  </div>
-                </div>
-                <div className="space-y-2.5">
-                  {[
-                    { label: 'Collected', value: collected, color: CHART_COLORS[0] },
-                    { label: 'Outstanding', value: receivable, color: CHART_COLORS[1] },
-                    { label: 'Total billed', value: billed, color: null },
-                  ].map((item) => (
-                    <div
-                      key={item.label}
-                      className={
-                        item.color === null
-                          ? 'flex items-center justify-between gap-3 border-t border-border/60 pt-2.5 text-xs'
-                          : 'flex items-center justify-between gap-3 text-xs'
-                      }
-                    >
-                      <span className="flex min-w-0 items-center gap-2 text-muted-foreground">
-                        <span
-                          aria-hidden="true"
-                          className={
-                            item.color
-                              ? 'h-2 w-2 shrink-0 rounded-full'
-                              : 'h-2 w-2 shrink-0 rounded-full bg-transparent'
+        <Link
+          to="/finance/payments"
+          className="group block h-full rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 xl:col-span-3"
+        >
+          <Card className="album-card flex h-full cursor-pointer flex-col overflow-hidden rounded-2xl border-border/70 transition-all duration-200 group-hover:-translate-y-0.5 group-hover:shadow-lg">
+            <CardHeader className="p-5 pb-2">
+              <CardTitle className="text-base">Fee collection</CardTitle>
+              <p className="text-sm text-muted-foreground">Collected against outstanding balances.</p>
+            </CardHeader>
+            <CardContent className="flex flex-1 flex-col px-5 pb-5">
+              {collectionData.length === 0 ? (
+                <p className="py-12 text-center text-sm text-muted-foreground">
+                  No fee activity recorded for this scope yet.
+                </p>
+              ) : (
+                <div className="flex flex-1 flex-col">
+                  <div className="relative">
+                    <ResponsiveContainer width="100%" height={128}>
+                      <PieChart>
+                        <Pie
+                          data={collectionData}
+                          dataKey="amount"
+                          nameKey="status"
+                          innerRadius={42}
+                          outerRadius={56}
+                          paddingAngle={2}
+                          stroke="none"
+                        >
+                          {collectionData.map((entry) => (
+                            <Cell
+                              key={entry.status}
+                              fill={entry.status === 'Collected' ? CHART_COLORS[0] : CHART_COLORS[1]}
+                            />
+                          ))}
+                        </Pie>
+                        <Tooltip
+                          formatter={(value) =>
+                            formatCurrency(
+                              typeof value === 'number' || typeof value === 'string' ? value : 0,
+                              displayCurrency
+                            )
                           }
-                          style={item.color ? { backgroundColor: item.color } : undefined}
+                          contentStyle={{
+                            background: 'var(--color-popover)',
+                            border: '1px solid var(--color-border)',
+                            borderRadius: 8,
+                            fontSize: 12,
+                            color: 'var(--color-popover-foreground)',
+                          }}
+                          itemStyle={{ color: 'var(--color-popover-foreground)' }}
                         />
-                        <span className="truncate">{item.label}</span>
+                      </PieChart>
+                    </ResponsiveContainer>
+                    <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
+                      <span className="tabular text-xl font-bold text-foreground">
+                        {collectionRate}%
                       </span>
-                      <span className="tabular tabular-nums shrink-0 whitespace-nowrap text-right font-semibold text-foreground">
-                        {formatCurrency(item.value, displayCurrency)}
-                      </span>
+                      <span className="text-xs text-muted-foreground">Collected</span>
                     </div>
-                  ))}
+                  </div>
+                  <div className="flex-1 space-y-2.5">
+                    {[
+                      { label: 'Collected', value: collected, color: CHART_COLORS[0] },
+                      { label: 'Outstanding', value: receivable, color: CHART_COLORS[1] },
+                      { label: 'Total billed', value: billed, color: null },
+                    ].map((item) => (
+                      <div
+                        key={item.label}
+                        className={
+                          item.color === null
+                            ? 'flex items-center justify-between gap-3 border-t border-border/60 pt-2.5 text-xs'
+                            : 'flex items-center justify-between gap-3 text-xs'
+                        }
+                      >
+                        <span className="flex min-w-0 items-center gap-2 text-muted-foreground">
+                          <span
+                            aria-hidden="true"
+                            className={
+                              item.color
+                                ? 'h-2 w-2 shrink-0 rounded-full'
+                                : 'h-2 w-2 shrink-0 rounded-full bg-transparent'
+                            }
+                            style={item.color ? { backgroundColor: item.color } : undefined}
+                          />
+                          <span className="truncate">{item.label}</span>
+                        </span>
+                        <span className="tabular tabular-nums shrink-0 whitespace-nowrap text-right font-semibold text-foreground">
+                          {formatCurrency(item.value, displayCurrency)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                  
                 </div>
-              </>
-            )}
-          </CardContent>
-        </Card>
+              )}
+            </CardContent>
+          </Card>
+        </Link>
       </div>
 
       <Card className="album-card">
@@ -981,39 +1042,17 @@ export default function DashboardPage() {
               </tbody>
             </table>
           </div>
-          {filteredInvoices.length > 0 ? (
-            <div className="flex items-center justify-between gap-3 border-t border-border/60 px-4 py-3">
-              <p className="text-xs text-muted-foreground">
-                Showing {table.getState().pagination.pageIndex * table.getState().pagination.pageSize + 1}
-                {'–'}
-                {Math.min(
-                  (table.getState().pagination.pageIndex + 1) * table.getState().pagination.pageSize,
-                  filteredInvoices.length
-                )}{' '}
-                of {filteredInvoices.length}
-              </p>
-              <div className="flex gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => table.previousPage()}
-                  disabled={!table.getCanPreviousPage()}
-                >
-                  Previous
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => table.nextPage()}
-                  disabled={!table.getCanNextPage()}
-                >
-                  Next
-                </Button>
-              </div>
-            </div>
-          ) : null}
+          <TablePagination
+            page={table.getState().pagination.pageIndex + 1}
+            pageSize={table.getState().pagination.pageSize}
+            totalItems={filteredInvoices.length}
+            onPageChange={(nextPage) => table.setPageIndex(Math.max(0, nextPage - 1))}
+            onPageSizeChange={(nextSize) => {
+              table.setPageSize(nextSize);
+              table.setPageIndex(0);
+            }}
+            itemLabel="invoices"
+          />
         </CardContent>
       </Card>
     </div>

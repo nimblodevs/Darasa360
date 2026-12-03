@@ -18,6 +18,7 @@ import {
   ChevronRight,
 } from 'lucide-react';
 import { StatusBadge, type BadgeTone } from '@/components/common/StatusBadge';
+import { TablePagination } from '@/components/common/TablePagination';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { formatDateTime } from '@/lib/format';
@@ -74,7 +75,7 @@ export function AuditLogCard({
   profiles,
   branchName,
   isAdmin = true,
-  pageSize = 6,
+  pageSize = 25,
 }: AuditLogCardProps) {
   const [userFilter, setUserFilter] = useState<string>('ALL');
   const [actionFilter, setActionFilter] = useState<string>('ALL');
@@ -427,36 +428,17 @@ export function AuditLogCard({
             </tbody>
           </table>
         </div>
-        {filteredLogs.length > 0 ? (
-          <div className="flex items-center justify-between gap-3 border-t border-border/60 px-4 py-3">
-            <p className="tabular text-xs text-muted-foreground">
-              Showing {pageIndex * currentPageSize + 1}
-              {'–'}
-              {Math.min((pageIndex + 1) * currentPageSize, filteredLogs.length)} of{' '}
-              {filteredLogs.length}
-            </p>
-            <div className="flex gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => table.previousPage()}
-                disabled={!table.getCanPreviousPage()}
-              >
-                Previous
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => table.nextPage()}
-                disabled={!table.getCanNextPage()}
-              >
-                Next
-              </Button>
-            </div>
-          </div>
-        ) : null}
+        <TablePagination
+          page={pageIndex + 1}
+          pageSize={currentPageSize}
+          totalItems={filteredLogs.length}
+          onPageChange={(nextPage) => table.setPageIndex(Math.max(0, nextPage - 1))}
+          onPageSizeChange={(nextSize) => {
+            table.setPageSize(nextSize);
+            table.setPageIndex(0);
+          }}
+          itemLabel="entries"
+        />
       </CardContent>
     </Card>
   );

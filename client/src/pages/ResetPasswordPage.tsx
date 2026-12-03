@@ -30,7 +30,7 @@ const resetPasswordSchema = z
 type ResetPasswordValues = z.infer<typeof resetPasswordSchema>;
 
 export default function ResetPasswordPage() {
-  const { session, loading, updatePassword } = useAuth();
+  const { user, session, loading, updatePassword } = useAuth();
   const theme = useUiStore((state) => state.theme);
   const toggleTheme = useUiStore((state) => state.toggleTheme);
   const navigate = useNavigate();
@@ -65,7 +65,7 @@ export default function ResetPasswordPage() {
       />
 
       <header className="relative z-10 mx-auto flex w-full max-w-7xl items-center justify-between px-6 pt-6 md:px-10 md:pt-8">
-        <Link to="/login" className="flex items-center gap-3">
+        <Link to={user ? '/' : '/login'} className="flex items-center gap-3">
           <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-line-soft bg-surface text-forest shadow-xs">
             <BookOpen className="h-5 w-5" strokeWidth={1.75} />
           </div>

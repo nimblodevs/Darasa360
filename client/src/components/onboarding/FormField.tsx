@@ -1,7 +1,7 @@
 import type { ComponentProps, ReactNode } from 'react';
 import { CheckCircle2, type LucideIcon } from 'lucide-react';
 import type { UseFormRegisterReturn } from 'react-hook-form';
-import { Input } from '@/components/ui/input';
+import { FloatingInput } from '@/components/ui/floating-input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
@@ -18,7 +18,7 @@ interface BaseFieldProps {
 
 interface FormInputProps
   extends BaseFieldProps,
-    Omit<ComponentProps<typeof Input>, 'id' | 'className'> {
+    Omit<ComponentProps<typeof FloatingInput>, 'id' | 'className' | 'label'> {
   icon?: LucideIcon;
   registration?: UseFormRegisterReturn;
   suffix?: ReactNode;
@@ -41,40 +41,30 @@ export function FormInput({
 
   return (
     <div className={cn('space-y-1.5', className)}>
-      <Label htmlFor={id} className="flex items-center gap-1 text-xs font-semibold text-deep">
-        <span>{label}</span>
-        {required ? (
-          <span aria-hidden="true" className="text-error before:content-['*']" />
-        ) : null}
-      </Label>
-      <div className="relative flex items-center">
-        {Icon ? (
-          <Icon
-            aria-hidden="true"
-            className="pointer-events-none absolute left-3 size-4 text-muted-foreground"
-          />
-        ) : null}
-        <Input
-          id={id}
-          aria-invalid={Boolean(error)}
-          aria-describedby={error ? `${id}-error` : hint ? `${id}-hint` : undefined}
-          className={cn(
-            'h-10 bg-card text-foreground transition-colors',
-            Icon ? 'pl-9' : 'px-3',
-            suffix ? 'pr-20' : showSuccess ? 'pr-9' : '',
-            !error && showSuccess && 'border-success/70 focus-visible:ring-success/30'
-          )}
-          {...registration}
-          {...inputProps}
-        />
-        {showSuccess ? (
-          <CheckCircle2
-            aria-hidden="true"
-            className="pointer-events-none absolute right-3 size-4 text-success"
-          />
-        ) : null}
-        {suffix ? <div className="absolute right-2 flex items-center">{suffix}</div> : null}
-      </div>
+      <FloatingInput
+        id={id}
+        label={label}
+        required={required}
+        showRequiredIndicator={required}
+        startIcon={Icon ? <Icon aria-hidden="true" className="size-4" /> : undefined}
+        endAdornment={
+          suffix ? (
+            suffix
+          ) : showSuccess ? (
+            <CheckCircle2 aria-hidden="true" className="size-4 text-success" />
+          ) : undefined
+        }
+        aria-invalid={Boolean(error)}
+        aria-describedby={error ? `${id}-error` : hint ? `${id}-hint` : undefined}
+        className={cn(
+          'bg-card text-foreground',
+          suffix ? 'pr-20' : showSuccess ? 'pr-9' : '',
+          !error && showSuccess && 'border-success/70 focus-visible:ring-success/30'
+        )}
+        labelBgClassName="bg-card"
+        {...registration}
+        {...inputProps}
+      />
       {error ? (
         <p id={`${id}-error`} role="alert" className="text-xs font-medium text-error">
           {error}

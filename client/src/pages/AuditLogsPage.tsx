@@ -5,6 +5,8 @@ import { PageHeader } from '@/components/common/PageHeader';
 import { EmptyState, LoadingBlock } from '@/components/common/EmptyState';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import type { BadgeTone } from '@/components/common/StatusBadge';
+import { TablePagination } from '@/components/common/TablePagination';
+import { usePagination } from '@/hooks/use-pagination';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { DatePicker } from '@/components/ui/date-picker';
@@ -19,8 +21,6 @@ import { fetchAuditLogs } from '@/lib/api';
 import { formatDateTime } from '@/lib/format';
 import { ALL_BRANCHES, inScope, useWorkspace } from '@/contexts/WorkspaceContext';
 import type { AuditLog } from '@/types/types';
-
-const PAGE_SIZE = 20;
 
 const ENTITY_TYPES = [
   'Student',
@@ -106,7 +106,6 @@ export default function AuditLogsPage() {
   const [toDate, setToDate] = useState('');
 
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
-  const [page, setPage] = useState(1);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -151,15 +150,8 @@ export default function AuditLogsPage() {
     });
   }, [scopedLogs, entityFilter, actionFilter, actorFilter, branchFilter, fromDate, toDate]);
 
-  useEffect(() => {
-    setPage(1);
-  }, [entityFilter, actionFilter, actorFilter, branchFilter, fromDate, toDate]);
-
-  const totalPages = Math.max(1, Math.ceil(filteredLogs.length / PAGE_SIZE));
-  const safePage = Math.min(page, totalPages);
-  const pageStart = (safePage - 1) * PAGE_SIZE;
-  const pagedLogs = filteredLogs.slice(pageStart, pageStart + PAGE_SIZE);
-  const rangeEnd = Math.min(pageStart + PAGE_SIZE, filteredLogs.length);
+  const logsPagination = usePagination(filteredLogs);
+  const pagedLogs = logsPagination.pageItems;
 
   const summary = useMemo(() => {
     const todayKey = localDateKey(new Date());
@@ -448,35 +440,14 @@ export default function AuditLogsPage() {
                     </tbody>
                   </table>
                 </div>
-                <div className="flex flex-col gap-3 border-t border-border px-4 py-3 md:flex-row md:items-center md:justify-between">
-                  <p className="text-xs text-muted-foreground">
-                    Showing {filteredLogs.length === 0 ? 0 : pageStart + 1}–{rangeEnd} of{' '}
-                    {filteredLogs.length} entries
-                  </p>
-                  <div className="flex items-center gap-2">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="h-9"
-                      disabled={safePage <= 1}
-                      onClick={() => setPage((prev) => Math.max(1, prev - 1))}
-                    >
-                      Previous
-                    </Button>
-                    <span className="text-xs text-muted-foreground">
-                      Page {safePage} of {totalPages}
-                    </span>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="h-9"
-                      disabled={safePage >= totalPages}
-                      onClick={() => setPage((prev) => Math.min(totalPages, prev + 1))}
-                    >
-                      Next
-                    </Button>
-                  </div>
-                </div>
+                <TablePagination
+                  page={logsPagination.page}
+                  pageSize={logsPagination.pageSize}
+                  totalItems={logsPagination.totalItems}
+                  onPageChange={logsPagination.setPage}
+                  onPageSizeChange={logsPagination.setPageSize}
+                  itemLabel="entries"
+                />
               </CardContent>
             </Card>
           )}
