@@ -56,7 +56,7 @@ const FloatingInput = React.forwardRef<HTMLInputElement, FloatingInputProps>(
         <label
           htmlFor={inputId}
           className={cn(
-            'pointer-events-none absolute top-1/2 z-10 -translate-y-1/2 px-1 text-sm text-muted-foreground transition-all duration-150',
+            'pointer-events-none absolute top-1/2 z-10 -translate-y-1/2 px-1 text-sm text-muted-foreground transition-[top,left,font-size,color] duration-150 motion-reduce:transition-none',
             startIcon ? 'left-9' : 'left-3',
             labelBgClassName,
             'peer-focus:top-0 peer-focus:left-3 peer-focus:text-xs peer-focus:font-medium peer-focus:text-forest',

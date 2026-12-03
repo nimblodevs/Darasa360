@@ -4,25 +4,27 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 import {
+  ArrowLeft,
   ArrowRight,
   BookOpen,
-  Check,
+  Building2,
   Eye,
   EyeOff,
   KeyRound,
   Mail,
   Moon,
   ShieldCheck,
-  Sparkles,
   Sun,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import campusCourtyardImg from '@/assets/images/darasa_campus_courtyard_1796277036850.jpg';
 import { AuthActionButton } from '@/components/common/AuthActionButton';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
   Form,
   FormControl,
+  FormDescription,
   FormField,
   FormItem,
   FormMessage,
@@ -61,11 +63,23 @@ type SignInValues = z.infer<typeof signInSchema>;
 type ForgotValues = z.infer<typeof forgotSchema>;
 type RegisterValues = z.infer<typeof registerSchema>;
 
-const HIGHLIGHTS = [
-  'One organized home for your school',
-  'A clear view of your school information',
-  'A workspace that grows with your community',
-];
+const PILLARS = [
+  {
+    index: '01',
+    title: 'Admissions & rosters',
+    detail: 'Students, branches, and term cohorts',
+  },
+  {
+    index: '02',
+    title: 'Fee ledger & wallets',
+    detail: 'Invoices, settlements, and audit trails',
+  },
+  {
+    index: '03',
+    title: 'Guardian access',
+    detail: 'Linked families and scoped visibility',
+  },
+] as const;
 
 export default function LoginPage() {
   const { signIn, signUp, sendPasswordReset } = useAuth();
@@ -82,6 +96,7 @@ export default function LoginPage() {
   const [serverError, setServerError] = useState<string | null>(null);
   const [resetSentTo, setResetSentTo] = useState<string | null>(null);
   const [demoSubmitting, setDemoSubmitting] = useState(false);
+  const [campusImgFailed, setCampusImgFailed] = useState(false);
 
   const signInForm = useForm<SignInValues>({
     resolver: zodResolver(signInSchema),
@@ -173,94 +188,145 @@ export default function LoginPage() {
     }
   };
 
+  const formKicker =
+    mode === 'forgot'
+      ? 'Account recovery'
+      : mode === 'register'
+        ? 'Staff registration'
+        : 'Workspace access';
+
+  const formHeading =
+    mode === 'signin'
+      ? 'Sign in to your school.'
+      : mode === 'forgot'
+        ? 'Reset password.'
+        : 'Create your account.';
+
+  const formDescription =
+    mode === 'signin'
+      ? 'Enter your school credentials to open your workspace.'
+      : mode === 'forgot'
+        ? 'Enter your email and we will send you a password reset link.'
+        : 'Register a staff profile to request access to a school workspace.';
+
+  const floatingFieldClass = 'border-line-strong/80 rounded-lg';
+
   return (
-    <div className="relative flex min-h-screen w-full flex-col justify-between overflow-hidden bg-page text-ink">
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0"
-        style={{
-          backgroundImage:
-            'radial-gradient(circle at 22% 35%, var(--landing-glow-secondary), transparent 48%), radial-gradient(circle at 75% 70%, var(--landing-glow-primary), transparent 45%)',
-        }}
-      />
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute -bottom-24 left-[36%] h-64 w-64 rounded-full border border-line-soft/80"
-      />
-
-      <header className="relative z-10 mx-auto flex w-full max-w-7xl items-center justify-between px-6 pt-6 md:px-10 md:pt-8">
+    <div className="grid min-h-dvh w-full grid-cols-1 overflow-x-hidden bg-surface text-ink lg:grid-cols-2">
+      <aside
+        aria-label="Darasa360° campus overview"
+        className="hidden flex-col justify-between bg-surface p-10 text-ink lg:flex xl:p-14"
+      >
         <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-line-soft bg-surface text-forest shadow-xs">
-            <BookOpen className="h-5 w-5" strokeWidth={1.75} />
-          </div>
-          <div>
-            <p className="text-sm font-semibold tracking-tight text-ink">Darasa360°</p>
-            <p className="text-[10px] font-medium uppercase tracking-[0.18em] text-muted-foreground">
-              School Management
-            </p>
-          </div>
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-line bg-page text-forest">
+            <BookOpen aria-hidden="true" className="h-5 w-5" strokeWidth={1.75} />
+          </span>
+          <span
+            translate="no"
+            className="whitespace-nowrap text-base font-semibold tracking-tight text-ink"
+          >
+            Darasa360°
+          </span>
         </div>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          className="h-9 w-9 text-muted-foreground hover:text-forest"
-          onClick={toggleTheme}
-          aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-        >
-          {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-        </Button>
-      </header>
 
-      <main className="relative z-10 mx-auto grid w-full max-w-6xl flex-1 grid-cols-1 items-center gap-12 px-6 py-10 md:px-10 lg:grid-cols-2 lg:gap-16">
-        <div className="space-y-6">
-          <div className="inline-flex items-center gap-2 rounded-full border border-line-soft bg-surface px-3.5 py-1.5 text-[11px] font-semibold uppercase tracking-[0.16em] text-ink shadow-xs">
-            <Sparkles className="h-3.5 w-3.5 text-forest" />
-            Your school, in sync
+        <div className="my-auto max-w-xl py-8">
+          <div className="flex flex-wrap items-center gap-2 text-xs font-medium tracking-wide text-forest">
+            <span>School administration</span>
+            <span aria-hidden="true">·</span>
+            <span>Fee billing</span>
+            <span aria-hidden="true">·</span>
+            <span>Guardian portal</span>
           </div>
 
-          <h1 className="max-w-lg text-balance text-4xl font-semibold leading-[1.1] tracking-tight text-accent sm:text-5xl">
-            A clearer way to
-            <br />
-            manage school life.
+          <h1 className="mt-3 max-w-lg font-serif text-[clamp(2.1rem,3vw,3rem)] leading-[1.08] font-normal tracking-tight text-balance text-ink">
+            Thoughtful stewardship for every term, campus, and family.
           </h1>
 
-          <p className="max-w-md text-pretty text-sm leading-relaxed text-muted-foreground md:text-base">
-            Bring your school&apos;s people, places, and daily work together in one thoughtful
-            workspace.
+          <p className="mt-3 max-w-md text-pretty text-sm leading-relaxed text-muted-foreground xl:text-base">
+            Bring student records, classroom cohorts, fee ledgers, and guardian settlements together in
+            one calm workspace.
           </p>
 
-          <ul className="space-y-3 pt-2">
-            {HIGHLIGHTS.map((item) => (
-              <li key={item} className="flex items-center gap-3 text-sm text-ink/90">
-                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-mint text-forest">
-                  <Check className="h-3.5 w-3.5" strokeWidth={2.25} />
-                </span>
-                <span>{item}</span>
-              </li>
-            ))}
-          </ul>
+          <div className="mt-6 overflow-hidden rounded-2xl border border-line bg-page">
+            {!campusImgFailed ? (
+              <img
+                src={campusCourtyardImg}
+                alt="Sunlit cedar timber and glass school campus courtyard surrounded by trees"
+                width={900}
+                height={560}
+                referrerPolicy="no-referrer"
+                fetchPriority="high"
+                onError={() => setCampusImgFailed(true)}
+                className="h-56 w-full object-cover object-center xl:h-64"
+              />
+            ) : (
+              <div className="flex h-56 w-full flex-col items-center justify-center gap-2 bg-mint-soft/50 text-forest xl:h-64">
+                <Building2 aria-hidden="true" className="h-8 w-8" />
+                <span className="text-xs font-medium">Cedar Grove Learning Commons</span>
+              </div>
+            )}
+          </div>
         </div>
 
-        <div className="mx-auto w-full max-w-[420px]">
-          <div className="rounded-3xl border border-line bg-surface/95 p-7 shadow-sm backdrop-blur-xs md:p-9">
-            <div className="mb-6 text-center">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-accent">
-                {mode === 'forgot' ? 'Account recovery' : 'School operations, in one place'}
-              </p>
-              <h2 className="mt-2 font-serif text-3xl font-normal tracking-tight text-ink">
-                {mode === 'signin'
-                  ? 'Welcome back.'
-                  : mode === 'forgot'
-                    ? 'Reset password.'
-                    : 'Create account.'}
+        <dl className="grid grid-cols-3 gap-5 border-t border-line pt-6">
+          {PILLARS.map((pillar) => (
+            <div key={pillar.index} className="min-w-0">
+              <dt className="flex items-baseline gap-2 text-xs font-semibold text-ink">
+                <span className="font-mono text-[11px] font-medium text-forest tabular-nums">
+                  {pillar.index}
+                </span>
+                <span className="truncate">{pillar.title}</span>
+              </dt>
+              <dd className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                {pillar.detail}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      </aside>
+
+      <div className="flex min-h-dvh flex-col justify-between bg-surface px-6 py-6 sm:px-10 lg:border-l lg:border-line-soft lg:px-12 xl:px-16">
+        <header className="flex items-center justify-between gap-4">
+          <div className="flex items-center gap-2.5 lg:invisible">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-line bg-page text-forest">
+              <BookOpen aria-hidden="true" className="h-4 w-4" strokeWidth={1.75} />
+            </span>
+            <span
+              translate="no"
+              className="whitespace-nowrap text-sm font-semibold tracking-tight text-ink"
+            >
+              Darasa360°
+            </span>
+          </div>
+
+          <Button
+            type="button"
+            variant="outline"
+            size="icon"
+            className="h-10 w-10 shrink-0 border-line bg-surface text-muted-foreground hover:text-forest"
+            onClick={toggleTheme}
+            aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+          >
+            {theme === 'dark' ? (
+              <Sun aria-hidden="true" className="h-4 w-4" />
+            ) : (
+              <Moon aria-hidden="true" className="h-4 w-4" />
+            )}
+          </Button>
+        </header>
+
+        <main className="mx-auto my-auto w-full max-w-[440px] py-6">
+          <section
+            aria-label={formHeading}
+            className="rounded-2xl border border-line-strong/80 bg-surface p-6 sm:p-8"
+          >
+            <div className="mb-6 border-b border-line-soft pb-5">
+              <p className="text-xs font-medium tracking-wide text-forest">{formKicker}</p>
+              <h2 className="mt-1.5 font-serif text-[1.9rem] leading-[1.15] font-normal tracking-tight text-balance text-ink">
+                {formHeading}
               </h2>
-              <p className="mt-1.5 text-sm text-muted-foreground">
-                {mode === 'signin'
-                  ? 'Sign in to continue to your school workspace.'
-                  : mode === 'forgot'
-                    ? 'Enter your email and we will send you a password reset link.'
-                    : 'Register your staff account to request workspace access.'}
+              <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
+                {formDescription}
               </p>
             </div>
 
@@ -279,9 +345,13 @@ export default function LoginPage() {
                         <FormControl>
                           <FloatingInput
                             type="email"
+                            inputMode="email"
+                            autoCapitalize="none"
+                            spellCheck={false}
                             label="Email address"
                             autoComplete="email"
-                            startIcon={<Mail className="h-4 w-4" />}
+                            startIcon={<Mail aria-hidden="true" className="h-4 w-4" />}
+                            className={floatingFieldClass}
                             {...field}
                           />
                         </FormControl>
@@ -300,18 +370,19 @@ export default function LoginPage() {
                             type={showPassword ? 'text' : 'password'}
                             label="Password"
                             autoComplete="current-password"
-                            startIcon={<KeyRound className="h-4 w-4" />}
+                            startIcon={<KeyRound aria-hidden="true" className="h-4 w-4" />}
+                            className={floatingFieldClass}
                             endAdornment={
                               <button
                                 type="button"
                                 onClick={() => setShowPassword((prev) => !prev)}
                                 aria-label={showPassword ? 'Hide password' : 'Show password'}
-                                className="rounded-md p-1 text-muted-foreground transition-colors hover:text-ink"
+                                className="inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest"
                               >
                                 {showPassword ? (
-                                  <EyeOff className="h-4 w-4" />
+                                  <EyeOff aria-hidden="true" className="h-4 w-4" />
                                 ) : (
-                                  <Eye className="h-4 w-4" />
+                                  <Eye aria-hidden="true" className="h-4 w-4" />
                                 )}
                               </button>
                             }
@@ -327,7 +398,7 @@ export default function LoginPage() {
                     <button
                       type="button"
                       onClick={() => switchMode('forgot')}
-                      className="text-xs font-medium text-accent transition-colors hover:text-accent-dark"
+                      className="rounded-sm text-xs font-medium text-accent transition-colors hover:text-accent-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest"
                     >
                       Forgot password?
                     </button>
@@ -336,7 +407,8 @@ export default function LoginPage() {
                   {serverError ? (
                     <p
                       role="alert"
-                      className="rounded-md border border-error-border bg-error-soft px-3.5 py-2.5 text-sm text-error"
+                      aria-live="polite"
+                      className="rounded-lg border border-error-border bg-error-soft px-3.5 py-2.5 text-sm text-error"
                     >
                       {serverError}
                     </p>
@@ -348,10 +420,22 @@ export default function LoginPage() {
                     loading={signInForm.formState.isSubmitting}
                     loadingLabel="Signing you in…"
                     disabled={demoSubmitting}
-                    trailingIcon={<ArrowRight className="ml-1.5 h-4 w-4" />}
+                    trailingIcon={<ArrowRight aria-hidden="true" className="ml-1.5 h-4 w-4" />}
                   >
                     Continue
                   </AuthActionButton>
+
+                  <p className="border-t border-line-soft pt-4 text-center text-xs text-muted-foreground">
+                    New to <span translate="no">Darasa360°</span>?{' '}
+                    <button
+                      type="button"
+                      onClick={() => switchMode('register')}
+                      className="rounded-sm font-medium text-accent transition-colors hover:text-accent-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest"
+                    >
+                      Create an account
+                    </button>
+                  </p>
+
                   {isSupabaseMock ? (
                     <AuthActionButton
                       type="button"
@@ -368,8 +452,12 @@ export default function LoginPage() {
               </Form>
             ) : mode === 'forgot' ? (
               resetSentTo ? (
-                <div className="space-y-4 text-center">
-                  <div className="rounded-md border border-mint-strong/50 bg-mint-soft px-4 py-3 text-sm text-forest">
+                <div className="space-y-4">
+                  <div
+                    role="status"
+                    aria-live="polite"
+                    className="rounded-lg border border-mint-strong/50 bg-mint-soft px-4 py-3.5 text-sm leading-relaxed text-forest"
+                  >
                     We sent a password reset link to <span className="font-semibold">{resetSentTo}</span>.
                     Open the link in your email to set a new password.
                   </div>
@@ -377,7 +465,7 @@ export default function LoginPage() {
                     type="button"
                     variant="outline"
                     onClick={() => switchMode('signin')}
-                    className="h-11 w-full rounded-md"
+                    className="h-11 w-full rounded-lg border-line"
                   >
                     Back to sign in
                   </Button>
@@ -397,9 +485,13 @@ export default function LoginPage() {
                           <FormControl>
                             <FloatingInput
                               type="email"
+                              inputMode="email"
+                              autoCapitalize="none"
+                              spellCheck={false}
                               label="Email address"
                               autoComplete="email"
-                              startIcon={<Mail className="h-4 w-4" />}
+                              startIcon={<Mail aria-hidden="true" className="h-4 w-4" />}
+                              className={floatingFieldClass}
                               {...field}
                             />
                           </FormControl>
@@ -410,7 +502,8 @@ export default function LoginPage() {
                     {serverError ? (
                       <p
                         role="alert"
-                        className="rounded-md border border-error-border bg-error-soft px-3.5 py-2.5 text-sm text-error"
+                        aria-live="polite"
+                        className="rounded-lg border border-error-border bg-error-soft px-3.5 py-2.5 text-sm text-error"
                       >
                         {serverError}
                       </p>
@@ -420,10 +513,20 @@ export default function LoginPage() {
                       variant="auth"
                       loading={forgotForm.formState.isSubmitting}
                       loadingLabel="Sending reset link…"
-                      trailingIcon={<ArrowRight className="ml-1.5 h-4 w-4" />}
+                      trailingIcon={<ArrowRight aria-hidden="true" className="ml-1.5 h-4 w-4" />}
                     >
                       Send reset link
                     </AuthActionButton>
+                    <div className="border-t border-line-soft pt-4 text-center">
+                      <button
+                        type="button"
+                        onClick={() => switchMode('signin')}
+                        className="inline-flex items-center gap-1.5 rounded-sm text-xs font-medium text-accent transition-colors hover:text-accent-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest"
+                      >
+                        <ArrowLeft aria-hidden="true" className="h-3.5 w-3.5" />
+                        Back to sign in
+                      </button>
+                    </div>
                   </form>
                 </Form>
               )
@@ -431,17 +534,22 @@ export default function LoginPage() {
               <Form {...registerForm}>
                 <form
                   onSubmit={registerForm.handleSubmit(handleRegister)}
-                  className="space-y-3.5"
+                  className="space-y-4"
                   noValidate
                 >
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
                     <FormField
                       control={registerForm.control}
                       name="firstName"
                       render={({ field }) => (
                         <FormItem>
                           <FormControl>
-                            <FloatingInput label="First name" className="h-11" {...field} />
+                            <FloatingInput
+                              label="First name"
+                              autoComplete="given-name"
+                              className={floatingFieldClass}
+                              {...field}
+                            />
                           </FormControl>
                           <FormMessage />
                         </FormItem>
@@ -453,13 +561,19 @@ export default function LoginPage() {
                       render={({ field }) => (
                         <FormItem>
                           <FormControl>
-                            <FloatingInput label="Last name" className="h-11" {...field} />
+                            <FloatingInput
+                              label="Last name"
+                              autoComplete="family-name"
+                              className={floatingFieldClass}
+                              {...field}
+                            />
                           </FormControl>
                           <FormMessage />
                         </FormItem>
                       )}
                     />
                   </div>
+
                   <FormField
                     control={registerForm.control}
                     name="email"
@@ -468,10 +582,13 @@ export default function LoginPage() {
                         <FormControl>
                           <FloatingInput
                             type="email"
+                            inputMode="email"
+                            autoCapitalize="none"
+                            spellCheck={false}
                             label="Email address"
                             autoComplete="email"
-                            startIcon={<Mail className="h-4 w-4" />}
-                            className="h-11"
+                            startIcon={<Mail aria-hidden="true" className="h-4 w-4" />}
+                            className={floatingFieldClass}
                             {...field}
                           />
                         </FormControl>
@@ -479,6 +596,7 @@ export default function LoginPage() {
                       </FormItem>
                     )}
                   />
+
                   <FormField
                     control={registerForm.control}
                     name="password"
@@ -489,29 +607,33 @@ export default function LoginPage() {
                             type={showRegPassword ? 'text' : 'password'}
                             label="Password"
                             autoComplete="new-password"
-                            startIcon={<KeyRound className="h-4 w-4" />}
+                            startIcon={<KeyRound aria-hidden="true" className="h-4 w-4" />}
+                            className={floatingFieldClass}
                             endAdornment={
                               <button
                                 type="button"
                                 onClick={() => setShowRegPassword((prev) => !prev)}
                                 aria-label={showRegPassword ? 'Hide password' : 'Show password'}
-                                className="rounded-md p-1 text-muted-foreground transition-colors hover:text-ink"
+                                className="inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest"
                               >
                                 {showRegPassword ? (
-                                  <EyeOff className="h-4 w-4" />
+                                  <EyeOff aria-hidden="true" className="h-4 w-4" />
                                 ) : (
-                                  <Eye className="h-4 w-4" />
+                                  <Eye aria-hidden="true" className="h-4 w-4" />
                                 )}
                               </button>
                             }
-                            className="h-11"
                             {...field}
                           />
                         </FormControl>
+                        <FormDescription className="text-xs text-muted-foreground">
+                          Use at least 8 characters.
+                        </FormDescription>
                         <FormMessage />
                       </FormItem>
                     )}
                   />
+
                   <FormField
                     control={registerForm.control}
                     name="confirmPassword"
@@ -522,7 +644,8 @@ export default function LoginPage() {
                             type={showRegConfirm ? 'text' : 'password'}
                             label="Confirm password"
                             autoComplete="new-password"
-                            startIcon={<KeyRound className="h-4 w-4" />}
+                            startIcon={<KeyRound aria-hidden="true" className="h-4 w-4" />}
+                            className={floatingFieldClass}
                             endAdornment={
                               <button
                                 type="button"
@@ -530,16 +653,15 @@ export default function LoginPage() {
                                 aria-label={
                                   showRegConfirm ? 'Hide confirm password' : 'Show confirm password'
                                 }
-                                className="rounded-md p-1 text-muted-foreground transition-colors hover:text-ink"
+                                className="inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest"
                               >
                                 {showRegConfirm ? (
-                                  <EyeOff className="h-4 w-4" />
+                                  <EyeOff aria-hidden="true" className="h-4 w-4" />
                                 ) : (
-                                  <Eye className="h-4 w-4" />
+                                  <Eye aria-hidden="true" className="h-4 w-4" />
                                 )}
                               </button>
                             }
-                            className="h-11"
                             {...field}
                           />
                         </FormControl>
@@ -547,12 +669,13 @@ export default function LoginPage() {
                       </FormItem>
                     )}
                   />
+
                   <FormField
                     control={registerForm.control}
                     name="agreed"
                     render={({ field }) => (
                       <FormItem>
-                        <label className="flex min-h-11 cursor-pointer items-start gap-2.5 rounded-md border border-line bg-soft/60 px-3 py-2">
+                        <label className="flex min-h-11 cursor-pointer items-start gap-2.5 rounded-lg border border-line bg-surface px-3.5 py-2.5 transition-colors hover:border-line-strong">
                           <FormControl>
                             <Checkbox
                               checked={field.value}
@@ -569,62 +692,54 @@ export default function LoginPage() {
                       </FormItem>
                     )}
                   />
+
                   {serverError ? (
                     <p
                       role="alert"
-                      className="rounded-md border border-error-border bg-error-soft px-3.5 py-2.5 text-sm text-error"
+                      aria-live="polite"
+                      className="rounded-lg border border-error-border bg-error-soft px-3.5 py-2.5 text-sm text-error"
                     >
                       {serverError}
                     </p>
                   ) : null}
-                  <AuthActionButton
-                    type="submit"
-                    variant="auth"
-                    loading={registerForm.formState.isSubmitting}
-                    loadingLabel="Creating your account…"
-                  >
-                    Create account
-                  </AuthActionButton>
+
+                  <div className="pt-1">
+                    <AuthActionButton
+                      type="submit"
+                      variant="auth"
+                      loading={registerForm.formState.isSubmitting}
+                      loadingLabel="Creating your account…"
+                    >
+                      Create account
+                    </AuthActionButton>
+                  </div>
+
+                  <p className="border-t border-line-soft pt-4 text-center text-xs text-muted-foreground">
+                    Already have an account?{' '}
+                    <button
+                      type="button"
+                      onClick={() => switchMode('signin')}
+                      className="rounded-sm font-medium text-accent transition-colors hover:text-accent-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest"
+                    >
+                      Sign in
+                    </button>
+                  </p>
                 </form>
               </Form>
             )}
-          </div>
+          </section>
+        </main>
 
-          <p className="mt-5 text-center text-xs text-muted-foreground">
-            {mode === 'signin' ? (
-              <>
-                New to Darasa360°?{' '}
-                <button
-                  type="button"
-                  onClick={() => switchMode('register')}
-                  className="font-medium text-accent transition-colors hover:text-accent-dark"
-                >
-                  Create an account
-                </button>
-              </>
-            ) : (
-              <>
-                Already have an account?{' '}
-                <button
-                  type="button"
-                  onClick={() => switchMode('signin')}
-                  className="font-medium text-accent transition-colors hover:text-accent-dark"
-                >
-                  Sign in
-                </button>
-              </>
-            )}
-          </p>
-        </div>
-      </main>
-
-      <footer className="relative z-10 mx-auto flex w-full max-w-7xl flex-col items-center justify-between gap-2 px-6 pb-6 text-xs text-muted-foreground sm:flex-row md:px-10">
-        <span className="inline-flex items-center gap-1.5">
-          <ShieldCheck className="h-3.5 w-3.5 text-forest" />
-          A thoughtful foundation for your school
-        </span>
-        <span>Copyright © {new Date().getFullYear()} Darasa360°. All rights reserved.</span>
-      </footer>
+        <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-line-soft pt-4 text-xs text-muted-foreground">
+          <span className="inline-flex items-center gap-1.5">
+            <ShieldCheck aria-hidden="true" className="h-3.5 w-3.5 text-forest" />
+            Role-scoped school access
+          </span>
+          <span className="tabular-nums">
+            © {new Date().getFullYear()} <span translate="no">Darasa360°</span>
+          </span>
+        </footer>
+      </div>
     </div>
   );
 }

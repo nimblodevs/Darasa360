@@ -27,7 +27,7 @@ export function AuthActionButton({
       data-loading={loading ? 'true' : undefined}
       disabled={Boolean(disabled || loading)}
       className={cn(
-        'relative h-11 w-full overflow-hidden rounded-md text-sm font-medium',
+        'relative h-11 w-full overflow-hidden rounded-md text-sm font-medium transition-[transform,background-color,box-shadow] motion-reduce:transition-none',
         loading && 'cursor-wait disabled:opacity-90',
         className
       )}
@@ -35,11 +35,11 @@ export function AuthActionButton({
     >
       {loading ? (
         <>
-          <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
+          <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin motion-reduce:animate-none" />
           <span>{loadingLabel}</span>
           <span
             aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 bottom-0 h-0.5 animate-pulse bg-current/35"
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-0.5 animate-pulse bg-current/35 motion-reduce:animate-none"
           />
         </>
       ) : (
