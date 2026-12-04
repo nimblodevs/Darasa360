@@ -1,26 +1,28 @@
-import { CalendarDays, Check, Pencil, Plus, Search, Trash2 } from 'lucide-react';
+import {
+  ArrowUpRight,
+  CalendarDays,
+  CalendarPlus,
+  CalendarRange,
+  Check,
+  Layers,
+  Pencil,
+  Plus,
+  Search,
+  Trash2,
+} from 'lucide-react';
 import type { FormEvent } from 'react';
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { EmptyState, LoadingBlock } from '@/components/common/EmptyState';
 import { PageHeader, SectionHeading } from '@/components/common/PageHeader';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { TablePagination } from '@/components/common/TablePagination';
-import { SchoolCalendarSection, getTodayIsoDate } from '@/components/calendar/SchoolCalendarSection';
-import { usePagination } from '@/hooks/use-pagination';
-import { ConfirmationDialog } from '@/components/ui/confirmation-dialog';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
-import { FloatingInput } from '@/components/ui/floating-input';
+import { ConfirmationDialog } from '@/components/ui/confirmation-dialog';
 import { DatePicker } from '@/components/ui/date-picker';
+import { FloatingInput } from '@/components/ui/floating-input';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
@@ -31,6 +33,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { useWorkspace } from '@/contexts/WorkspaceContext';
+import { usePagination } from '@/hooks/use-pagination';
 import * as api from '@/lib/api';
 import {
   createAcademicTerm,
@@ -47,7 +50,11 @@ import {
   updateAcademicYear,
 } from '@/lib/api';
 import { formatDate } from '@/lib/format';
+import { cn } from '@/lib/utils';
 import type { AcademicTerm, AcademicYear, Enrollment, SchoolCalendarEvent } from '@/types/types';
+
+type CalendarPrimaryTab = 'all' | 'years' | 'terms' | 'create';
+type CreateKind = 'year' | 'term';
 
 interface YearForm {
   name: string;
@@ -81,7 +88,32 @@ function formatTermWeeks(startDate: string, endDate: string): string {
 }
 
 export default function CalendarPage() {
-  const { tenant, currentBranchId, isAdmin, isPlatformAdmin, canAction } = useWorkspace();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const { tenant } = useWorkspace();
+
+  const tabParam = searchParams.get('tab');
+  const kindParam = searchParams.get('kind');
+
+  const [activeTab, setActiveTabState] = useState<CalendarPrimaryTab>(() => {
+    if (tabParam === 'years' || tabParam === 'terms' || tabParam === 'create') return tabParam;
+    return 'all';
+  });
+  const [createKind, setCreateKind] = useState<CreateKind>(() =>
+    kindParam === 'term' ? 'term' : 'year'
+  );
+  const [returnTab, setReturnTab] = useState<'all' | 'years' | 'terms'>('all');
+
+  const setActiveTab = (next: CalendarPrimaryTab) => {
+    setActiveTabState(next);
+    const nextParams = new URLSearchParams(searchParams);
+    if (next === 'all') {
+      nextParams.delete('tab');
+      nextParams.delete('kind');
+    } else {
+      nextParams.set('tab', next);
+    }
+    setSearchParams(nextParams, { replace: true });
+  };
 
   const [years, setYears] = useState<AcademicYear[]>([]);
   const [terms, setTerms] = useState<AcademicTerm[]>([]);
@@ -93,16 +125,10 @@ export default function CalendarPage() {
   const [termYearFilter, setTermYearFilter] = useState<string>('all');
   const [termSearch, setTermSearch] = useState<string>('');
 
-  const todayIso = useMemo(() => getTodayIsoDate(), []);
-  const [monthKey, setMonthKey] = useState<string>(() => todayIso.slice(0, 7));
-  const [selectedDate, setSelectedDate] = useState<string>(todayIso);
-
-  const [yearDialogOpen, setYearDialogOpen] = useState(false);
   const [editingYear, setEditingYear] = useState<AcademicYear | null>(null);
   const [yearForm, setYearForm] = useState<YearForm>(EMPTY_YEAR_FORM);
   const [yearSaving, setYearSaving] = useState(false);
 
-  const [termDialogOpen, setTermDialogOpen] = useState(false);
   const [editingTerm, setEditingTerm] = useState<AcademicTerm | null>(null);
   const [termForm, setTermForm] = useState<TermForm>(EMPTY_TERM_FORM);
   const [termSaving, setTermSaving] = useState(false);
@@ -110,9 +136,6 @@ export default function CalendarPage() {
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
-
-  const canManageCalendar =
-    isAdmin || isPlatformAdmin || (typeof canAction === 'function' ? canAction('calendar', 'add') : true);
 
   const tenantId = tenant?.id;
 
@@ -167,9 +190,7 @@ export default function CalendarPage() {
       if (termYearFilter !== 'all' && term.academic_year_id !== termYearFilter) return false;
       if (!query) return true;
       const yearName = yearById.get(term.academic_year_id)?.name ?? '';
-      return (
-        term.name.toLowerCase().includes(query) || yearName.toLowerCase().includes(query)
-      );
+      return term.name.toLowerCase().includes(query) || yearName.toLowerCase().includes(query);
     });
     return [...visible].sort((a, b) => {
       const aYearStart = yearById.get(a.academic_year_id)?.start_date ?? '';
@@ -198,7 +219,9 @@ export default function CalendarPage() {
 
   const termsPerYear = useMemo(() => {
     const counts = new Map<string, number>();
-    terms.forEach((term) => counts.set(term.academic_year_id, (counts.get(term.academic_year_id) ?? 0) + 1));
+    terms.forEach((term) =>
+      counts.set(term.academic_year_id, (counts.get(term.academic_year_id) ?? 0) + 1)
+    );
     return counts;
   }, [terms]);
 
@@ -213,15 +236,25 @@ export default function CalendarPage() {
   /* ----------------------------- academic years ---------------------------- */
 
   const openCreateYear = () => {
+    if (activeTab !== 'create') {
+      setReturnTab(activeTab);
+    }
     setEditingYear(null);
+    setEditingTerm(null);
     setYearForm(EMPTY_YEAR_FORM);
-    setYearDialogOpen(true);
+    setCreateKind('year');
+    setActiveTab('create');
   };
 
   const openEditYear = (year: AcademicYear) => {
+    if (activeTab !== 'create') {
+      setReturnTab(activeTab);
+    }
     setEditingYear(year);
+    setEditingTerm(null);
     setYearForm({ name: year.name, start_date: year.start_date, end_date: year.end_date });
-    setYearDialogOpen(true);
+    setCreateKind('year');
+    setActiveTab('create');
   };
 
   const submitYear = async (event: FormEvent<HTMLFormElement>) => {
@@ -284,9 +317,9 @@ export default function CalendarPage() {
         });
         toast.success('Academic year created.');
       }
-      setYearDialogOpen(false);
       setEditingYear(null);
       setYearForm(EMPTY_YEAR_FORM);
+      setActiveTab(returnTab);
       await load();
     } catch (error) {
       toast.error(errorMessage(error, 'Unable to save the academic year.'));
@@ -318,24 +351,34 @@ export default function CalendarPage() {
   /* -------------------------------- terms --------------------------------- */
 
   const openCreateTerm = (presetYearId?: string) => {
+    if (activeTab !== 'create') {
+      setReturnTab(activeTab);
+    }
     const targetYearId = presetYearId ?? currentYear?.id ?? years[0]?.id ?? '';
     setEditingTerm(null);
+    setEditingYear(null);
     setTermForm({
       ...EMPTY_TERM_FORM,
       academic_year_id: targetYearId,
     });
-    setTermDialogOpen(true);
+    setCreateKind('term');
+    setActiveTab('create');
   };
 
   const openEditTerm = (term: AcademicTerm) => {
+    if (activeTab !== 'create') {
+      setReturnTab(activeTab);
+    }
     setEditingTerm(term);
+    setEditingYear(null);
     setTermForm({
       academic_year_id: term.academic_year_id,
       name: term.name,
       start_date: term.start_date,
       end_date: term.end_date,
     });
-    setTermDialogOpen(true);
+    setCreateKind('term');
+    setActiveTab('create');
   };
 
   const submitTerm = async (event: FormEvent<HTMLFormElement>) => {
@@ -418,9 +461,9 @@ export default function CalendarPage() {
         });
         toast.success('Term created.');
       }
-      setTermDialogOpen(false);
       setEditingTerm(null);
       setTermForm(EMPTY_TERM_FORM);
+      setActiveTab(returnTab);
       await load();
     } catch (error) {
       toast.error(errorMessage(error, 'Unable to save the term.'));
@@ -447,6 +490,14 @@ export default function CalendarPage() {
     } finally {
       setBusyId(null);
     }
+  };
+
+  const cancelCreateWorkspace = () => {
+    setEditingYear(null);
+    setEditingTerm(null);
+    setYearForm(EMPTY_YEAR_FORM);
+    setTermForm(EMPTY_TERM_FORM);
+    setActiveTab(returnTab);
   };
 
   /* -------------------------------- delete -------------------------------- */
@@ -535,6 +586,9 @@ export default function CalendarPage() {
     );
   }
 
+  const showYearsCard = activeTab === 'all' || activeTab === 'years';
+  const showTermsCard = activeTab === 'all' || activeTab === 'terms';
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -543,7 +597,18 @@ export default function CalendarPage() {
         description="Define the academic years and teaching terms that anchor enrollment, assessment and reporting across the institution."
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <Button variant="outline" size="sm" onClick={() => openCreateTerm()} disabled={years.length === 0}>
+            <Button variant="outline" size="sm" asChild>
+              <Link to="/calendar/events">
+                <CalendarRange className="h-4 w-4" />
+                Schedule & events
+              </Link>
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => openCreateTerm()}
+              disabled={years.length === 0}
+            >
               <Plus className="h-4 w-4" />
               New term
             </Button>
@@ -567,8 +632,12 @@ export default function CalendarPage() {
       <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
         <Card className="paper-surface">
           <CardContent className="flex flex-col gap-2 p-5">
-            <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground">Academic years</p>
-            <p className="text-2xl font-semibold leading-none text-foreground tabular-nums">{years.length}</p>
+            <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground">
+              Academic years
+            </p>
+            <p className="text-2xl font-semibold leading-none text-foreground tabular-nums">
+              {years.length}
+            </p>
             <p className="text-xs text-muted-foreground">
               {currentYear ? `Current: ${currentYear.name}` : 'No current year set'}
             </p>
@@ -577,7 +646,9 @@ export default function CalendarPage() {
         <Card className="paper-surface">
           <CardContent className="flex flex-col gap-2 p-5">
             <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground">Terms</p>
-            <p className="text-2xl font-semibold leading-none text-foreground tabular-nums">{terms.length}</p>
+            <p className="text-2xl font-semibold leading-none text-foreground tabular-nums">
+              {terms.length}
+            </p>
             <p className="text-xs text-muted-foreground">
               {currentTerm ? `Current: ${currentTerm.name}` : 'No current term set'}
             </p>
@@ -585,328 +656,398 @@ export default function CalendarPage() {
         </Card>
         <Card className="paper-surface">
           <CardContent className="flex flex-col gap-2 p-5">
-            <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground">Calendar events</p>
-            <p className="text-2xl font-semibold leading-none text-foreground tabular-nums">{calendarEvents.length}</p>
-            <p className="text-xs text-muted-foreground">Holidays, breaks, exams & events</p>
+            <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground">
+              Scheduled events
+            </p>
+            <p className="text-2xl font-semibold leading-none text-foreground tabular-nums">
+              {calendarEvents.length}
+            </p>
+            <Link
+              to="/calendar/events"
+              className="inline-flex items-center gap-1 text-xs font-medium text-forest hover:underline"
+            >
+              Open monthly schedule & events
+              <ArrowUpRight className="h-3.5 w-3.5" />
+            </Link>
           </CardContent>
         </Card>
         <Card className="paper-surface">
           <CardContent className="flex flex-col gap-2 p-5">
-            <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground">Enrollments anchored</p>
-            <p className="text-2xl font-semibold leading-none text-foreground tabular-nums">{enrollments.length}</p>
+            <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground">
+              Enrollments anchored
+            </p>
+            <p className="text-2xl font-semibold leading-none text-foreground tabular-nums">
+              {enrollments.length}
+            </p>
             <p className="text-xs text-muted-foreground">Records tied to an academic year</p>
           </CardContent>
         </Card>
       </div>
 
-      <SchoolCalendarSection
-        events={calendarEvents}
-        terms={terms}
-        years={years}
-        canManage={canManageCalendar}
-        monthKey={monthKey}
-        onMonthChange={setMonthKey}
-        selectedDate={selectedDate}
-        onSelectDate={setSelectedDate}
-        onCreateEvent={async (payload) => {
-          if (typeof api.createSchoolCalendarEvent !== 'function') return;
-          const created = await api.createSchoolCalendarEvent({
-            ...payload,
-            tenant_id: tenant?.id,
-            branch_id: currentBranchId || null,
-          });
-          setCalendarEvents((prev) => [...prev, created]);
-        }}
-        onUpdateEvent={async (id, patch) => {
-          if (typeof api.updateSchoolCalendarEvent !== 'function') return;
-          const updated = await api.updateSchoolCalendarEvent(id, patch);
-          setCalendarEvents((prev) => prev.map((item) => (item.id === id ? updated : item)));
-        }}
-        onDeleteEvent={async (id) => {
-          if (typeof api.deleteSchoolCalendarEvent !== 'function') return;
-          await api.deleteSchoolCalendarEvent(id);
-          setCalendarEvents((prev) => prev.filter((item) => item.id !== id));
-        }}
-      />
+      {/* ------------------------------ calendar tabs ------------------------------ */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div
+          role="tablist"
+          aria-label="Academic calendar sections"
+          className="inline-flex flex-wrap items-center gap-1 rounded-xl border border-border bg-card p-1"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'all'}
+            onClick={() => setActiveTab('all')}
+            className={cn(
+              'inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors',
+              activeTab === 'all'
+                ? 'bg-forest text-on-forest'
+                : 'text-muted-foreground hover:bg-soft hover:text-foreground'
+            )}
+          >
+            <Layers className="h-3.5 w-3.5" />
+            All years & terms
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'years'}
+            onClick={() => setActiveTab('years')}
+            className={cn(
+              'whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors',
+              activeTab === 'years'
+                ? 'bg-forest text-on-forest'
+                : 'text-muted-foreground hover:bg-soft hover:text-foreground'
+            )}
+          >
+            Academic years ({years.length})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'terms'}
+            onClick={() => setActiveTab('terms')}
+            className={cn(
+              'whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors',
+              activeTab === 'terms'
+                ? 'bg-forest text-on-forest'
+                : 'text-muted-foreground hover:bg-soft hover:text-foreground'
+            )}
+          >
+            Terms ({terms.length})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'create'}
+            onClick={() => {
+              if (activeTab !== 'create') {
+                openCreateYear();
+              }
+            }}
+            className={cn(
+              'inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors',
+              activeTab === 'create'
+                ? 'bg-forest text-on-forest'
+                : 'text-muted-foreground hover:bg-soft hover:text-foreground'
+            )}
+          >
+            <CalendarPlus className="h-3.5 w-3.5" />
+            {editingYear
+              ? `Edit year: ${editingYear.name}`
+              : editingTerm
+                ? `Edit term: ${editingTerm.name}`
+                : 'Create'}
+          </button>
+        </div>
+      </div>
 
-      {/* ------------------------------ academic years ------------------------------ */}
-      <Card>
-        <CardHeader className="pb-3">
-          <SectionHeading
-            title="Academic years"
-            description="Only one year may be current at a time; setting a new one clears the previous selection."
-            actions={
-              <Button variant="outline" size="sm" onClick={openCreateYear}>
-                <Plus className="h-4 w-4" />
-                New academic year
-              </Button>
-            }
-          />
-        </CardHeader>
-        <CardContent className="p-0">
-          {years.length === 0 ? (
-            <div className="p-5">
-              <EmptyState
-                title="No academic years yet"
-                description="Create the first academic year to start scheduling terms and enrollments."
-                action={
-                  <Button size="sm" onClick={openCreateYear}>
-                    <Plus className="h-4 w-4" />
-                    New academic year
-                  </Button>
-                }
-              />
-            </div>
-          ) : (
-            <>
-              <div className="w-full max-w-full overflow-x-auto bg-card">
-              <table className="w-full min-w-max text-sm">
-                <thead>
-                  <tr className="border-b border-border text-left text-xs uppercase tracking-[0.14em] text-muted-foreground">
-                    <th className="whitespace-nowrap px-5 py-3 font-medium">Academic year</th>
-                    <th className="whitespace-nowrap px-5 py-3 font-medium">Start date</th>
-                    <th className="whitespace-nowrap px-5 py-3 font-medium">End date</th>
-                    <th className="whitespace-nowrap px-5 py-3 font-medium">Terms</th>
-                    <th className="whitespace-nowrap px-5 py-3 font-medium">Status</th>
-                    <th className="whitespace-nowrap px-5 py-3 text-right font-medium">Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {yearsPagination.pageItems.map((year) => (
-                    <tr key={year.id} className="border-b border-border/60 last:border-0">
-                      <td className="whitespace-nowrap px-5 py-3 font-medium text-foreground">
-                        <span className="inline-flex items-center gap-2">
-                          <CalendarDays className="h-4 w-4 text-primary" strokeWidth={1.6} />
-                          {year.name}
-                        </span>
-                      </td>
-                      <td className="whitespace-nowrap px-5 py-3 text-muted-foreground">
-                        {formatDate(year.start_date)}
-                      </td>
-                      <td className="whitespace-nowrap px-5 py-3 text-muted-foreground">
-                        {formatDate(year.end_date)}
-                      </td>
-                      <td className="whitespace-nowrap px-5 py-3 text-muted-foreground">
-                        {termsPerYear.get(year.id) ?? 0}
-                      </td>
-                      <td className="whitespace-nowrap px-5 py-3">
-                        {year.is_current ? (
-                          <StatusBadge label="Current" tone="positive" />
-                        ) : (
-                          <span className="text-xs text-muted-foreground">Not current</span>
-                        )}
-                      </td>
-                      <td className="whitespace-nowrap px-5 py-3">
-                        <div className="flex items-center justify-end gap-1">
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => openCreateTerm(year.id)}
-                          >
-                            <Plus className="h-4 w-4" />
-                            Add term
-                          </Button>
-                          {!year.is_current ? (
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              disabled={busyId === year.id}
-                              onClick={() => void makeCurrentYear(year)}
-                            >
-                              <Check className="h-4 w-4" />
-                              Set current
-                            </Button>
-                          ) : null}
-                          <Button variant="ghost" size="sm" onClick={() => openEditYear(year)}>
-                            <Pencil className="h-4 w-4" />
-                            Edit
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            aria-label={`Delete ${year.name}`}
-                            className="text-destructive hover:text-destructive"
-                            onClick={() => {
-                              setDeleteError(null);
-                              setDeleteTarget({ kind: 'year', id: year.id, name: year.name });
-                            }}
-                          >
-                            <Trash2 className="h-4 w-4" />
-                            Delete
-                          </Button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <TablePagination
-              page={yearsPagination.page}
-              pageSize={yearsPagination.pageSize}
-              totalItems={yearsPagination.totalItems}
-              onPageChange={yearsPagination.setPage}
-              onPageSizeChange={yearsPagination.setPageSize}
-              itemLabel="years"
+      {/* --------------------------- inline create / edit --------------------------- */}
+      {activeTab === 'create' ? (
+        <Card className="paper-surface" role="region" aria-label="Academic calendar create workspace">
+          <CardHeader className="space-y-4 border-b border-border/60 pb-4">
+            <SectionHeading
+              title={
+                createKind === 'year'
+                  ? editingYear
+                    ? `Edit academic year · ${editingYear.name}`
+                    : 'New academic year'
+                  : editingTerm
+                    ? `Edit term · ${editingTerm.name}`
+                    : 'New teaching term'
+              }
+              description={
+                createKind === 'year'
+                  ? 'Academic years frame the terms, enrollments and reporting periods for the institution.'
+                  : 'Terms sit inside an academic year and define the active teaching period.'
+              }
+              actions={
+                <Button type="button" variant="outline" size="sm" onClick={cancelCreateWorkspace}>
+                  Back to calendar
+                </Button>
+              }
             />
-            </>
-          )}
-        </CardContent>
-      </Card>
 
-      {/* ---------------------------------- terms ---------------------------------- */}
-      <Card>
-        <CardHeader className="pb-3">
-          <SectionHeading
-            title="Terms"
-            description="Terms are grouped by academic year. The current term drives the active teaching period."
-            actions={
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="relative">
-                  <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-                  <Input
-                    aria-label="Search terms"
-                    value={termSearch}
-                    onChange={(event) => {
-                      setTermSearch(event.target.value);
-                      termsPagination.setPage(1);
-                    }}
-                    placeholder="Search terms..."
-                    className="h-8 w-[180px] pl-8 text-xs"
+            {!editingYear && !editingTerm ? (
+              <div
+                role="tablist"
+                aria-label="Choose calendar record type to create"
+                className="inline-flex w-fit items-center gap-1 rounded-lg border border-border bg-soft/60 p-1"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={createKind === 'year'}
+                  onClick={() => setCreateKind('year')}
+                  className={cn(
+                    'whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-semibold transition-colors',
+                    createKind === 'year'
+                      ? 'bg-surface text-foreground shadow-xs'
+                      : 'text-muted-foreground hover:text-foreground'
+                  )}
+                >
+                  Academic year
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={createKind === 'term'}
+                  onClick={() => {
+                    if (!termForm.academic_year_id) {
+                      setTermForm((prev) => ({
+                        ...prev,
+                        academic_year_id: currentYear?.id ?? years[0]?.id ?? '',
+                      }));
+                    }
+                    setCreateKind('term');
+                  }}
+                  disabled={years.length === 0}
+                  className={cn(
+                    'whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-semibold transition-colors disabled:opacity-50',
+                    createKind === 'term'
+                      ? 'bg-surface text-foreground shadow-xs'
+                      : 'text-muted-foreground hover:text-foreground'
+                  )}
+                >
+                  Teaching term
+                </button>
+              </div>
+            ) : null}
+          </CardHeader>
+
+          <CardContent className="grid grid-cols-1 gap-6 p-5 lg:grid-cols-[minmax(0,1fr)_320px]">
+            {createKind === 'year' ? (
+              <form onSubmit={submitYear} className="space-y-4">
+                <FloatingInput
+                  id="year-name"
+                  label="Name"
+                  value={yearForm.name}
+                  onChange={(event) =>
+                    setYearForm((prev) => ({ ...prev, name: event.target.value }))
+                  }
+                />
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                  <DatePicker
+                    label="Start date"
+                    value={yearForm.start_date}
+                    onChange={(value) =>
+                      setYearForm((prev) => ({ ...prev, start_date: value }))
+                    }
+                    maxDate={yearForm.end_date || undefined}
+                    compact
+                    floatingLabel
+                  />
+                  <DatePicker
+                    label="End date"
+                    value={yearForm.end_date}
+                    onChange={(value) =>
+                      setYearForm((prev) => ({ ...prev, end_date: value }))
+                    }
+                    minDate={yearForm.start_date || undefined}
+                    compact
+                    floatingLabel
+                    calendarAlignment="right"
                   />
                 </div>
-                <Select
-                  value={termYearFilter}
-                  onValueChange={(value) => {
-                    setTermYearFilter(value);
-                    termsPagination.setPage(1);
-                  }}
-                >
-                  <SelectTrigger className="h-8 w-[170px] px-3 text-xs">
-                    <SelectValue placeholder="All academic years" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">All academic years</SelectItem>
-                    {years.map((year) => (
-                      <SelectItem key={year.id} value={year.id}>
-                        {year.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <span className="text-xs text-muted-foreground tabular-nums whitespace-nowrap">
-                  {sortedFilteredTerms.length} of {terms.length} term{terms.length === 1 ? '' : 's'}
-                </span>
-                <Button variant="outline" size="sm" onClick={() => openCreateTerm()} disabled={years.length === 0}>
-                  <Plus className="h-4 w-4" />
-                  New term
-                </Button>
-              </div>
-            }
-          />
-        </CardHeader>
-        <CardContent className="p-0">
-          {terms.length === 0 ? (
-            <div className="p-5">
-              <EmptyState
-                title="No terms defined"
-                description={
-                  years.length === 0
-                    ? 'Create an academic year first, then add the terms that belong to it.'
-                    : 'Add the teaching terms for each academic year to complete the calendar.'
-                }
-                action={
-                  <Button size="sm" onClick={() => openCreateTerm()} disabled={years.length === 0}>
-                    <Plus className="h-4 w-4" />
-                    New term
+                <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border/70 pt-4">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={cancelCreateWorkspace}
+                    disabled={yearSaving}
+                  >
+                    Cancel
                   </Button>
-                }
-              />
-            </div>
-          ) : termGroups.length === 0 ? (
-            <div className="p-5">
-              <EmptyState
-                title={termSearch.trim() ? 'No matching terms' : 'No terms for this year'}
-                description="Try clearing your search or choosing another academic year."
-                action={
-                  <div className="flex flex-wrap items-center gap-2">
-                    {(termSearch.trim() || termYearFilter !== 'all') ? (
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => {
-                          setTermSearch('');
-                          setTermYearFilter('all');
-                          termsPagination.setPage(1);
-                        }}
-                      >
-                        Reset filters
-                      </Button>
-                    ) : null}
-                    <Button size="sm" onClick={() => openCreateTerm()}>
+                  <Button type="submit" size="sm" disabled={yearSaving}>
+                    {yearSaving ? 'Saving…' : editingYear ? 'Save changes' : 'Create year'}
+                  </Button>
+                </div>
+              </form>
+            ) : (
+              <form onSubmit={submitTerm} className="space-y-4">
+                <div className="space-y-2">
+                  <Label htmlFor="term-year">Academic year</Label>
+                  <Select
+                    value={termForm.academic_year_id}
+                    onValueChange={(value) =>
+                      setTermForm((prev) => ({ ...prev, academic_year_id: value }))
+                    }
+                  >
+                    <SelectTrigger id="term-year" className="px-3">
+                      <SelectValue placeholder="Select an academic year" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {years.map((year) => (
+                        <SelectItem key={year.id} value={year.id}>
+                          {year.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  {termForm.academic_year_id && yearById.get(termForm.academic_year_id) ? (
+                    <p className="text-xs text-muted-foreground tabular-nums">
+                      Year window:{' '}
+                      {formatDate(yearById.get(termForm.academic_year_id)!.start_date)} —{' '}
+                      {formatDate(yearById.get(termForm.academic_year_id)!.end_date)}
+                    </p>
+                  ) : null}
+                </div>
+                <FloatingInput
+                  id="term-name"
+                  label="Name"
+                  value={termForm.name}
+                  onChange={(event) =>
+                    setTermForm((prev) => ({ ...prev, name: event.target.value }))
+                  }
+                />
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                  <DatePicker
+                    label="Start date"
+                    value={termForm.start_date}
+                    onChange={(value) =>
+                      setTermForm((prev) => ({ ...prev, start_date: value }))
+                    }
+                    maxDate={termForm.end_date || undefined}
+                    compact
+                    floatingLabel
+                  />
+                  <DatePicker
+                    label="End date"
+                    value={termForm.end_date}
+                    onChange={(value) =>
+                      setTermForm((prev) => ({ ...prev, end_date: value }))
+                    }
+                    minDate={termForm.start_date || undefined}
+                    compact
+                    floatingLabel
+                    calendarAlignment="right"
+                  />
+                </div>
+                <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border/70 pt-4">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={cancelCreateWorkspace}
+                    disabled={termSaving}
+                  >
+                    Cancel
+                  </Button>
+                  <Button type="submit" size="sm" disabled={termSaving}>
+                    {termSaving ? 'Saving…' : editingTerm ? 'Save changes' : 'Create term'}
+                  </Button>
+                </div>
+              </form>
+            )}
+
+            <aside className="flex flex-col gap-3 rounded-xl border border-border/80 bg-soft/35 p-4 text-xs">
+              <p className="font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+                {createKind === 'year' ? 'Academic year setup' : 'Teaching term setup'}
+              </p>
+              <p className="leading-5 text-muted-foreground">
+                {createKind === 'year'
+                  ? 'Creating a new academic year leaves your current active year untouched until you click Set current on the new row.'
+                  : 'Terms inherit the selected academic year and automatically appear in Schedule & events, Fee plans, and Enrollments.'}
+              </p>
+              {createKind === 'term' && termForm.start_date && termForm.end_date ? (
+                <div className="rounded-lg border border-border bg-surface p-3">
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+                    Term duration
+                  </p>
+                  <p className="mt-1 text-base font-semibold text-foreground tabular-nums">
+                    {formatTermWeeks(termForm.start_date, termForm.end_date)}
+                  </p>
+                </div>
+              ) : null}
+            </aside>
+          </CardContent>
+        </Card>
+      ) : null}
+
+      {/* ------------------------------ academic years ------------------------------ */}
+      {showYearsCard ? (
+        <Card>
+          <CardHeader className="pb-3">
+            <SectionHeading
+              title="Academic years"
+              description="Only one year may be current at a time; setting a new one clears the previous selection."
+              actions={
+                <Button variant="outline" size="sm" onClick={openCreateYear}>
+                  <Plus className="h-4 w-4" />
+                  New academic year
+                </Button>
+              }
+            />
+          </CardHeader>
+          <CardContent className="p-0">
+            {years.length === 0 ? (
+              <div className="p-5">
+                <EmptyState
+                  title="No academic years yet"
+                  description="Create the first academic year to start scheduling terms and enrollments."
+                  action={
+                    <Button size="sm" onClick={openCreateYear}>
                       <Plus className="h-4 w-4" />
-                      New term
+                      New academic year
                     </Button>
-                  </div>
-                }
-              />
-            </div>
-          ) : (
-            <>
-              <div className="w-full max-w-full overflow-x-auto bg-card">
-              <table className="w-full min-w-max text-sm">
-                <thead>
-                  <tr className="border-b border-border text-left text-xs uppercase tracking-[0.14em] text-muted-foreground">
-                    <th className="whitespace-nowrap px-5 py-3 font-medium">Term</th>
-                    <th className="whitespace-nowrap px-5 py-3 font-medium">Academic year</th>
-                    <th className="whitespace-nowrap px-5 py-3 font-medium">Start date</th>
-                    <th className="whitespace-nowrap px-5 py-3 font-medium">End date</th>
-                    <th className="whitespace-nowrap px-5 py-3 font-medium">Duration</th>
-                    <th className="whitespace-nowrap px-5 py-3 font-medium">Status</th>
-                    <th className="whitespace-nowrap px-5 py-3 text-right font-medium">Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {termGroups.map((group) => (
-                    <Fragment key={group.yearId}>
-                      <tr className="border-b border-border bg-muted/60">
-                        <td className="whitespace-nowrap px-5 py-2 text-xs font-medium uppercase tracking-[0.16em] text-muted-foreground">
-                          {group.year?.name ?? 'Unassigned year'}
-                        </td>
-                        <td className="whitespace-nowrap px-5 py-2 text-xs text-muted-foreground">
-                          {group.year
-                            ? `${formatDate(group.year.start_date)} — ${formatDate(group.year.end_date)}`
-                            : '—'}
-                        </td>
-                        <td className="whitespace-nowrap px-5 py-2 text-xs text-muted-foreground">
-                          {group.terms.length} term{group.terms.length === 1 ? '' : 's'}
-                        </td>
-                        <td className="whitespace-nowrap px-5 py-2" />
-                        <td className="whitespace-nowrap px-5 py-2" />
-                        <td className="whitespace-nowrap px-5 py-2">
-                          {group.year?.is_current ? <StatusBadge label="Current year" tone="ink" /> : null}
-                        </td>
-                        <td className="whitespace-nowrap px-5 py-2" />
+                  }
+                />
+              </div>
+            ) : (
+              <>
+                <div className="w-full max-w-full overflow-x-auto bg-card">
+                  <table className="w-full min-w-max text-sm">
+                    <thead>
+                      <tr className="border-b border-border text-left text-xs uppercase tracking-[0.14em] text-muted-foreground">
+                        <th className="whitespace-nowrap px-5 py-3 font-medium">Academic year</th>
+                        <th className="whitespace-nowrap px-5 py-3 font-medium">Start date</th>
+                        <th className="whitespace-nowrap px-5 py-3 font-medium">End date</th>
+                        <th className="whitespace-nowrap px-5 py-3 font-medium">Terms</th>
+                        <th className="whitespace-nowrap px-5 py-3 font-medium">Status</th>
+                        <th className="whitespace-nowrap px-5 py-3 text-right font-medium">
+                          Actions
+                        </th>
                       </tr>
-                      {group.terms.map((term) => (
-                        <tr key={term.id} className="border-b border-border/60 last:border-0">
+                    </thead>
+                    <tbody>
+                      {yearsPagination.pageItems.map((year) => (
+                        <tr key={year.id} className="border-b border-border/60 last:border-0">
                           <td className="whitespace-nowrap px-5 py-3 font-medium text-foreground">
-                            {term.name}
-                          </td>
-                          <td className="whitespace-nowrap px-5 py-3 text-muted-foreground">
-                            {yearById.get(term.academic_year_id)?.name ?? '—'}
-                          </td>
-                          <td className="whitespace-nowrap px-5 py-3 text-muted-foreground tabular-nums">
-                            {formatDate(term.start_date)}
+                            <span className="inline-flex items-center gap-2">
+                              <CalendarDays className="h-4 w-4 text-primary" strokeWidth={1.6} />
+                              {year.name}
+                            </span>
                           </td>
                           <td className="whitespace-nowrap px-5 py-3 text-muted-foreground tabular-nums">
-                            {formatDate(term.end_date)}
+                            {formatDate(year.start_date)}
                           </td>
                           <td className="whitespace-nowrap px-5 py-3 text-muted-foreground tabular-nums">
-                            {formatTermWeeks(term.start_date, term.end_date)}
+                            {formatDate(year.end_date)}
+                          </td>
+                          <td className="whitespace-nowrap px-5 py-3 text-muted-foreground tabular-nums">
+                            {termsPerYear.get(year.id) ?? 0}
                           </td>
                           <td className="whitespace-nowrap px-5 py-3">
-                            {term.is_current ? (
+                            {year.is_current ? (
                               <StatusBadge label="Current" tone="positive" />
                             ) : (
                               <span className="text-xs text-muted-foreground">Not current</span>
@@ -914,29 +1055,41 @@ export default function CalendarPage() {
                           </td>
                           <td className="whitespace-nowrap px-5 py-3">
                             <div className="flex items-center justify-end gap-1">
-                              {!term.is_current ? (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => openCreateTerm(year.id)}
+                              >
+                                <Plus className="h-4 w-4" />
+                                Add term
+                              </Button>
+                              {!year.is_current ? (
                                 <Button
                                   variant="ghost"
                                   size="sm"
-                                  disabled={busyId === term.id}
-                                  onClick={() => void makeCurrentTerm(term)}
+                                  disabled={busyId === year.id}
+                                  onClick={() => void makeCurrentYear(year)}
                                 >
                                   <Check className="h-4 w-4" />
                                   Set current
                                 </Button>
                               ) : null}
-                              <Button variant="ghost" size="sm" onClick={() => openEditTerm(term)}>
+                              <Button variant="ghost" size="sm" onClick={() => openEditYear(year)}>
                                 <Pencil className="h-4 w-4" />
                                 Edit
                               </Button>
                               <Button
                                 variant="ghost"
                                 size="sm"
-                                aria-label={`Delete ${term.name}`}
+                                aria-label={`Delete ${year.name}`}
                                 className="text-destructive hover:text-destructive"
                                 onClick={() => {
                                   setDeleteError(null);
-                                  setDeleteTarget({ kind: 'term', id: term.id, name: term.name });
+                                  setDeleteTarget({
+                                    kind: 'year',
+                                    id: year.id,
+                                    name: year.name,
+                                  });
                                 }}
                               >
                                 <Trash2 className="h-4 w-4" />
@@ -946,165 +1099,256 @@ export default function CalendarPage() {
                           </td>
                         </tr>
                       ))}
-                    </Fragment>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <TablePagination
-              page={termsPagination.page}
-              pageSize={termsPagination.pageSize}
-              totalItems={termsPagination.totalItems}
-              onPageChange={termsPagination.setPage}
-              onPageSizeChange={termsPagination.setPageSize}
-              itemLabel="terms"
-            />
-            </>
-          )}
-        </CardContent>
-      </Card>
+                    </tbody>
+                  </table>
+                </div>
+                <TablePagination
+                  page={yearsPagination.page}
+                  pageSize={yearsPagination.pageSize}
+                  totalItems={yearsPagination.totalItems}
+                  onPageChange={yearsPagination.setPage}
+                  onPageSizeChange={yearsPagination.setPageSize}
+                  itemLabel="years"
+                />
+              </>
+            )}
+          </CardContent>
+        </Card>
+      ) : null}
 
-      {/* ------------------------------ year dialog ------------------------------ */}
-      <Dialog
-        open={yearDialogOpen}
-        onOpenChange={(open) => {
-          setYearDialogOpen(open);
-          if (!open) setEditingYear(null);
-        }}
-      >
-        <DialogContent className="max-w-[calc(100%-2rem)] md:max-w-lg max-h-[90dvh] overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle>{editingYear ? 'Edit academic year' : 'New academic year'}</DialogTitle>
-            <DialogDescription>
-              Academic years frame the terms, enrollments and reporting periods for the institution.
-            </DialogDescription>
-          </DialogHeader>
-          <form onSubmit={submitYear} className="space-y-4">
-            <FloatingInput
-              id="year-name"
-              label="Name"
-              value={yearForm.name}
-              onChange={(event) => setYearForm((prev) => ({ ...prev, name: event.target.value }))}
+      {/* ---------------------------------- terms ---------------------------------- */}
+      {showTermsCard ? (
+        <Card>
+          <CardHeader className="pb-3">
+            <SectionHeading
+              title="Terms"
+              description="Terms are grouped by academic year. The current term drives the active teaching period."
+              actions={
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="relative">
+                    <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+                    <Input
+                      aria-label="Search terms"
+                      value={termSearch}
+                      onChange={(event) => {
+                        setTermSearch(event.target.value);
+                        termsPagination.setPage(1);
+                      }}
+                      placeholder="Search terms..."
+                      className="h-8 w-[180px] pl-8 text-xs"
+                    />
+                  </div>
+                  <Select
+                    value={termYearFilter}
+                    onValueChange={(value) => {
+                      setTermYearFilter(value);
+                      termsPagination.setPage(1);
+                    }}
+                  >
+                    <SelectTrigger className="h-8 w-[170px] px-3 text-xs">
+                      <SelectValue placeholder="All academic years" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">All academic years</SelectItem>
+                      {years.map((year) => (
+                        <SelectItem key={year.id} value={year.id}>
+                          {year.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <span className="whitespace-nowrap text-xs text-muted-foreground tabular-nums">
+                    {sortedFilteredTerms.length} of {terms.length} term
+                    {terms.length === 1 ? '' : 's'}
+                  </span>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => openCreateTerm()}
+                    disabled={years.length === 0}
+                  >
+                    <Plus className="h-4 w-4" />
+                    New term
+                  </Button>
+                </div>
+              }
             />
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-              <DatePicker
-                label="Start date"
-                value={yearForm.start_date}
-                onChange={(value) => setYearForm((prev) => ({ ...prev, start_date: value }))}
-                maxDate={yearForm.end_date || undefined}
-                compact
-                floatingLabel
-              />
-              <DatePicker
-                label="End date"
-                value={yearForm.end_date}
-                onChange={(value) => setYearForm((prev) => ({ ...prev, end_date: value }))}
-                minDate={yearForm.start_date || undefined}
-                compact
-                floatingLabel
-                calendarAlignment="right"
-              />
-            </div>
-            <DialogFooter className="gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => setYearDialogOpen(false)}
-                disabled={yearSaving}
-              >
-                Cancel
-              </Button>
-              <Button type="submit" size="sm" disabled={yearSaving}>
-                {yearSaving ? 'Saving…' : editingYear ? 'Save changes' : 'Create year'}
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
-
-      {/* ------------------------------ term dialog ------------------------------ */}
-      <Dialog
-        open={termDialogOpen}
-        onOpenChange={(open) => {
-          setTermDialogOpen(open);
-          if (!open) setEditingTerm(null);
-        }}
-      >
-        <DialogContent className="max-w-[calc(100%-2rem)] md:max-w-lg max-h-[90dvh] overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle>{editingTerm ? 'Edit term' : 'New term'}</DialogTitle>
-            <DialogDescription>
-              Terms sit inside an academic year and define the active teaching period.
-            </DialogDescription>
-          </DialogHeader>
-          <form onSubmit={submitTerm} className="space-y-4">
-            <div className="space-y-2">
-              <Label htmlFor="term-year">Academic year</Label>
-              <Select
-                value={termForm.academic_year_id}
-                onValueChange={(value) => setTermForm((prev) => ({ ...prev, academic_year_id: value }))}
-              >
-                <SelectTrigger id="term-year" className="px-3">
-                  <SelectValue placeholder="Select an academic year" />
-                </SelectTrigger>
-                <SelectContent>
-                  {years.map((year) => (
-                    <SelectItem key={year.id} value={year.id}>
-                      {year.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              {termForm.academic_year_id && yearById.get(termForm.academic_year_id) ? (
-                <p className="text-xs text-muted-foreground tabular-nums">
-                  Year window: {formatDate(yearById.get(termForm.academic_year_id)!.start_date)} —{' '}
-                  {formatDate(yearById.get(termForm.academic_year_id)!.end_date)}
-                </p>
-              ) : null}
-            </div>
-            <FloatingInput
-              id="term-name"
-              label="Name"
-              value={termForm.name}
-              onChange={(event) => setTermForm((prev) => ({ ...prev, name: event.target.value }))}
-            />
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-              <DatePicker
-                label="Start date"
-                value={termForm.start_date}
-                onChange={(value) => setTermForm((prev) => ({ ...prev, start_date: value }))}
-                maxDate={termForm.end_date || undefined}
-                compact
-                floatingLabel
-              />
-              <DatePicker
-                label="End date"
-                value={termForm.end_date}
-                onChange={(value) => setTermForm((prev) => ({ ...prev, end_date: value }))}
-                minDate={termForm.start_date || undefined}
-                compact
-                floatingLabel
-                calendarAlignment="right"
-              />
-            </div>
-            <DialogFooter className="gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => setTermDialogOpen(false)}
-                disabled={termSaving}
-              >
-                Cancel
-              </Button>
-              <Button type="submit" size="sm" disabled={termSaving}>
-                {termSaving ? 'Saving…' : editingTerm ? 'Save changes' : 'Create term'}
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
+          </CardHeader>
+          <CardContent className="p-0">
+            {terms.length === 0 ? (
+              <div className="p-5">
+                <EmptyState
+                  title="No terms defined"
+                  description={
+                    years.length === 0
+                      ? 'Create an academic year first, then add the terms that belong to it.'
+                      : 'Add the teaching terms for each academic year to complete the calendar.'
+                  }
+                  action={
+                    <Button
+                      size="sm"
+                      onClick={() => openCreateTerm()}
+                      disabled={years.length === 0}
+                    >
+                      <Plus className="h-4 w-4" />
+                      New term
+                    </Button>
+                  }
+                />
+              </div>
+            ) : termGroups.length === 0 ? (
+              <div className="p-5">
+                <EmptyState
+                  title={termSearch.trim() ? 'No matching terms' : 'No terms for this year'}
+                  description="Try clearing your search or choosing another academic year."
+                  action={
+                    <div className="flex flex-wrap items-center gap-2">
+                      {termSearch.trim() || termYearFilter !== 'all' ? (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => {
+                            setTermSearch('');
+                            setTermYearFilter('all');
+                            termsPagination.setPage(1);
+                          }}
+                        >
+                          Reset filters
+                        </Button>
+                      ) : null}
+                      <Button size="sm" onClick={() => openCreateTerm()}>
+                        <Plus className="h-4 w-4" />
+                        New term
+                      </Button>
+                    </div>
+                  }
+                />
+              </div>
+            ) : (
+              <>
+                <div className="w-full max-w-full overflow-x-auto bg-card">
+                  <table className="w-full min-w-max text-sm">
+                    <thead>
+                      <tr className="border-b border-border text-left text-xs uppercase tracking-[0.14em] text-muted-foreground">
+                        <th className="whitespace-nowrap px-5 py-3 font-medium">Term</th>
+                        <th className="whitespace-nowrap px-5 py-3 font-medium">Academic year</th>
+                        <th className="whitespace-nowrap px-5 py-3 font-medium">Start date</th>
+                        <th className="whitespace-nowrap px-5 py-3 font-medium">End date</th>
+                        <th className="whitespace-nowrap px-5 py-3 font-medium">Duration</th>
+                        <th className="whitespace-nowrap px-5 py-3 font-medium">Status</th>
+                        <th className="whitespace-nowrap px-5 py-3 text-right font-medium">
+                          Actions
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {termGroups.map((group) => (
+                        <Fragment key={group.yearId}>
+                          <tr className="border-b border-border bg-muted/60">
+                            <td className="whitespace-nowrap px-5 py-2 text-xs font-medium uppercase tracking-[0.16em] text-muted-foreground">
+                              {group.year?.name ?? 'Unassigned year'}
+                            </td>
+                            <td className="whitespace-nowrap px-5 py-2 text-xs text-muted-foreground">
+                              {group.year
+                                ? `${formatDate(group.year.start_date)} — ${formatDate(group.year.end_date)}`
+                                : '—'}
+                            </td>
+                            <td className="whitespace-nowrap px-5 py-2 text-xs text-muted-foreground">
+                              {group.terms.length} term{group.terms.length === 1 ? '' : 's'}
+                            </td>
+                            <td className="whitespace-nowrap px-5 py-2" />
+                            <td className="whitespace-nowrap px-5 py-2" />
+                            <td className="whitespace-nowrap px-5 py-2">
+                              {group.year?.is_current ? (
+                                <StatusBadge label="Current year" tone="ink" />
+                              ) : null}
+                            </td>
+                            <td className="whitespace-nowrap px-5 py-2" />
+                          </tr>
+                          {group.terms.map((term) => (
+                            <tr key={term.id} className="border-b border-border/60 last:border-0">
+                              <td className="whitespace-nowrap px-5 py-3 font-medium text-foreground">
+                                {term.name}
+                              </td>
+                              <td className="whitespace-nowrap px-5 py-3 text-muted-foreground">
+                                {yearById.get(term.academic_year_id)?.name ?? '—'}
+                              </td>
+                              <td className="whitespace-nowrap px-5 py-3 text-muted-foreground tabular-nums">
+                                {formatDate(term.start_date)}
+                              </td>
+                              <td className="whitespace-nowrap px-5 py-3 text-muted-foreground tabular-nums">
+                                {formatDate(term.end_date)}
+                              </td>
+                              <td className="whitespace-nowrap px-5 py-3 text-muted-foreground tabular-nums">
+                                {formatTermWeeks(term.start_date, term.end_date)}
+                              </td>
+                              <td className="whitespace-nowrap px-5 py-3">
+                                {term.is_current ? (
+                                  <StatusBadge label="Current" tone="positive" />
+                                ) : (
+                                  <span className="text-xs text-muted-foreground">Not current</span>
+                                )}
+                              </td>
+                              <td className="whitespace-nowrap px-5 py-3">
+                                <div className="flex items-center justify-end gap-1">
+                                  {!term.is_current ? (
+                                    <Button
+                                      variant="ghost"
+                                      size="sm"
+                                      disabled={busyId === term.id}
+                                      onClick={() => void makeCurrentTerm(term)}
+                                    >
+                                      <Check className="h-4 w-4" />
+                                      Set current
+                                    </Button>
+                                  ) : null}
+                                  <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    onClick={() => openEditTerm(term)}
+                                  >
+                                    <Pencil className="h-4 w-4" />
+                                    Edit
+                                  </Button>
+                                  <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    aria-label={`Delete ${term.name}`}
+                                    className="text-destructive hover:text-destructive"
+                                    onClick={() => {
+                                      setDeleteError(null);
+                                      setDeleteTarget({
+                                        kind: 'term',
+                                        id: term.id,
+                                        name: term.name,
+                                      });
+                                    }}
+                                  >
+                                    <Trash2 className="h-4 w-4" />
+                                    Delete
+                                  </Button>
+                                </div>
+                              </td>
+                            </tr>
+                          ))}
+                        </Fragment>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <TablePagination
+                  page={termsPagination.page}
+                  pageSize={termsPagination.pageSize}
+                  totalItems={termsPagination.totalItems}
+                  onPageChange={termsPagination.setPage}
+                  onPageSizeChange={termsPagination.setPageSize}
+                  itemLabel="terms"
+                />
+              </>
+            )}
+          </CardContent>
+        </Card>
+      ) : null}
 
       {/* ----------------------------- delete confirm ----------------------------- */}
       {deleteTarget !== null ? (

@@ -15,6 +15,8 @@
     "@stripe/react-connect-js": "^3.5.2",
     "@stripe/react-stripe-js": "^8.0.0",
     "@stripe/stripe-js": "^10.5.0",
+    "@types/africastalking": "^0.8.0",
+    "africastalking": "^0.8.4",
     "pdfjs-dist": "^6.5.438"
   }
 }

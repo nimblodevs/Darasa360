@@ -2,17 +2,22 @@ import {
   authenticateRequest,
   buildCorsHeaders,
   chunkArray,
+  dispatchAfricasTalkingSend,
   dispatchBrilioFileUpload,
   dispatchBrilioSendJson,
   getDefaultBrilioSenderId,
+  getAfricasTalkingUsername,
+  isLiveAfricasTalkingConfigured,
   isLiveBrilioConfigured,
   jsonResponse,
   normalizeBrilioPhone,
   userHasTenantModule,
   validateBrilioSenderId,
   validateSmsMessage,
+  BRILIO_DOCS_URL,
   type BrilioSendPath,
   type BrilioSmsType,
+  type SmsProvider,
 } from '../_shared/brilio.ts';
 
 type AudienceSource =
@@ -82,8 +87,11 @@ Deno.serve(async (req: Request) => {
 
       return jsonResponse(req, 200, {
         config: config ?? null,
-        liveGatewayConfigured: isLiveBrilioConfigured(),
+        liveGatewayConfigured: isLiveBrilioConfigured() || isLiveAfricasTalkingConfigured(),
         defaultSenderId: getDefaultBrilioSenderId(),
+        brilioDocsUrl: BRILIO_DOCS_URL,
+        africasTalkingConfigured: isLiveAfricasTalkingConfigured(),
+        africasTalkingUsername: getAfricasTalkingUsername(),
       });
     }
 
@@ -179,8 +187,11 @@ Deno.serve(async (req: Request) => {
 
       return jsonResponse(req, 200, {
         config: saved,
-        liveGatewayConfigured: isLiveBrilioConfigured(),
+        liveGatewayConfigured: isLiveBrilioConfigured() || isLiveAfricasTalkingConfigured(),
         defaultSenderId: getDefaultBrilioSenderId(),
+        brilioDocsUrl: BRILIO_DOCS_URL,
+        africasTalkingConfigured: isLiveAfricasTalkingConfigured(),
+        africasTalkingUsername: getAfricasTalkingUsername(),
       });
     }
 
@@ -209,8 +220,11 @@ Deno.serve(async (req: Request) => {
         config: configRes.data ?? null,
         campaigns: campaignsRes.data ?? [],
         recipients: recipientsRes.data ?? [],
-        liveGatewayConfigured: isLiveBrilioConfigured(),
+        liveGatewayConfigured: isLiveBrilioConfigured() || isLiveAfricasTalkingConfigured(),
         defaultSenderId: getDefaultBrilioSenderId(),
+        brilioDocsUrl: BRILIO_DOCS_URL,
+        africasTalkingConfigured: isLiveAfricasTalkingConfigured(),
+        africasTalkingUsername: getAfricasTalkingUsername(),
       });
     }
 
@@ -231,6 +245,129 @@ Deno.serve(async (req: Request) => {
         totalRecipients: resolved.recipients.length,
         skippedInvalidCount: resolved.skippedInvalidCount,
         recipients: resolved.recipients,
+      });
+    }
+
+    if (action === 'credits_get' || action === 'credits_topup') {
+      const { data: tenantRow } = await service
+        .from('tenants')
+        .select('id, settings')
+        .eq('id', requestedTenantId)
+        .maybeSingle();
+
+      const settings = ((tenantRow?.settings as Record<string, unknown> | null) ?? {});
+      const storedCredits = (settings.smsCredits as Record<string, unknown> | undefined) ?? {
+        freeTotal: 0,
+        freeUsed: 0,
+        boughtRemaining: 150,
+        pricePerSmsKes: 1,
+        movements: [
+          {
+            id: crypto.randomUUID(),
+            tenant_id: requestedTenantId,
+            type: 'GRANT',
+            title: 'Grant',
+            reason: 'signup_bonus',
+            delta: 150,
+            balance_after: 150,
+            created_at: new Date().toISOString(),
+          },
+        ],
+      };
+
+      const freeTotal = Number(storedCredits.freeTotal ?? 0);
+      const freeUsed = Number(storedCredits.freeUsed ?? 0);
+      const freeRemaining = Math.max(0, freeTotal - freeUsed);
+      const boughtRemaining = Math.max(0, Number(storedCredits.boughtRemaining ?? 0));
+      const pricePerSmsKes = Number(storedCredits.pricePerSmsKes ?? 1);
+      const existingMovements = Array.isArray(storedCredits.movements)
+        ? (storedCredits.movements as Array<Record<string, unknown>>)
+        : [];
+
+      const { data: activeSub } = await service
+        .from('tenant_subscriptions')
+        .select('tier, status')
+        .eq('tenant_id', requestedTenantId)
+        .eq('status', 'ACTIVE')
+        .maybeSingle();
+
+      if (action === 'credits_get') {
+        return jsonResponse(req, 200, {
+          totalAvailable: freeRemaining + boughtRemaining,
+          freeTotal,
+          freeUsed,
+          freeRemaining,
+          boughtRemaining,
+          pricePerSmsKes,
+          hasActivePlan: Boolean(activeSub),
+          planName: activeSub?.tier ?? null,
+          movements: existingMovements,
+        });
+      }
+
+      const messagesCount = Math.round(Number(body.messagesCount ?? 0));
+      if (!Number.isFinite(messagesCount) || messagesCount < 10 || messagesCount > 10000) {
+        return jsonResponse(req, 400, {
+          error: 'Choose between 10 and 10,000 messages to purchase.',
+        });
+      }
+
+      const phoneNumber = normalizeBrilioPhone(String(body.phoneNumber ?? ''));
+      const amountKes = messagesCount * pricePerSmsKes;
+      const nextBought = boughtRemaining + messagesCount;
+      const nextTotal = freeRemaining + nextBought;
+      const reference = `MPESA-SMS-${Date.now().toString().slice(-6)}`;
+      const movement = {
+        id: crypto.randomUUID(),
+        tenant_id: requestedTenantId,
+        type: 'TOPUP',
+        title: 'M-Pesa top-up',
+        reason: `mpesa_stk · ${phoneNumber}`,
+        delta: messagesCount,
+        balance_after: nextTotal,
+        amount_kes: amountKes,
+        phone_number: phoneNumber,
+        reference,
+        created_at: new Date().toISOString(),
+      };
+
+      const nextMovements = [movement, ...existingMovements].slice(0, 50);
+      const nextCredits = {
+        freeTotal,
+        freeUsed,
+        boughtRemaining: nextBought,
+        pricePerSmsKes,
+        movements: nextMovements,
+      };
+
+      await service
+        .from('tenants')
+        .update({
+          settings: {
+            ...settings,
+            smsCredits: nextCredits,
+          },
+        })
+        .eq('id', requestedTenantId);
+
+      return jsonResponse(req, 200, {
+        summary: {
+          totalAvailable: nextTotal,
+          freeTotal,
+          freeUsed,
+          freeRemaining,
+          boughtRemaining: nextBought,
+          pricePerSmsKes,
+          hasActivePlan: Boolean(activeSub),
+          planName: activeSub?.tier ?? null,
+          movements: nextMovements,
+        },
+        movement,
+        messagesAdded: messagesCount,
+        amountKes,
+        phoneNumber,
+        reference,
+        mode: 'SIMULATION',
       });
     }
 
@@ -299,7 +436,22 @@ Deno.serve(async (req: Request) => {
       }
     }
 
-    if (!isLiveBrilioConfigured()) {
+    const provider: SmsProvider =
+      body.provider === 'africastalking' ? 'africastalking' : 'brilio';
+
+    if (provider === 'africastalking') {
+      if (!isLiveAfricasTalkingConfigured()) {
+        return jsonResponse(req, 503, {
+          error:
+            "AFRICASTALKING_API_KEY is not configured in Supabase Edge Function secrets. Add your Africa's Talking API key before sending live SMS.",
+        });
+      }
+      if (sendPath !== 'direct') {
+        return jsonResponse(req, 400, {
+          error: "Africa's Talking gateway supports direct recipient sends (including school audiences and custom numbers).",
+        });
+      }
+    } else if (!isLiveBrilioConfigured()) {
       return jsonResponse(req, 503, {
         error:
           'BRILIO_API_KEY is not configured in Supabase Edge Function secrets. Add your Brilio API key in project secrets before sending live SMS.',
@@ -435,21 +587,33 @@ Deno.serve(async (req: Request) => {
           chunks.length > 1 && campaignName ? `${campaignName} (${idx + 1}/${chunks.length})` : campaignName;
 
         try {
-          const res = await dispatchBrilioSendJson({
-            send_path: 'direct',
-            sms_type: smsType,
-            sender_id: senderId,
-            message,
-            ...(batchLabel ? { campaign_name: batchLabel } : {}),
-            recipients: chunk.map((r) => r.phoneNumber),
-            ...(schedule
-              ? {
-                  schedule: true,
-                  date: scheduledDate,
-                  ...(scheduledTime ? { send_time: scheduledTime } : {}),
-                }
-              : {}),
-          });
+          const res =
+            provider === 'africastalking'
+              ? await dispatchAfricasTalkingSend({
+                  to: chunk.map((r) => r.phoneNumber),
+                  message,
+                  from: senderId,
+                  username:
+                    typeof body.africastalkingUsername === 'string' &&
+                    body.africastalkingUsername.trim()
+                      ? body.africastalkingUsername.trim()
+                      : undefined,
+                })
+              : await dispatchBrilioSendJson({
+                  send_path: 'direct',
+                  sms_type: smsType,
+                  sender_id: senderId,
+                  message,
+                  ...(batchLabel ? { campaign_name: batchLabel } : {}),
+                  recipients: chunk.map((r) => r.phoneNumber),
+                  ...(schedule
+                    ? {
+                        schedule: true,
+                        date: scheduledDate,
+                        ...(scheduledTime ? { send_time: scheduledTime } : {}),
+                      }
+                    : {}),
+                });
 
           succeededChunks += 1;
           batchIds.push(res.batch_id);
@@ -520,6 +684,7 @@ Deno.serve(async (req: Request) => {
         status: campaignStatus,
         provider_mode: 'LIVE',
         error_message: lastError,
+        metadata: { provider },
       })
       .select('*')
       .single();
@@ -543,6 +708,7 @@ Deno.serve(async (req: Request) => {
       entity_type: 'BrilioSmsCampaign',
       entity_id: campaign.id,
       new_values: {
+        provider,
         campaign_name: campaignName ?? null,
         send_path: sendPath,
         sms_type: smsType,
@@ -557,17 +723,18 @@ Deno.serve(async (req: Request) => {
 
     if (campaignStatus === 'FAILED') {
       return jsonResponse(req, 502, {
-        error: lastError || 'Brilio SMS API rejected all recipient batches.',
+        error: lastError || 'SMS API rejected all recipient batches.',
         campaign,
       });
     }
 
     return jsonResponse(req, 200, {
-      campaign,
+      campaign: { ...campaign, provider },
       batchIds,
       transactionIds,
       totalRecipients,
       costKes: totalCostKes.toFixed(2),
+      provider,
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Unexpected Brilio SMS error.';

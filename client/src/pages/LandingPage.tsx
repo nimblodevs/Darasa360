@@ -1,39 +1,32 @@
 import React, { useState } from 'react';
-import {
-  AnimatePresence,
-  MotionConfig,
-  motion,
-} from 'motion/react';
+import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import {
   AlertTriangle,
   ArrowRight,
   ArrowUpRight,
-  BookOpen,
-  Calculator,
   Check,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
-  Cpu,
-  FileCheck2,
-  GraduationCap,
-  Layers3,
-  Library,
   RotateCcw,
-  School,
   Send,
   ShieldCheck,
-  Sparkles,
-  Wallet,
   Wand2,
 } from 'lucide-react';
 import { Link, Navigate } from 'react-router-dom';
+import heroCampusImg from '@/assets/images/african_academy_campus_1796366282825.jpg';
+import courtyardImg from '@/assets/images/darasa_campus_courtyard_1796277036850.jpg';
+import classroomImg from '@/assets/images/interactive_modern_classroom_1796366283813.jpg';
+import bursarImg from '@/assets/images/school_bursar_finance_1796366284439.jpg';
 import { LoadingBlock } from '@/components/common/EmptyState';
 import { ThemeControl } from '@/components/common/ThemeControl';
 import { useAuth } from '@/contexts/AuthContext';
 import { cn } from '@/lib/utils';
 
-if (typeof window !== 'undefined' && typeof (window as unknown as { IntersectionObserver?: unknown }).IntersectionObserver === 'undefined') {
+if (
+  typeof window !== 'undefined' &&
+  typeof (window as unknown as { IntersectionObserver?: unknown }).IntersectionObserver === 'undefined'
+) {
   (window as unknown as { IntersectionObserver: unknown }).IntersectionObserver = class {
     readonly root = null;
     readonly rootMargin = '';
@@ -49,85 +42,106 @@ if (typeof window !== 'undefined' && typeof (window as unknown as { Intersection
 
 interface RolePreview {
   role: string;
-  badge: string;
+  discipline: string;
   title: string;
-  tagline: string;
   summary: string;
   kpis: { label: string; value: string; hint: string }[];
   highlightActions: string[];
+  snapshotTitle: string;
+  snapshotQueue: { label: string; value: string; emphasis?: boolean }[];
 }
 
 const rolePreviews: Record<string, RolePreview> = {
   principal: {
     role: 'School Principal',
-    badge: 'Executive Oversight',
-    title: 'Cross-Campus Governance & Real-Time Roster Health',
-    tagline: 'Steward multiple branches, faculty allocations, and school accreditation from one view.',
+    discipline: 'Executive Oversight',
+    title: 'Cross-campus governance and live roster health',
     summary:
-      'Monitor daily student attendance rates, pending admission applications across branches, and compliance certificates before term inspections.',
+      'Monitor daily learner attendance across campuses, review compliance certificates before term inspections, and steer branch leadership from one calm workspace.',
     kpis: [
       { label: 'Overall Attendance', value: '98.4%', hint: 'Across 3 regional branches' },
       { label: 'Enrolled Learners', value: '1,420', hint: 'CBC & secondary cohorts' },
       { label: 'Faculty Active', value: '78 / 80', hint: '2 on planned academic leave' },
     ],
     highlightActions: [
-      'Approve term academic calendar & exam windows',
-      'Inspect compliance documents & fire safety certs',
-      'Audit cross-branch fee collection velocity',
+      'Approve term academic calendars and assessment windows',
+      'Inspect Ministry registration, fire-safety, and health clearances',
+      'Review cross-branch fee collection velocity and arrears',
+    ],
+    snapshotTitle: 'Term 1 2026 · Multi-Branch Summary',
+    snapshotQueue: [
+      { label: 'Main Campus Attendance', value: '98.7% Present', emphasis: true },
+      { label: 'Pending Admissions Review', value: '12 Applications' },
+      { label: 'Campus Safety Clearances', value: '3 / 3 Verified', emphasis: true },
     ],
   },
   bursar: {
     role: 'Campus Bursar',
-    badge: 'Finance & Ledger',
-    title: 'Cashless Fee Invoicing & Audited Parent Wallets',
-    tagline: 'Automate pre-ledger fee items, digital settlements, and double-entry general ledger books.',
+    discipline: 'Finance & General Ledger',
+    title: 'Cashless fee invoicing and audited parent wallets',
     summary:
-      'Issue customized term invoices with boarding and activity line-items, accept real-time cashless settlements, and track wallet balances with zero ledger drift.',
+      'Issue term invoices with tuition, boarding, and transport line items, accept cashless settlements, trigger Bulk SMS fee reminders, and keep double-entry books balanced.',
     kpis: [
       { label: 'Today Collections', value: 'KSh 842.5k', hint: 'Direct cashless settlements' },
-      { label: 'Reconciliation Rate', value: '99.8%', hint: 'Bank & mobile money matched' },
-      { label: 'Overdue Invoices', value: '14', hint: 'Automated reminders queued' },
+      { label: 'Reconciliation Rate', value: '99.8%', hint: 'M-Pesa, bank & wallet matched' },
+      { label: 'Overdue Reminders', value: '14 Queued', hint: 'Brilio & Africa’s Talking SMS' },
     ],
     highlightActions: [
-      'Generate batch term fee invoices by grade level',
-      'Adjust guardian digital wallets with reason codes',
-      'Export verified journal entries to Chart of Accounts',
+      'Generate batch term fee invoices by grade level and boarding status',
+      'Reconcile guardian digital wallets with immutable reason codes',
+      'Dispatch overdue fee balance alerts via Brilio or Africa’s Talking',
+    ],
+    snapshotTitle: 'Bursar Ledger · Daily Reconciliation',
+    snapshotQueue: [
+      { label: 'Term 1 Fee Settlement', value: 'KSh 842,500 Cleared', emphasis: true },
+      { label: 'Overdue SMS Reminder Batch', value: '50 / 50 Delivered', emphasis: true },
+      { label: 'Trial Balance Variance', value: '0.00 KES' },
     ],
   },
   dean: {
     role: 'Academic Dean',
-    badge: 'Curriculum & Scheduling',
-    title: 'Conflict-Free Timetabling & Competency Assessments',
-    tagline: 'Design balanced class periods, teacher allocations, and multi-track CBC grading rubrics.',
+    discipline: 'Curriculum & Scheduling',
+    title: 'Conflict-free timetabling and competency assessments',
     summary:
-      'Build lesson allocations that automatically safeguard double periods, resolve teacher room clashes in real-time, and track term attendance without paperwork.',
+      'Build weekly lesson allocations that protect double periods, resolve teacher and room clashes before term opens, and run multi-track CBC grading ladders cleanly.',
     kpis: [
-      { label: 'Weekly Periods', value: '420', hint: 'Zero hard scheduling conflicts' },
-      { label: 'Teacher Utilization', value: '92%', hint: 'Balanced teaching loads' },
-      { label: 'CBC Assessment Bands', value: '4 Tiers', hint: 'EE, ME, AE, BE calibrated' },
+      { label: 'Weekly Periods', value: '420', hint: 'Zero scheduling conflicts' },
+      { label: 'Teacher Load', value: '92%', hint: 'Balanced weekly allocation' },
+      { label: 'CBC Rubric Tiers', value: '4 Levels', hint: 'EE, ME, AE, BE calibrated' },
     ],
     highlightActions: [
-      'Validate weekly master timetable against room constraints',
-      'Assign emergency teacher substitutions in one click',
-      'Publish term performance ladders & grade cards',
+      'Validate master timetables against teacher and lab constraints',
+      'Assign emergency teacher substitutions without breaking double periods',
+      'Publish term assessment ladders and learner progress cards',
+    ],
+    snapshotTitle: 'Master Timetable · Weekly Verification',
+    snapshotQueue: [
+      { label: 'Form 3 Math Double Period', value: '08:00 – 09:20' },
+      { label: 'Teacher Substitution Queue', value: '0 Unassigned', emphasis: true },
+      { label: 'CBC Term Rubric Grading', value: '96% Submitted' },
     ],
   },
   guardian: {
     role: 'Parent & Guardian',
-    badge: 'Family Portal',
-    title: 'Transparent Child Records & Instant Fee Settlements',
-    tagline: 'Empower parents with mobile-first wallet top-ups, attendance alerts, and academic progress.',
+    discipline: 'Family Portal',
+    title: 'Clear child records, SMS updates, and instant fee payments',
     summary:
-      'Access authenticated student profiles, inspect itemized fee statements, settle school tuition with one-touch wallet authorization, and track boarding exeat status.',
+      'Inspect itemized fee balances across linked children, settle tuition from a prepaid family wallet, receive instant Bulk SMS notices, and request weekend boarding exeats.',
     kpis: [
       { label: 'Wallet Balance', value: 'KSh 14,250', hint: 'Ready for tuition & canteen' },
       { label: 'Linked Children', value: '2 Students', hint: 'Joy (Gr. 6) · Kevin (Form 2)' },
       { label: 'Term Fee Status', value: 'Cleared', hint: 'Receipt #RCP-2026-081 ready' },
     ],
     highlightActions: [
-      'Top up student digital wallet via cashless settlement',
-      'Download timestamped official fee clearance certificate',
-      'Sign digital exeat permissions for weekend boarding leave',
+      'Top up the family wallet and allocate balances across invoices',
+      'Download timestamped official fee clearance receipts anytime',
+      'Submit and verify digital exeat permissions for boarding students',
+    ],
+    snapshotTitle: 'Family Portal · Guardian Overview',
+    snapshotQueue: [
+      { label: 'Term 1 Tuition Statement', value: 'Cleared', emphasis: true },
+      { label: 'Weekend Exeat Request', value: 'Housemaster Approved', emphasis: true },
+      { label: 'Attendance & SMS Alerts', value: 'Active (+254712•••678)' },
     ],
   },
 };
@@ -162,168 +176,197 @@ const setupSteps = [
 
 const faqItems = [
   {
-    q: 'How does Darasa360° support CBC (Competency-Based Curriculum) and 8-4-4 structures?',
-    a: 'Darasa360° features a flexible curriculum engine. You can configure multiple active curricula—including Kenya CBC with 4-tier rubric evaluation (Exceeding, Meeting, Approaching, Below Expectations) and percentage-based secondary scales—complete with custom subject areas and grade bandings.',
+    q: 'How does Darasa360° support CBC and 8-4-4 curriculum structures?',
+    a: 'Darasa360° uses a configurable curriculum engine. Schools can manage Kenya CBC four-tier competency rubrics (Exceeding, Meeting, Approaching, Below Expectations) alongside percentage-based secondary grading scales, complete with custom subject areas and term ladders.',
   },
   {
-    q: 'Can our institution manage multiple campuses under a single management subscription?',
-    a: 'Yes. Darasa360° is designed with multi-branch tenant isolation. School principals and group directors can oversee cross-campus analytics, while branch admins, bursars, and teachers have scoped permissions restricted to their specific campus.',
+    q: 'How does Bulk SMS parent alerting work with Brilio and Africa’s Talking?',
+    a: 'Schools can choose either Brilio Technologies or the Africa’s Talking SMS gateway from the Communications workspace. Darasa360° automatically targets overdue fee guardians, classrooms, or grade cohorts, normalizes East African numbers to E.164 format, and chunks batches at 50 recipients per request.',
+  },
+  {
+    q: 'Can our institution manage multiple campuses under one workspace?',
+    a: 'Yes. Darasa360° enforces multi-branch tenant isolation. Principals and directors review cross-campus metrics in one place, while branch administrators, bursars, housemasters, and teachers work strictly within their assigned campus scope.',
   },
   {
     q: 'How does the cashless guardian wallet prevent fee leakage?',
-    a: 'Every student account is linked to an audited guardian digital wallet. When parents top up or settle fees, an immutable double-entry ledger record is generated with idempotency protection. Bursars can inspect complete audit logs and reconcile bank statements with zero financial drift.',
+    a: 'Each family wallet links directly to student invoices and a double-entry general ledger. Top-ups and invoice settlements create immutable journal entries with idempotency protection so bursars reconcile bank and mobile money records with zero drift.',
   },
   {
-    q: 'What happens to existing student records when we migrate to Darasa360°?',
-    a: 'Our onboarding system and CSV import utilities allow smooth ingestion of historical student rosters, guardian relationships, fee categories, and classroom cohorts without interrupting ongoing term activities.',
-  },
-  {
-    q: 'Is Darasa360° accessible on mobile devices for teachers and parents?',
-    a: 'Yes. Every view—including the Guardian portal, attendance taking, timetable substitution board, and bursar ledger—is fully responsive and optimized for mobile screens, tablets, and desktop workstations.',
+    q: 'Is residential boarding management optional for day schools?',
+    a: 'Yes. Boarding is an opt-in module. When enabled, housemasters gain single-gender hostel allocation, evening and lights-out roll-call tracking, per-term property checklists, and guardian-confirmed exeat gate passes.',
   },
 ];
 
-function Brand() {
+function ImageWithFallback({
+  src,
+  alt,
+  fallbackTitle,
+  className,
+  loading = 'lazy',
+}: {
+  src: string;
+  alt: string;
+  fallbackTitle: string;
+  className?: string;
+  loading?: 'eager' | 'lazy';
+}) {
+  const [failed, setFailed] = useState(false);
+
+  if (failed) {
+    return (
+      <div
+        role="img"
+        aria-label={alt}
+        className={cn(
+          'flex h-full w-full flex-col items-center justify-center bg-soft px-6 text-center',
+          className
+        )}
+      >
+        <p className="font-serif text-lg text-ink">{fallbackTitle}</p>
+        <p className="mt-1 max-w-xs text-xs text-muted-foreground">{alt}</p>
+      </div>
+    );
+  }
+
   return (
-    <Link
-      to="/"
-      aria-label="Darasa360° home"
-      className="flex items-center gap-2.5 rounded-lg focus-visible:ring-2 focus-visible:ring-forest focus-visible:outline-none"
-    >
-      <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-forest text-on-forest shadow-sm">
-        <BookOpen aria-hidden="true" className="size-4.5" />
-      </span>
-      <span translate="no" className="text-lg font-bold tracking-tight text-foreground">
-        Darasa<span className="text-forest">360°</span>
-      </span>
-    </Link>
+    <img
+      src={src}
+      alt={alt}
+      loading={loading}
+      referrerPolicy="no-referrer"
+      onError={() => setFailed(true)}
+      className={className}
+    />
   );
 }
 
-// Interactive Live Timetable Conflict Simulation Widget
 function TimetableConflictDemo() {
-  const [scenario, setScenario] = useState<'normal' | 'teacher_clash' | 'resolved'>('teacher_clash');
+  const [scenario, setScenario] = useState<'teacher_clash' | 'resolved'>('teacher_clash');
 
   const scheduleSlots = [
-    { day: 'Mon', p1: 'English (Gr 8A)', p2: scenario === 'teacher_clash' ? 'Math (Mr. Otieno - Clash!)' : scenario === 'resolved' ? 'Math (Mrs. Wanjiku)' : 'Math (Mr. Otieno)', p3: 'Swahili (Gr 8A)' },
-    { day: 'Tue', p1: 'Science Lab 1', p2: 'Social Studies', p3: 'Art & Craft' },
+    {
+      day: 'Mon',
+      p1: 'English (Gr 8A)',
+      p2:
+        scenario === 'teacher_clash'
+          ? 'Math · Mr. Otieno (Double-booked)'
+          : 'Math · Mrs. Wanjiku',
+      p3: 'Kiswahili (Gr 8A)',
+    },
+    { day: 'Tue', p1: 'Science Lab 1', p2: 'Social Studies', p3: 'Creative Arts' },
     { day: 'Wed', p1: 'French (Gr 8A)', p2: 'Physical Education', p3: 'CRE / IRE' },
     { day: 'Thu', p1: 'Agriculture Lab', p2: 'Music Cohort', p3: 'Library Period' },
-    { day: 'Fri', p1: 'Assembly & Homeroom', p2: 'Math Double Period', p3: 'Club Activities' },
+    { day: 'Fri', p1: 'Assembly & Homeroom', p2: 'Math Double Period', p3: 'Clubs & Societies' },
   ];
 
   return (
-    <div className="rounded-2xl border border-border bg-surface p-5 shadow-xs sm:p-6">
-      <div className="flex flex-col justify-between gap-4 border-b border-border pb-4 sm:flex-row sm:items-center">
+    <div className="rounded-xl border border-border bg-surface p-6 sm:p-8">
+      <div className="flex flex-col justify-between gap-4 border-b border-border pb-5 sm:flex-row sm:items-center">
         <div>
-          <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-forest">
-            <Cpu className="size-3.5" />
-            Live Reactive Engine
-          </span>
-          <h4 className="mt-1 text-base font-bold text-foreground">
-            Smart Timetable Conflict Detection
-          </h4>
-          <p className="text-xs text-muted-foreground">
-            Test how Darasa360° prevents teacher double-bookings and double-period interruptions in real-time.
+          <p className="text-xs font-medium text-forest">Timetable Validation · Interactive Demo</p>
+          <h3 className="mt-1 text-lg font-semibold tracking-tight text-foreground">
+            Spot teacher double-bookings before term begins
+          </h3>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Test how Darasa360° detects overlapping teacher assignments and applies a clean substitution.
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="shrink-0">
           {scenario === 'teacher_clash' ? (
             <button
               type="button"
               onClick={() => setScenario('resolved')}
-              className="inline-flex h-8.5 items-center gap-1.5 rounded-lg bg-forest px-3 text-xs font-semibold text-on-forest transition-colors hover:bg-forest-dark"
+              className="inline-flex h-10 items-center gap-2 whitespace-nowrap rounded-lg bg-forest px-4 py-2 text-xs font-semibold text-on-forest transition-colors duration-150 hover:bg-forest-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest"
             >
-              <Wand2 className="size-3.5" />
-              Auto-Resolve Clash
+              <Wand2 aria-hidden="true" className="size-3.5" />
+              Apply substitution
             </button>
           ) : (
             <button
               type="button"
               onClick={() => setScenario('teacher_clash')}
-              className="inline-flex h-8.5 items-center gap-1.5 rounded-lg border border-border bg-page px-3 text-xs font-semibold text-muted-foreground transition-colors hover:text-foreground"
+              className="inline-flex h-10 items-center gap-2 whitespace-nowrap rounded-lg border border-border bg-page px-4 py-2 text-xs font-semibold text-foreground transition-colors duration-150 hover:bg-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest"
             >
-              <RotateCcw className="size-3.5" />
-              Simulate Conflict
+              <RotateCcw aria-hidden="true" className="size-3.5" />
+              Simulate conflict
             </button>
           )}
         </div>
       </div>
 
-      {/* Reactive Alert Banner */}
-      <div className="mt-4">
+      <div className="mt-5">
         <AnimatePresence mode="wait">
           {scenario === 'teacher_clash' ? (
             <motion.div
               key="clash-alert"
-              initial={{ opacity: 0, y: -6 }}
+              initial={{ opacity: 0, y: -4 }}
               animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -6 }}
-              className="flex items-center justify-between gap-3 rounded-lg border border-error-border bg-error-soft px-3.5 py-2.5 text-xs text-error"
+              exit={{ opacity: 0, y: -4 }}
+              transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+              className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-error-border bg-error-soft px-4 py-3 text-xs text-error"
             >
               <div className="flex items-center gap-2">
-                <AlertTriangle className="size-4 shrink-0" />
+                <AlertTriangle aria-hidden="true" className="size-4 shrink-0" />
                 <span>
-                  <strong>Conflict Detected:</strong> Mr. Otieno is scheduled for Grade 8A and Grade 9B simultaneously.
+                  <strong>Scheduling conflict:</strong> Mr. Otieno is assigned to Grade 8A and Grade 9B during Period 2.
                 </span>
               </div>
-              <span className="font-mono text-[11px] font-semibold uppercase">Rule 4 Violations: 1</span>
+              <span className="font-mono tabular-nums font-semibold">1 conflict</span>
             </motion.div>
           ) : (
             <motion.div
               key="resolved-alert"
-              initial={{ opacity: 0, y: -6 }}
+              initial={{ opacity: 0, y: -4 }}
               animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -6 }}
-              className="flex items-center justify-between gap-3 rounded-lg border border-mint-strong/60 bg-mint-soft px-3.5 py-2.5 text-xs text-forest"
+              exit={{ opacity: 0, y: -4 }}
+              transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+              className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-mint-strong bg-mint-soft px-4 py-3 text-xs text-forest"
             >
               <div className="flex items-center gap-2">
-                <CheckCircle2 className="size-4 shrink-0 text-forest" />
+                <CheckCircle2 aria-hidden="true" className="size-4 shrink-0" />
                 <span>
-                  <strong>Clean Schedule:</strong> Substitution applied (Mrs. Wanjiku assigned). All 420 weekly periods clash-free!
+                  <strong>Schedule cleared:</strong> Mrs. Wanjiku assigned to Period 2. All 420 weekly slots valid.
                 </span>
               </div>
-              <span className="font-mono text-[11px] font-semibold text-forest">0 Conflicts</span>
+              <span className="font-mono tabular-nums font-semibold">0 conflicts</span>
             </motion.div>
           )}
         </AnimatePresence>
       </div>
 
-      {/* Interactive Micro Timetable Grid */}
-      <div className="mt-4 overflow-x-auto">
+      <div className="mt-5 overflow-x-auto">
         <table className="w-full text-left text-xs">
           <thead>
             <tr className="border-b border-border text-muted-foreground">
-              <th className="py-2 pr-3 font-semibold">Day</th>
-              <th className="py-2 px-3 font-semibold">Period 1 (08:00 - 08:45)</th>
-              <th className="py-2 px-3 font-semibold">Period 2 (08:45 - 09:30)</th>
-              <th className="py-2 pl-3 font-semibold">Period 3 (09:45 - 10:30)</th>
+              <th className="py-2.5 pr-4 font-semibold">Day</th>
+              <th className="px-4 py-2.5 font-semibold">Period 1 (08:00 – 08:45)</th>
+              <th className="px-4 py-2.5 font-semibold">Period 2 (08:45 – 09:30)</th>
+              <th className="py-2.5 pl-4 font-semibold">Period 3 (09:45 – 10:30)</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-border/60">
+          <tbody className="divide-y divide-border/70">
             {scheduleSlots.map((row) => (
-              <tr key={row.day} className="hover:bg-muted/30">
-                <td className="py-2.5 pr-3 font-bold text-foreground">{row.day}</td>
-                <td className="py-2.5 px-3 text-muted-foreground">{row.p1}</td>
-                <td className="py-2.5 px-3">
+              <tr key={row.day}>
+                <td className="py-3 pr-4 font-semibold text-foreground">{row.day}</td>
+                <td className="px-4 py-3 text-muted-foreground">{row.p1}</td>
+                <td className="px-4 py-3">
                   {row.day === 'Mon' ? (
-                    <motion.span
-                      layout
+                    <span
                       className={cn(
-                        'inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 font-medium transition-colors',
+                        'inline-block rounded-md px-2.5 py-1 font-medium transition-colors duration-150',
                         scenario === 'teacher_clash'
-                          ? 'border border-error-border bg-error-soft text-error font-semibold'
-                          : 'border border-mint-strong bg-mint-soft text-forest'
+                          ? 'bg-error-soft text-error font-semibold'
+                          : 'bg-mint-soft text-forest'
                       )}
                     >
                       {row.p2}
-                    </motion.span>
+                    </span>
                   ) : (
                     <span className="text-muted-foreground">{row.p2}</span>
                   )}
                 </td>
-                <td className="py-2.5 pl-3 text-muted-foreground">{row.p3}</td>
+                <td className="py-3 pl-4 text-muted-foreground">{row.p3}</td>
               </tr>
             ))}
           </tbody>
@@ -333,7 +376,6 @@ function TimetableConflictDemo() {
   );
 }
 
-// Interactive Institutional Fee & Operational Calculator Widget
 function InstitutionalFeeCalculator() {
   const [learners, setLearners] = useState<number>(850);
   const [campuses, setCampuses] = useState<number>(2);
@@ -344,31 +386,29 @@ function InstitutionalFeeCalculator() {
   const walletTransactions = Math.round(learners * 3.4);
 
   return (
-    <div className="rounded-2xl border border-border bg-surface p-6 shadow-xs sm:p-8">
-      <div className="flex items-center justify-between border-b border-border pb-4">
-        <div className="flex items-center gap-2.5">
-          <span className="flex size-9 items-center justify-center rounded-xl bg-forest text-on-forest">
-            <Calculator className="size-4.5" />
-          </span>
-          <div>
-            <h4 className="text-base font-bold text-foreground">Interactive Operational Value Calculator</h4>
-            <p className="text-xs text-muted-foreground">
-              Estimate time and reconciliation savings based on your school size.
-            </p>
-          </div>
+    <div className="rounded-xl border border-border bg-surface p-6 sm:p-8">
+      <div className="flex flex-col justify-between gap-2 border-b border-border pb-5 sm:flex-row sm:items-end">
+        <div>
+          <p className="text-xs font-medium text-forest">Term Operations Estimator</p>
+          <h3 className="mt-1 text-lg font-semibold tracking-tight text-foreground">
+            Estimate administrative hours saved per term
+          </h3>
         </div>
-        <span className="hidden font-mono text-xs font-semibold text-forest sm:inline-block">
-          Dynamic Simulator
-        </span>
+        <p className="text-xs text-muted-foreground">
+          Adjust enrollment, branch count, and average term tuition
+        </p>
       </div>
 
-      <div className="mt-6 grid gap-6 lg:grid-cols-[1fr_1.1fr] lg:gap-10">
-        {/* Sliders Column */}
-        <div className="space-y-5">
+      <div className="mt-6 grid gap-8 lg:grid-cols-[1fr_1.1fr] lg:gap-12">
+        <div className="space-y-6">
           <div>
             <div className="flex justify-between text-xs font-semibold">
-              <label htmlFor="slider-learners" className="text-foreground">Enrolled Learners</label>
-              <span className="font-mono tabular-nums text-forest font-bold">{learners.toLocaleString()} Students</span>
+              <label htmlFor="slider-learners" className="text-foreground">
+                Enrolled Learners
+              </label>
+              <span className="font-mono tabular-nums font-bold text-forest">
+                {learners.toLocaleString()} Students
+              </span>
             </div>
             <input
               id="slider-learners"
@@ -378,9 +418,9 @@ function InstitutionalFeeCalculator() {
               step={50}
               value={learners}
               onChange={(e) => setLearners(Number(e.target.value))}
-              className="mt-2 h-2 w-full cursor-pointer accent-forest"
+              className="mt-2.5 h-2 w-full cursor-pointer accent-forest"
             />
-            <div className="flex justify-between text-[10px] text-muted-foreground">
+            <div className="mt-1 flex justify-between text-[11px] tabular-nums text-muted-foreground">
               <span>150</span>
               <span>1,500</span>
               <span>3,000+</span>
@@ -389,8 +429,12 @@ function InstitutionalFeeCalculator() {
 
           <div>
             <div className="flex justify-between text-xs font-semibold">
-              <label htmlFor="slider-campuses" className="text-foreground">Campuses / Regional Branches</label>
-              <span className="font-mono tabular-nums text-forest font-bold">{campuses} Campus{campuses > 1 ? 'es' : ''}</span>
+              <label htmlFor="slider-campuses" className="text-foreground">
+                Campuses / Regional Branches
+              </label>
+              <span className="font-mono tabular-nums font-bold text-forest">
+                {campuses} Campus{campuses > 1 ? 'es' : ''}
+              </span>
             </div>
             <input
               id="slider-campuses"
@@ -400,19 +444,23 @@ function InstitutionalFeeCalculator() {
               step={1}
               value={campuses}
               onChange={(e) => setCampuses(Number(e.target.value))}
-              className="mt-2 h-2 w-full cursor-pointer accent-forest"
+              className="mt-2.5 h-2 w-full cursor-pointer accent-forest"
             />
-            <div className="flex justify-between text-[10px] text-muted-foreground">
-              <span>1 Single Campus</span>
-              <span>3 Branches</span>
-              <span>6 Network Campuses</span>
+            <div className="mt-1 flex justify-between text-[11px] tabular-nums text-muted-foreground">
+              <span>1 campus</span>
+              <span>3 branches</span>
+              <span>6 campuses</span>
             </div>
           </div>
 
           <div>
             <div className="flex justify-between text-xs font-semibold">
-              <label htmlFor="slider-tuition" className="text-foreground">Average Term Tuition per Learner</label>
-              <span className="font-mono tabular-nums text-forest font-bold">KSh {avgTuition.toLocaleString()}</span>
+              <label htmlFor="slider-tuition" className="text-foreground">
+                Average Term Tuition per Learner
+              </label>
+              <span className="font-mono tabular-nums font-bold text-forest">
+                KSh {avgTuition.toLocaleString()}
+              </span>
             </div>
             <input
               id="slider-tuition"
@@ -422,9 +470,9 @@ function InstitutionalFeeCalculator() {
               step={5000}
               value={avgTuition}
               onChange={(e) => setAvgTuition(Number(e.target.value))}
-              className="mt-2 h-2 w-full cursor-pointer accent-forest"
+              className="mt-2.5 h-2 w-full cursor-pointer accent-forest"
             />
-            <div className="flex justify-between text-[10px] text-muted-foreground">
+            <div className="mt-1 flex justify-between text-[11px] tabular-nums text-muted-foreground">
               <span>KSh 15k</span>
               <span>KSh 80k</span>
               <span>KSh 150k</span>
@@ -432,59 +480,35 @@ function InstitutionalFeeCalculator() {
           </div>
         </div>
 
-        {/* Calculated Results Card */}
-        <div className="rounded-xl border border-border bg-page p-5">
-          <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-            Projected Term Efficiency
-          </p>
+        <div className="grid grid-cols-2 divide-x divide-y divide-border rounded-xl border border-border bg-page">
+          <div className="p-5">
+            <p className="text-xs text-muted-foreground">Term Invoiced Volume</p>
+            <p className="mt-2 font-mono text-2xl font-bold tabular-nums text-foreground">
+              KSh {(termThroughput / 1_000_000).toFixed(1)}M
+            </p>
+            <p className="mt-1 text-xs font-medium text-forest">Cashless fee settlement</p>
+          </div>
 
-          <div className="mt-4 grid grid-cols-2 gap-4">
-            <div className="rounded-lg border border-border bg-surface p-3.5">
-              <span className="text-[11px] text-muted-foreground">Term Invoiced Volume</span>
-              <motion.p
-                key={termThroughput}
-                initial={{ opacity: 0, y: 4 }}
-                animate={{ opacity: 1, y: 0 }}
-                className="mt-1 font-mono text-lg font-bold tabular-nums text-foreground sm:text-xl"
-              >
-                KSh {(termThroughput / 1_000_000).toFixed(1)}M
-              </motion.p>
-              <span className="text-[10px] text-forest font-medium">100% Cashless Flow</span>
-            </div>
+          <div className="p-5">
+            <p className="text-xs text-muted-foreground">Admin Hours Saved</p>
+            <p className="mt-2 font-mono text-2xl font-bold tabular-nums text-forest">
+              ~{hoursSavedMonthly} hrs/mo
+            </p>
+            <p className="mt-1 text-xs text-muted-foreground">Billing &amp; roster prep</p>
+          </div>
 
-            <div className="rounded-lg border border-border bg-surface p-3.5">
-              <span className="text-[11px] text-muted-foreground">Admin Hours Saved</span>
-              <motion.p
-                key={hoursSavedMonthly}
-                initial={{ opacity: 0, y: 4 }}
-                animate={{ opacity: 1, y: 0 }}
-                className="mt-1 font-mono text-lg font-bold tabular-nums text-forest sm:text-xl"
-              >
-                ~{hoursSavedMonthly} hrs/mo
-              </motion.p>
-              <span className="text-[10px] text-muted-foreground">Billing & Rosters</span>
-            </div>
+          <div className="p-5">
+            <p className="text-xs text-muted-foreground">Wallet Transactions</p>
+            <p className="mt-2 font-mono text-2xl font-bold tabular-nums text-foreground">
+              {walletTransactions.toLocaleString()} / term
+            </p>
+            <p className="mt-1 text-xs text-muted-foreground">Tuition, canteen &amp; trips</p>
+          </div>
 
-            <div className="rounded-lg border border-border bg-surface p-3.5">
-              <span className="text-[11px] text-muted-foreground">Wallet Micro-Payments</span>
-              <motion.p
-                key={walletTransactions}
-                initial={{ opacity: 0, y: 4 }}
-                animate={{ opacity: 1, y: 0 }}
-                className="mt-1 font-mono text-lg font-bold tabular-nums text-foreground sm:text-xl"
-              >
-                {walletTransactions.toLocaleString()} tx/term
-              </motion.p>
-              <span className="text-[10px] text-muted-foreground">Canteen, Trips & Fees</span>
-            </div>
-
-            <div className="rounded-lg border border-border bg-surface p-3.5">
-              <span className="text-[11px] text-muted-foreground">Ledger Discrepancies</span>
-              <p className="mt-1 font-mono text-lg font-bold tabular-nums text-forest sm:text-xl">
-                0.00
-              </p>
-              <span className="text-[10px] text-muted-foreground">Double-Entry Cryptographic</span>
-            </div>
+          <div className="p-5">
+            <p className="text-xs text-muted-foreground">Ledger Variance</p>
+            <p className="mt-2 font-mono text-2xl font-bold tabular-nums text-forest">0.00</p>
+            <p className="mt-1 text-xs text-muted-foreground">Double-entry audited</p>
           </div>
         </div>
       </div>
@@ -501,7 +525,6 @@ export function LandingPage() {
   const [inquiryForm, setInquiryForm] = useState({
     name: '',
     email: '',
-    phone: '',
     schoolName: '',
     learnerCount: '250-500',
   });
@@ -524,7 +547,7 @@ export function LandingPage() {
     const trimmedName = inquiryForm.name.trim();
     const trimmedEmail = inquiryForm.email.trim();
     if (!trimmedName) {
-      setInquiryError('Please enter your name so we know who to address.');
+      setInquiryError('Please enter your name so our onboarding team knows who to address.');
       return;
     }
     if (!trimmedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
@@ -537,1020 +560,963 @@ export function LandingPage() {
 
   return (
     <MotionConfig reducedMotion="user">
-    <div className="min-h-screen overflow-x-clip bg-page text-foreground">
-      {/* Top Bar Contract: 3 zones separated by gap-8 */}
-      <header className="sticky top-0 z-30 border-b border-border/80 bg-surface/90 backdrop-blur-md">
-        <nav
-          aria-label="Main navigation"
-          className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-8 px-4 sm:px-8 lg:px-10"
-        >
-          {/* Zone 1: Single text element wordmark */}
-          <Brand />
-
-          {/* Zone 2: 4-5 single-line clean text links */}
-          <div className="hidden items-center gap-7 text-sm font-medium text-muted-foreground md:flex">
-            <a
-              href="#capabilities"
-              className="whitespace-nowrap transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest"
-            >
-              Capabilities
-            </a>
-            <a
-              href="#tour"
-              className="whitespace-nowrap transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-forest"
-            >
-              Role Tour
-            </a>
-            <a
-              href="#calculator"
-              className="whitespace-nowrap transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-forest"
-            >
-              ROI Simulator
-            </a>
-            <a
-              href="#getting-started"
-              className="whitespace-nowrap transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-forest"
-            >
-              Onboarding
-            </a>
-            <a
-              href="#faq"
-              className="whitespace-nowrap transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-forest"
-            >
-              FAQ
-            </a>
-          </div>
-
-          {/* Zone 3: 1 primary action + Theme & Sign in */}
-          <div className="flex items-center gap-2 sm:gap-3">
-            <ThemeControl />
+      <div className="min-h-screen overflow-x-clip bg-page text-foreground">
+        {/* Top Bar Contract: exactly 3 zones separated by gap-8 */}
+        <header className="sticky top-0 z-30 border-b border-border bg-surface/95 backdrop-blur-md">
+          <nav
+            aria-label="Main navigation"
+            className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-8 px-4 sm:px-8 lg:px-10"
+          >
+            {/* Zone 1: Single text element wordmark */}
             <Link
-              to="/login"
-              className="inline-flex h-9 items-center justify-center whitespace-nowrap rounded-lg px-3 text-xs font-semibold text-foreground transition-colors hover:bg-muted sm:text-sm"
+              to="/"
+              translate="no"
+              className="shrink-0 whitespace-nowrap font-serif text-xl tracking-tight text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest"
             >
-              Sign in
+              Darasa<span className="text-forest">360°</span>
             </Link>
-            <Link
-              to="/onboard"
-              className="inline-flex h-9 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-forest px-3.5 text-xs font-semibold text-on-forest shadow-xs transition-colors hover:bg-forest-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest sm:text-sm"
-            >
-              Get started
-              <ArrowUpRight aria-hidden="true" className="size-3.5" />
-            </Link>
-          </div>
-        </nav>
-      </header>
 
-      <main>
-        {/* HERO SECTION WITH FRAMER MOTION ANIMATION */}
-        <section className="relative isolate border-b border-border/70 pb-16 pt-12 sm:pb-24 sm:pt-16 lg:pb-28 lg:pt-20">
-          <motion.div
-            aria-hidden="true"
-            animate={{
-              scale: [1, 1.06, 1],
-              opacity: [0.55, 0.75, 0.55],
-            }}
-            transition={{
-              repeat: Infinity,
-              duration: 8,
-              ease: 'easeInOut',
-            }}
-            className="pointer-events-none absolute inset-0 -z-10"
-            style={{
-              background:
-                'radial-gradient(ellipse 65% 50% at 50% -10%, var(--landing-glow-primary), transparent 70%)',
-            }}
-          />
-
-          <div className="mx-auto max-w-7xl px-4 sm:px-8 lg:px-10">
-            <div className="grid items-center gap-12 lg:grid-cols-[1.05fr_0.95fr] lg:gap-14">
-              {/* Left Column: Heading, Subtitle, Actions, Trust metadata */}
-              <motion.div
-                initial={{ opacity: 0, y: 18 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
+            {/* Zone 2: 5 concise single-line text links */}
+            <div className="hidden items-center gap-7 text-sm font-medium text-muted-foreground md:flex">
+              <a
+                href="#capabilities"
+                className="shrink-0 whitespace-nowrap underline-offset-4 transition-colors duration-150 hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest"
               >
-                <div className="inline-flex items-center gap-2 text-xs font-semibold text-forest">
-                  <Sparkles aria-hidden="true" className="size-3.5" />
-                  Connected school operating system
-                </div>
+                Capabilities
+              </a>
+              <a
+                href="#tour"
+                className="shrink-0 whitespace-nowrap underline-offset-4 transition-colors duration-150 hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest"
+              >
+                Role Tour
+              </a>
+              <a
+                href="#calculator"
+                className="shrink-0 whitespace-nowrap underline-offset-4 transition-colors duration-150 hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest"
+              >
+                Estimator
+              </a>
+              <a
+                href="#getting-started"
+                className="shrink-0 whitespace-nowrap underline-offset-4 transition-colors duration-150 hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest"
+              >
+                Onboarding
+              </a>
+              <Link
+                to="/login"
+                className="shrink-0 whitespace-nowrap underline-offset-4 transition-colors duration-150 hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest"
+              >
+                Sign in
+              </Link>
+            </div>
 
-                <h1 className="mt-4 text-balance font-serif text-[clamp(2.35rem,4.4vw,3.85rem)] leading-[1.08] font-normal tracking-tight text-ink">
-                  Your whole school,{' '}
-                  <span className="italic text-forest">thoughtfully</span> connected.
-                </h1>
+            {/* Zone 3: Single primary action */}
+            <div className="flex shrink-0 items-center gap-3">
+              <Link
+                to="/login"
+                className="shrink-0 whitespace-nowrap text-sm font-medium text-foreground underline-offset-4 hover:underline md:hidden"
+              >
+                Sign in
+              </Link>
+              <Link
+                to="/onboard"
+                className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-forest px-4 py-2 text-sm font-semibold text-on-forest transition-colors duration-150 hover:bg-forest-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest"
+              >
+                Get started
+                <ArrowUpRight aria-hidden="true" className="size-4" />
+              </Link>
+            </div>
+          </nav>
+        </header>
 
-                <p className="mt-5 max-w-xl text-pretty text-base leading-relaxed text-muted-foreground sm:text-lg">
-                  Unifying admissions rosters, competency curricula, timetable conflict resolution,
-                  cashless guardian wallets, and boarding life into one calm, audited workspace.
-                </p>
+        <main>
+          {/* PROPOSITION: Hero Split + Full-Width Proof Strip */}
+          <section className="border-b border-border bg-surface py-14 sm:py-20 lg:py-24">
+            <div className="mx-auto max-w-7xl px-4 sm:px-8 lg:px-10">
+              <div className="grid items-stretch gap-10 lg:grid-cols-[1.05fr_0.95fr] lg:gap-14">
+                {/* Left Column */}
+                <motion.div
+                  initial={{ opacity: 0, y: 12 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
+                  className="flex flex-col justify-center"
+                >
+                  <p className="text-xs font-medium text-forest">
+                    Multi-Branch School Operations · Kenya CBC &amp; 8-4-4
+                  </p>
 
-                <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:items-center">
-                  <motion.div whileTap={{ scale: 0.98 }}>
+                  <h1 className="mt-4 max-w-2xl text-balance font-serif text-[clamp(2.25rem,4.2vw,3.75rem)] leading-[1.08] font-normal tracking-tight text-ink">
+                    Your whole school,{' '}
+                    <span className="italic text-forest">thoughtfully</span> connected.
+                  </h1>
+
+                  <p className="mt-5 max-w-xl text-pretty text-base leading-relaxed text-muted-foreground sm:text-lg">
+                    Unify student admissions, conflict-free master timetables, cashless parent
+                    wallets, double-entry fee ledgers, bulk SMS alerts, and boarding care in one
+                    audited workspace.
+                  </p>
+
+                  <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:items-center">
                     <Link
                       to="/onboard"
-                      className="inline-flex h-12 w-full items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-forest px-6 text-sm font-semibold text-on-forest shadow-sm transition-all hover:bg-forest-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest sm:w-auto"
+                      className="inline-flex h-12 items-center justify-center gap-2 whitespace-nowrap rounded-lg bg-forest px-6 py-2.5 text-sm font-semibold text-on-forest transition-colors duration-150 hover:bg-forest-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest"
                     >
                       Get started for your school
                       <ArrowRight aria-hidden="true" className="size-4" />
                     </Link>
-                  </motion.div>
-                  <motion.div whileTap={{ scale: 0.98 }}>
                     <Link
                       to="/login"
-                      className="inline-flex h-12 w-full items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-border bg-surface px-5 text-sm font-semibold text-foreground transition-colors hover:border-forest/40 hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest sm:w-auto"
+                      className="inline-flex h-12 items-center justify-center gap-2 whitespace-nowrap rounded-lg border border-border bg-page px-5 py-2.5 text-sm font-semibold text-foreground transition-colors duration-150 hover:bg-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest"
                     >
-                      Explore demo workspace
+                      Open demo workspace
                       <ArrowUpRight aria-hidden="true" className="size-4 text-muted-foreground" />
                     </Link>
-                  </motion.div>
-                </div>
+                  </div>
 
-                {/* Zero-Pill Unboxed Metadata with · separator */}
-                <div className="mt-8 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-muted-foreground">
-                  <span className="flex items-center gap-1.5 font-medium text-foreground">
-                    <Check aria-hidden="true" className="size-3.5 text-forest" />
-                    Multi-branch architecture
-                  </span>
-                  <span aria-hidden="true">·</span>
-                  <span className="flex items-center gap-1.5 font-medium text-foreground">
-                    <Check aria-hidden="true" className="size-3.5 text-forest" />
-                    CBC & 8-4-4 ready
-                  </span>
-                  <span aria-hidden="true">·</span>
-                  <span className="flex items-center gap-1.5 font-medium text-foreground">
-                    <Check aria-hidden="true" className="size-3.5 text-forest" />
-                    Audited fee ledgers
-                  </span>
-                </div>
-              </motion.div>
+                  {/* Zero-pill unboxed metadata */}
+                  <div className="mt-8 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-muted-foreground">
+                    <span>Branch-isolated permissions</span>
+                    <span aria-hidden="true">·</span>
+                    <span>Cashless family wallets</span>
+                    <span aria-hidden="true">·</span>
+                    <span>Brilio &amp; Africa’s Talking Bulk SMS</span>
+                    <span aria-hidden="true">·</span>
+                    <span>Ministry compliance tracking</span>
+                  </div>
+                </motion.div>
 
-              {/* Right Column: Hero Visual Asset + Live Operational Summary Card */}
-              <motion.div
-                initial={{ opacity: 0, scale: 0.96 }}
-                animate={{ opacity: 1, scale: 1 }}
-                transition={{ duration: 0.7, delay: 0.1, ease: [0.16, 1, 0.3, 1] }}
-                className="relative"
-              >
-                <div className="overflow-hidden rounded-2xl border border-border bg-surface shadow-sm">
-                  <div className="relative aspect-[16/10] w-full overflow-hidden bg-muted">
-                    <img
-                      src="/src/assets/images/african_academy_campus_1796366282825.jpg"
-                      alt="Modern East African academy campus quad with stone architecture and sunlit courtyards"
-                      className="h-full w-full object-cover transition-transform duration-700 hover:scale-105"
+                {/* Right Column: Dominant Focal Campus Visual */}
+                <motion.div
+                  initial={{ opacity: 0, scale: 0.98 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  transition={{ duration: 0.5, delay: 0.08, ease: [0.16, 1, 0.3, 1] }}
+                  className="flex flex-col overflow-hidden rounded-xl border border-border bg-page"
+                >
+                  <div className="relative min-h-[280px] flex-1 overflow-hidden bg-soft">
+                    <ImageWithFallback
+                      src={heroCampusImg}
+                      alt="Modern Kenyan school campus courtyard with stone buildings and students walking between classes"
+                      fallbackTitle="Darasa360° Campus Operations"
                       loading="eager"
-                      referrerPolicy="no-referrer"
-                      onError={(e) => {
-                        (e.target as HTMLElement).style.display = 'none';
-                      }}
+                      className="h-full w-full object-cover"
                     />
-                    <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent" />
-                    <div className="absolute bottom-4 left-4 right-4 flex items-end justify-between text-white">
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/30 to-transparent" />
+                    <div className="absolute right-5 bottom-5 left-5 flex flex-wrap items-end justify-between gap-3 text-white">
                       <div>
-                        <p className="text-xs font-semibold text-mint-strong">Riverside Academy Campus</p>
-                        <p className="text-sm font-medium">Term 1 2026 Academic Session Live</p>
+                        <p className="text-xs font-medium text-mint-strong">
+                          Nairobi Multi-Campus Network
+                        </p>
+                        <p className="mt-0.5 text-sm font-semibold">
+                          Term 1 2026 Academic Session Live
+                        </p>
                       </div>
-                      <span className="rounded-md bg-white/20 px-2.5 py-1 text-xs font-medium text-white backdrop-blur-xs">
-                        1,420 Enrolled
+                      <span className="font-mono text-xs font-medium tabular-nums text-white/90">
+                        1,420 Enrolled · 3 Branches
                       </span>
                     </div>
                   </div>
 
-                  {/* Operational Telemetry Card below Image with gentle levitation animation */}
-                  <motion.div
-                    animate={{ y: [0, -4, 0] }}
-                    transition={{ repeat: Infinity, duration: 4.5, ease: 'easeInOut' }}
-                    className="grid grid-cols-3 divide-x divide-border border-t border-border bg-surface p-4 text-center"
-                  >
+                  <div className="grid grid-cols-3 divide-x divide-border border-t border-border bg-surface px-4 py-4 text-center">
                     <div>
-                      <p className="font-mono text-base font-semibold tabular-nums text-foreground">98.4%</p>
+                      <p className="font-mono text-base font-bold tabular-nums text-foreground">
+                        98.4%
+                      </p>
                       <p className="mt-0.5 text-xs text-muted-foreground">Attendance</p>
                     </div>
                     <div>
-                      <p className="font-mono text-base font-semibold tabular-nums text-forest">100%</p>
-                      <p className="mt-0.5 text-xs text-muted-foreground">Cashless</p>
+                      <p className="font-mono text-base font-bold tabular-nums text-forest">
+                        99.8%
+                      </p>
+                      <p className="mt-0.5 text-xs text-muted-foreground">Fee Reconciled</p>
                     </div>
                     <div>
-                      <p className="font-mono text-base font-semibold tabular-nums text-foreground">0</p>
-                      <p className="mt-0.5 text-xs text-muted-foreground">Clashes</p>
-                    </div>
-                  </motion.div>
-                </div>
-              </motion.div>
-            </div>
-
-            {/* 4-Item KPI Impact Strip (full-width row below hero split) */}
-            <motion.div
-              initial={{ opacity: 0, y: 24 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true, margin: '-40px' }}
-              transition={{ duration: 0.6 }}
-              className="mt-16 grid grid-cols-2 gap-4 rounded-2xl border border-border bg-surface p-6 sm:grid-cols-4 sm:p-7"
-            >
-              <div className="border-r-0 sm:border-r sm:border-border/60 sm:pr-4">
-                <p className="font-mono text-2xl font-bold tabular-nums text-forest sm:text-3xl">4.8 hrs</p>
-                <p className="mt-1 text-xs font-medium text-foreground">Saved weekly per teacher</p>
-                <p className="mt-0.5 text-xs text-muted-foreground">On lesson & substitution scheduling</p>
-              </div>
-              <div className="sm:border-r sm:border-border/60 sm:px-4">
-                <p className="font-mono text-2xl font-bold tabular-nums text-forest sm:text-3xl">100%</p>
-                <p className="mt-1 text-xs font-medium text-foreground">Cashless fee collections</p>
-                <p className="mt-0.5 text-xs text-muted-foreground">Through audited parent digital wallets</p>
-              </div>
-              <div className="border-r-0 pt-4 sm:border-r sm:border-border/60 sm:px-4 sm:pt-0">
-                <p className="font-mono text-2xl font-bold tabular-nums text-forest sm:text-3xl">12+</p>
-                <p className="mt-1 text-xs font-medium text-foreground">Interconnected modules</p>
-                <p className="mt-0.5 text-xs text-muted-foreground">From admissions to boarding life</p>
-              </div>
-              <div className="pt-4 sm:px-4 sm:pt-0">
-                <p className="font-mono text-2xl font-bold tabular-nums text-forest sm:text-3xl">0 ms</p>
-                <p className="mt-1 text-xs font-medium text-foreground">Ledger drift</p>
-                <p className="mt-0.5 text-xs text-muted-foreground">Double-entry verified balance sheets</p>
-              </div>
-            </motion.div>
-          </div>
-        </section>
-
-        {/* INTERACTIVE ROLE-BASED TOUR WITH FRAMER MOTION LAYOUT & TRANSITIONS */}
-        <section id="tour" className="scroll-mt-16 border-b border-border/70 bg-muted/40 py-20 sm:py-24">
-          <div className="mx-auto max-w-7xl px-4 sm:px-8 lg:px-10">
-            <div className="mx-auto max-w-2xl text-center">
-              <p className="text-xs font-semibold uppercase tracking-wider text-forest">
-                Interactive experience
-              </p>
-              <h2 className="mt-2 font-serif text-3xl font-normal tracking-tight text-foreground sm:text-4xl">
-                Experience Darasa360° from every chair.
-              </h2>
-              <p className="mt-3 text-sm leading-relaxed text-muted-foreground sm:text-base">
-                Whether you guide a multi-campus institution, audit the school ledger, arrange the master timetable,
-                or settle tuition as a guardian, your perspective is purpose-built.
-              </p>
-
-              {/* Smooth Sliding Pill Role Switcher */}
-              <div className="mt-8 flex flex-wrap items-center justify-center gap-1 rounded-xl border border-border bg-surface p-1 shadow-xs">
-                {Object.entries(rolePreviews).map(([key, data]) => {
-                  const isActive = activeRoleKey === key;
-                  return (
-                    <button
-                      key={key}
-                      type="button"
-                      onClick={() => setActiveRoleKey(key)}
-                      className={cn(
-                        'relative rounded-lg px-4 py-2 text-xs font-semibold transition-colors whitespace-nowrap',
-                        isActive ? 'text-on-forest' : 'text-muted-foreground hover:text-foreground'
-                      )}
-                    >
-                      {isActive && (
-                        <motion.div
-                          layoutId="activeRoleTabPill"
-                          className="absolute inset-0 rounded-lg bg-forest shadow-xs"
-                          transition={{ type: 'spring', stiffness: 450, damping: 35 }}
-                        />
-                      )}
-                      <span className="relative z-10">{data.role}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Active Role Showcase Card with AnimatePresence */}
-            <div className="mt-12 rounded-2xl border border-border bg-surface p-6 shadow-sm sm:p-8">
-              <AnimatePresence mode="wait">
-                <motion.div
-                  key={activeRoleKey}
-                  initial={{ opacity: 0, y: 12 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -12 }}
-                  transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
-                  className="grid gap-8 lg:grid-cols-[1.1fr_0.9fr] lg:gap-12"
-                >
-                  <div>
-                    <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                      <span className="font-semibold text-forest">{activeRole.badge}</span>
-                      <span aria-hidden="true">·</span>
-                      <span>Tailored workflow view</span>
-                    </div>
-                    <h3 className="mt-2 text-xl font-bold tracking-tight text-foreground sm:text-2xl">
-                      {activeRole.title}
-                    </h3>
-                    <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-                      {activeRole.summary}
-                    </p>
-
-                    <div className="mt-6 grid grid-cols-3 gap-3 border-y border-border py-5">
-                      {activeRole.kpis.map((kpi) => (
-                        <div key={kpi.label} className="min-w-0">
-                          <p className="font-mono text-lg font-bold tabular-nums text-foreground sm:text-xl">
-                            {kpi.value}
-                          </p>
-                          <p className="mt-0.5 truncate text-xs font-semibold text-foreground">{kpi.label}</p>
-                          <p className="text-[11px] text-muted-foreground truncate">{kpi.hint}</p>
-                        </div>
-                      ))}
-                    </div>
-
-                    <div className="mt-6 space-y-2.5">
-                      <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                        Key capabilities enabled
+                      <p className="font-mono text-base font-bold tabular-nums text-foreground">
+                        0
                       </p>
-                      {activeRole.highlightActions.map((action) => (
-                        <div key={action} className="flex items-center gap-2.5 text-xs text-foreground">
-                          <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-mint text-forest">
-                            <Check className="size-3" />
-                          </span>
-                          <span>{action}</span>
-                        </div>
-                      ))}
-                    </div>
-
-                    <div className="mt-8">
-                      <Link
-                        to="/login"
-                        className="inline-flex h-10 items-center gap-2 rounded-lg bg-forest px-4 text-xs font-semibold text-on-forest hover:bg-forest-dark"
-                      >
-                        Test-drive {activeRole.role} workspace
-                        <ArrowRight className="size-3.5" />
-                      </Link>
-                    </div>
-                  </div>
-
-                  {/* Simulated Workspace Snapshot Card */}
-                  <div className="rounded-xl border border-border bg-muted/40 p-5">
-                    <div className="flex items-center justify-between border-b border-border pb-3">
-                      <div className="flex items-center gap-2">
-                        <span className="flex size-7 items-center justify-center rounded-md bg-forest text-on-forest">
-                          <School className="size-3.5" />
-                        </span>
-                        <span className="text-xs font-semibold text-foreground">
-                          Darasa360° Portal · {activeRole.role}
-                        </span>
-                      </div>
-                      <span className="text-[11px] text-muted-foreground">Live Tenant Mock</span>
-                    </div>
-
-                    <div className="mt-4 space-y-3">
-                      <div className="rounded-lg border border-border bg-surface p-3.5 shadow-2xs">
-                        <div className="flex items-center justify-between">
-                          <p className="text-xs font-semibold text-foreground">Current School Term</p>
-                          <span className="text-xs font-medium text-forest">Term 1 · 2026</span>
-                        </div>
-                        <p className="mt-1 text-[11px] text-muted-foreground">
-                          Week 7 of 14 · Regular lesson periods in session
-                        </p>
-                      </div>
-
-                      <div className="rounded-lg border border-border bg-surface p-3.5 shadow-2xs">
-                        <p className="text-xs font-semibold text-foreground">Scheduled Action Queue</p>
-                        <div className="mt-2 space-y-2">
-                          <div className="flex items-center justify-between text-xs">
-                            <span className="text-muted-foreground">Form 3 Mathematics Double Slot</span>
-                            <span className="font-mono tabular-nums text-foreground">08:00 - 09:20</span>
-                          </div>
-                          <div className="flex items-center justify-between text-xs">
-                            <span className="text-muted-foreground">Term Fee Statement Settlement</span>
-                            <span className="font-mono tabular-nums text-forest font-semibold">Cleared</span>
-                          </div>
-                          <div className="flex items-center justify-between text-xs">
-                            <span className="text-muted-foreground">Dormitory Roll Call Verification</span>
-                            <span className="font-mono tabular-nums text-foreground">100% Present</span>
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="rounded-lg border border-border bg-surface p-3.5 shadow-2xs">
-                        <div className="flex items-center justify-between">
-                          <span className="text-xs font-semibold text-foreground">Security & Audit Integrity</span>
-                          <span className="flex items-center gap-1 text-[11px] font-medium text-forest">
-                            <ShieldCheck className="size-3.5" /> Enforced
-                          </span>
-                        </div>
-                        <p className="mt-1 text-[11px] text-muted-foreground">
-                          All transactions cryptographically recorded with operator ID and timestamp.
-                        </p>
-                      </div>
+                      <p className="mt-0.5 text-xs text-muted-foreground">Timetable Clashes</p>
                     </div>
                   </div>
                 </motion.div>
-              </AnimatePresence>
-            </div>
-          </div>
-        </section>
+              </div>
 
-        {/* CORE CAPABILITIES / ASYMMETRIC BENTO GRID */}
-        <section id="capabilities" className="scroll-mt-16 border-b border-border/70 bg-surface py-20 sm:py-24">
-          <div className="mx-auto max-w-7xl px-4 sm:px-8 lg:px-10">
-            <div className="mx-auto max-w-2xl text-center">
-              <p className="text-xs font-semibold uppercase tracking-wider text-forest">
-                Comprehensive architecture
-              </p>
-              {/* Preserves test requirement exact match string */}
-              <h2 className="mt-2 font-serif text-3xl font-normal tracking-tight text-foreground sm:text-4xl">
-                School operations, connected
-              </h2>
-              <p className="mt-3 text-sm leading-relaxed text-muted-foreground sm:text-base">
-                Explore the interconnected engine powering daily learning, institutional finance,
-                boarding logistics, and family communication.
-              </p>
-            </div>
-
-            {/* Asymmetric Bento Grid with Framer Motion scroll entrance */}
-            <div className="mt-14 grid gap-6 md:grid-cols-2 lg:grid-cols-3">
-              {/* Card 1 (Span 2): Academic Life & Timetable Engine */}
-              <motion.article
-                initial={{ opacity: 0, y: 24 }}
-                whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true, margin: '-40px' }}
-                whileHover={{ y: -4, transition: { duration: 0.2 } }}
-                className="group flex flex-col justify-between overflow-hidden rounded-2xl border border-border bg-page p-6 transition-colors hover:border-forest/40 hover:shadow-sm md:col-span-2 lg:p-8"
-              >
-                <div>
-                  <div className="flex items-center justify-between">
-                    <span className="flex size-10 items-center justify-center rounded-xl bg-forest text-on-forest">
-                      <GraduationCap className="size-5" />
-                    </span>
-                    <span className="text-xs text-muted-foreground">CBC & IGCSE Ready</span>
-                  </div>
-                  <h3 className="mt-5 text-xl font-bold tracking-tight text-foreground sm:text-2xl">
-                    Timetable Engine & Competency Assessment
-                  </h3>
-                  <p className="mt-2.5 max-w-xl text-sm leading-relaxed text-muted-foreground">
-                    Automated conflict resolution that models teacher availabilities, room allocations,
-                    and consecutive double-period integrity. Fully compliant with Kenyan CBC four-tier
-                    grading ladders and traditional exam percentiles.
+              {/* 4-Column KPI Impact Strip directly below hero split */}
+              <div className="mt-14 grid grid-cols-2 divide-border border-t border-border pt-10 lg:grid-cols-4 lg:divide-x">
+                <div className="pb-6 pr-6 lg:pb-0">
+                  <p className="font-mono text-2xl font-bold tabular-nums text-forest sm:text-3xl">
+                    4.8 hrs
+                  </p>
+                  <p className="mt-1.5 text-sm font-semibold text-foreground">
+                    Saved weekly per teacher
+                  </p>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Automated lesson blocks &amp; substitutions
                   </p>
                 </div>
-
-                <div className="mt-6 overflow-hidden rounded-xl border border-border bg-surface">
-                  <div className="aspect-[16/8] w-full overflow-hidden bg-muted">
-                    <img
-                      src="/src/assets/images/interactive_modern_classroom_1796366283813.jpg"
-                      alt="Modern classroom with teacher and students engaged in collaborative digital learning"
-                      className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-102"
-                      loading="lazy"
-                      referrerPolicy="no-referrer"
-                      onError={(e) => {
-                        (e.target as HTMLElement).style.display = 'none';
-                      }}
-                    />
-                  </div>
-                  <div className="flex items-center justify-between p-3.5 text-xs text-muted-foreground">
-                    <span>Teacher Substitutions · Lesson Locks · Room Management</span>
-                    <span className="font-semibold text-forest">Live Module</span>
-                  </div>
-                </div>
-              </motion.article>
-
-              {/* Card 2: Cashless Parent Wallets */}
-              <motion.article
-                initial={{ opacity: 0, y: 24 }}
-                whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true, margin: '-40px' }}
-                whileHover={{ y: -4, transition: { duration: 0.2 } }}
-                className="group flex flex-col justify-between rounded-2xl border border-border bg-page p-6 transition-colors hover:border-forest/40 hover:shadow-sm lg:p-7"
-              >
-                <div>
-                  <div className="flex items-center justify-between">
-                    <span className="flex size-10 items-center justify-center rounded-xl bg-forest text-on-forest">
-                      <Wallet className="size-5" />
-                    </span>
-                    <span className="text-xs text-muted-foreground">Zero Leakage</span>
-                  </div>
-                  <h3 className="mt-5 text-lg font-bold tracking-tight text-foreground">
-                    Cashless Parent Wallets
-                  </h3>
-                  <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-                    Guardians maintain a prepaid family balance to settle term tuition, transport fees,
-                    and canteen allocations with instant receipt generation.
+                <div className="pb-6 pl-4 lg:px-8 lg:pb-0">
+                  <p className="font-mono text-2xl font-bold tabular-nums text-forest sm:text-3xl">
+                    100%
+                  </p>
+                  <p className="mt-1.5 text-sm font-semibold text-foreground">
+                    Cashless wallet ledger
+                  </p>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    M-Pesa, bank &amp; guardian wallet sync
                   </p>
                 </div>
-
-                <div className="mt-6 rounded-xl border border-border bg-surface p-4">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="text-muted-foreground">Sample Balance</span>
-                    <span className="font-mono font-bold tabular-nums text-forest">KSh 38,500.00</span>
-                  </div>
-                  <div className="mt-2.5 flex items-center justify-between text-xs text-muted-foreground">
-                    <span>Automated Settlement</span>
-                    <span>1-Click Pay</span>
-                  </div>
-                </div>
-              </motion.article>
-
-              {/* Card 3: Bursar Accounting & General Ledger */}
-              <motion.article
-                initial={{ opacity: 0, y: 24 }}
-                whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true, margin: '-40px' }}
-                whileHover={{ y: -4, transition: { duration: 0.2 } }}
-                className="group flex flex-col justify-between overflow-hidden rounded-2xl border border-border bg-page p-6 transition-colors hover:border-forest/40 hover:shadow-sm md:col-span-2 lg:col-span-1 lg:p-7"
-              >
-                <div>
-                  <div className="flex items-center justify-between">
-                    <span className="flex size-10 items-center justify-center rounded-xl bg-forest text-on-forest">
-                      <ShieldCheck className="size-5" />
-                    </span>
-                    <span className="text-xs text-muted-foreground">Double-Entry</span>
-                  </div>
-                  <h3 className="mt-5 text-lg font-bold tracking-tight text-foreground">
-                    General Ledger & Billing
-                  </h3>
-                  <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-                    Pre-ledger draft review, chart of accounts integration, and strict financial audit trails
-                    designed specifically for independent and academy bursaries.
+                <div className="pt-4 pr-6 lg:px-8 lg:pt-0">
+                  <p className="font-mono text-2xl font-bold tabular-nums text-forest sm:text-3xl">
+                    50 / req
+                  </p>
+                  <p className="mt-1.5 text-sm font-semibold text-foreground">
+                    Auto-batched Bulk SMS
+                  </p>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Via Brilio &amp; Africa’s Talking gateways
                   </p>
                 </div>
-
-                <div className="mt-6 overflow-hidden rounded-xl border border-border bg-surface">
-                  <div className="aspect-[4/3] w-full overflow-hidden bg-muted">
-                    <img
-                      src="/src/assets/images/school_bursar_finance_1796366284439.jpg"
-                      alt="Organized school bursar office with ledger tablet and fee invoices"
-                      className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-102"
-                      loading="lazy"
-                      referrerPolicy="no-referrer"
-                      onError={(e) => {
-                        (e.target as HTMLElement).style.display = 'none';
-                      }}
-                    />
-                  </div>
-                </div>
-              </motion.article>
-
-              {/* Card 4: Boarding & House Management */}
-              <motion.article
-                initial={{ opacity: 0, y: 24 }}
-                whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true, margin: '-40px' }}
-                whileHover={{ y: -4, transition: { duration: 0.2 } }}
-                className="group flex flex-col justify-between rounded-2xl border border-border bg-page p-6 transition-colors hover:border-forest/40 hover:shadow-sm lg:p-7"
-              >
-                <div>
-                  <div className="flex items-center justify-between">
-                    <span className="flex size-10 items-center justify-center rounded-xl bg-forest text-on-forest">
-                      <Layers3 className="size-5" />
-                    </span>
-                    <span className="text-xs text-muted-foreground">Residential Care</span>
-                  </div>
-                  <h3 className="mt-5 text-lg font-bold tracking-tight text-foreground">
-                    Boarding & House Logistics
-                  </h3>
-                  <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-                    Dormitory bed allocation, evening roll-call tracking, verified exeat gate passes,
-                    and infirmary medical records kept safely accessible for housemasters.
+                <div className="pt-4 pl-4 lg:pl-8 lg:pt-0">
+                  <p className="font-mono text-2xl font-bold tabular-nums text-forest sm:text-3xl">
+                    0.00 KES
+                  </p>
+                  <p className="mt-1.5 text-sm font-semibold text-foreground">
+                    Unreconciled fee drift
+                  </p>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Double-entry verified student accounts
                   </p>
                 </div>
-
-                <div className="mt-6 space-y-2 rounded-xl border border-border bg-surface p-3.5 text-xs text-muted-foreground">
-                  <div className="flex items-center justify-between">
-                    <span>Dormitory Occupancy</span>
-                    <span className="font-mono tabular-nums text-foreground font-semibold">94%</span>
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span>Exeat Passes Authorized</span>
-                    <span className="text-forest font-medium">Digital Verification</span>
-                  </div>
-                </div>
-              </motion.article>
-
-              {/* Card 5: Library & Circulation Catalog */}
-              <motion.article
-                initial={{ opacity: 0, y: 24 }}
-                whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true, margin: '-40px' }}
-                whileHover={{ y: -4, transition: { duration: 0.2 } }}
-                className="group flex flex-col justify-between rounded-2xl border border-border bg-page p-6 transition-colors hover:border-forest/40 hover:shadow-sm lg:p-7"
-              >
-                <div>
-                  <div className="flex items-center justify-between">
-                    <span className="flex size-10 items-center justify-center rounded-xl bg-forest text-on-forest">
-                      <Library className="size-5" />
-                    </span>
-                    <span className="text-xs text-muted-foreground">Circulation Desk</span>
-                  </div>
-                  <h3 className="mt-5 text-lg font-bold tracking-tight text-foreground">
-                    Library Catalog & Circulation
-                  </h3>
-                  <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-                    Accession prefixes, copy inventory tracking, automatic daily fine accruals, and
-                    student loan histories all linked to learner ID cards.
-                  </p>
-                </div>
-
-                <div className="mt-6 rounded-xl border border-border bg-surface p-3.5 text-xs text-muted-foreground">
-                  <div className="flex items-center justify-between">
-                    <span>Active Borrowers</span>
-                    <span className="font-mono tabular-nums text-foreground font-semibold">412 Students</span>
-                  </div>
-                  <div className="mt-1.5 flex items-center justify-between">
-                    <span>Automated Overdue Fines</span>
-                    <span className="text-forest font-medium">KSh 20 / day</span>
-                  </div>
-                </div>
-              </motion.article>
+              </div>
             </div>
+          </section>
 
-            {/* Embedded Modern Tech Demo: Interactive Timetable Conflict Resolution */}
-            <div className="mt-12">
-              <TimetableConflictDemo />
+          {/* CAPABILITIES: Asymmetric Bento Grid with Editorial Numbering */}
+          <section id="capabilities" className="scroll-mt-16 border-b border-border bg-page py-20 sm:py-24">
+            <div className="mx-auto max-w-7xl px-4 sm:px-8 lg:px-10">
+              <div className="flex flex-col justify-between gap-4 border-b border-border pb-8 md:flex-row md:items-end">
+                <div className="max-w-2xl">
+                  <p className="text-xs font-medium text-forest">Platform Architecture</p>
+                  <h2 className="mt-2 font-serif text-3xl font-normal tracking-tight text-ink sm:text-4xl">
+                    School operations, connected
+                  </h2>
+                </div>
+                <p className="max-w-md text-sm leading-relaxed text-muted-foreground">
+                  Six integrated modules built to keep academics, bursary accounts, boarding rosters,
+                  and guardian communication aligned every term.
+                </p>
+              </div>
+
+              <div className="mt-12 grid gap-6 md:grid-cols-2 lg:grid-cols-3">
+                {/* 01. Span 2 */}
+                <article className="flex flex-col justify-between overflow-hidden rounded-xl border border-border bg-surface p-6 md:col-span-2 lg:p-8">
+                  <div>
+                    <div className="flex items-center justify-between text-xs text-muted-foreground">
+                      <span className="font-mono font-semibold text-forest">01</span>
+                      <span>CBC Four-Tier Rubrics · 8-4-4 · Master Timetables</span>
+                    </div>
+                    <h3 className="mt-3 text-xl font-bold tracking-tight text-foreground sm:text-2xl">
+                      01. Timetable Engine &amp; Competency Assessments
+                    </h3>
+                    <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted-foreground">
+                      Build weekly class schedules that guard double-period slots, resolve teacher
+                      and science lab clashes automatically, and grade learners across Kenyan CBC
+                      competency tiers or percentage scales.
+                    </p>
+                  </div>
+
+                  <div className="mt-6">
+                    <div className="aspect-[16/8] w-full overflow-hidden rounded-lg border border-border bg-soft">
+                      <ImageWithFallback
+                        src={classroomImg}
+                        alt="Teacher guiding students on tablets inside a sunlit modern school classroom"
+                        fallbackTitle="Classroom & Timetable Operations"
+                        className="h-full w-full object-cover"
+                      />
+                    </div>
+                    <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3 text-xs text-muted-foreground">
+                      <span>Teacher Substitutions · Room Allocations · Subject Tracks</span>
+                      <span className="font-mono tabular-nums font-medium text-forest">
+                        420 weekly periods verified
+                      </span>
+                    </div>
+                  </div>
+                </article>
+
+                {/* 02. Span 1 */}
+                <article className="flex flex-col justify-between overflow-hidden rounded-xl border border-border bg-surface p-6 lg:p-7">
+                  <div>
+                    <div className="flex items-center justify-between text-xs text-muted-foreground">
+                      <span className="font-mono font-semibold text-forest">02</span>
+                      <span>Double-Entry · M-Pesa &amp; Wallet</span>
+                    </div>
+                    <h3 className="mt-3 text-lg font-bold tracking-tight text-foreground">
+                      02. Parent Wallets &amp; General Ledger
+                    </h3>
+                    <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+                      Guardians maintain a prepaid digital balance for term tuition and canteen
+                      charges while bursars review pre-ledger drafts and Chart of Accounts journals.
+                    </p>
+                  </div>
+
+                  <div className="mt-6">
+                    <div className="aspect-[4/3] w-full overflow-hidden rounded-lg border border-border bg-soft">
+                      <ImageWithFallback
+                        src={bursarImg}
+                        alt="School bursar reconciling fee invoices alongside a financial dashboard"
+                        fallbackTitle="Bursary & General Ledger"
+                        className="h-full w-full object-cover"
+                      />
+                    </div>
+                    <div className="mt-4 flex items-center justify-between border-t border-border pt-3 text-xs">
+                      <span className="text-muted-foreground">Idempotent settlements</span>
+                      <span className="font-mono tabular-nums font-semibold text-forest">
+                        KSh 0.00 drift
+                      </span>
+                    </div>
+                  </div>
+                </article>
+
+                {/* 03. Bulk SMS (New!) */}
+                <article className="flex flex-col justify-between rounded-xl border border-border bg-surface p-6 lg:p-7">
+                  <div>
+                    <div className="flex items-center justify-between text-xs text-muted-foreground">
+                      <span className="font-mono font-semibold text-forest">03</span>
+                      <span>Brilio &amp; Africa’s Talking</span>
+                    </div>
+                    <h3 className="mt-3 text-lg font-bold tracking-tight text-foreground">
+                      03. Bulk SMS &amp; Parent Alerts
+                    </h3>
+                    <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+                      Target overdue fee balances, specific classrooms, or CSV recipient sheets
+                      through either Brilio Technologies or Africa’s Talking using your school’s
+                      approved Sender ID.
+                    </p>
+                  </div>
+
+                  <div className="mt-6 space-y-2 border-t border-border pt-4 text-xs">
+                    <div className="flex items-center justify-between">
+                      <span className="text-muted-foreground">Supported gateways</span>
+                      <span className="font-medium text-foreground">Brilio v1 · AT SDK</span>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="text-muted-foreground">Phone normalization</span>
+                      <span className="font-mono tabular-nums font-medium text-forest">
+                        E.164 (+254...)
+                      </span>
+                    </div>
+                  </div>
+                </article>
+
+                {/* 04. Boarding & Hostels */}
+                <article className="flex flex-col justify-between rounded-xl border border-border bg-surface p-6 lg:p-7">
+                  <div>
+                    <div className="flex items-center justify-between text-xs text-muted-foreground">
+                      <span className="font-mono font-semibold text-forest">04</span>
+                      <span>Opt-In Residential Module</span>
+                    </div>
+                    <h3 className="mt-3 text-lg font-bold tracking-tight text-foreground">
+                      04. Boarding, Hostels &amp; Exeats
+                    </h3>
+                    <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+                      Manage single-gender hostels, bed allocations, evening and lights-out roll
+                      calls, per-term property checklists, and guardian-confirmed exeat gate passes.
+                    </p>
+                  </div>
+
+                  <div className="mt-6">
+                    <div className="aspect-[16/9] w-full overflow-hidden rounded-lg border border-border bg-soft">
+                      <ImageWithFallback
+                        src={courtyardImg}
+                        alt="Timber and stone school residential courtyard surrounded by pine trees"
+                        fallbackTitle="Boarding & Hostel Care"
+                        className="h-full w-full object-cover"
+                      />
+                    </div>
+                    <div className="mt-4 flex items-center justify-between border-t border-border pt-3 text-xs">
+                      <span className="text-muted-foreground">Roll-call &amp; exeat audit</span>
+                      <span className="font-medium text-forest">Housemaster approved</span>
+                    </div>
+                  </div>
+                </article>
+
+                {/* 05. Library & Branch Governance */}
+                <article className="flex flex-col justify-between rounded-xl border border-border bg-surface p-6 lg:p-7">
+                  <div>
+                    <div className="flex items-center justify-between text-xs text-muted-foreground">
+                      <span className="font-mono font-semibold text-forest">05</span>
+                      <span>Circulation &amp; Governance</span>
+                    </div>
+                    <h3 className="mt-3 text-lg font-bold tracking-tight text-foreground">
+                      05. Library Desk &amp; Multi-Branch Scope
+                    </h3>
+                    <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+                      Track copy accessions, active student and staff loans, and overdue fines while
+                      isolating staff access strictly by module permission and branch assignment.
+                    </p>
+                  </div>
+
+                  <div className="mt-6 space-y-2 border-t border-border pt-4 text-xs">
+                    <div className="flex items-center justify-between">
+                      <span className="text-muted-foreground">Active borrower tracking</span>
+                      <span className="font-mono tabular-nums font-medium text-foreground">
+                        Copy-level barcodes
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="text-muted-foreground">Data isolation</span>
+                      <span className="font-medium text-forest">Tenant &amp; branch scoped</span>
+                    </div>
+                  </div>
+                </article>
+              </div>
+
+              {/* Embedded Live Timetable Demo */}
+              <div className="mt-10">
+                <TimetableConflictDemo />
+              </div>
             </div>
-          </div>
-        </section>
+          </section>
 
-        {/* MODERN TECH SECTION: INTERACTIVE ROI & OPERATIONAL SIMULATOR */}
-        <section id="calculator" className="scroll-mt-16 border-b border-border/70 bg-muted/40 py-20 sm:py-24">
-          <div className="mx-auto max-w-7xl px-4 sm:px-8 lg:px-10">
-            <div className="mx-auto max-w-2xl text-center">
-              <p className="text-xs font-semibold uppercase tracking-wider text-forest">
-                Custom Institutional Simulation
-              </p>
-              <h2 className="mt-2 font-serif text-3xl font-normal tracking-tight text-foreground sm:text-4xl">
-                Simulate your school’s operational velocity.
-              </h2>
-              <p className="mt-3 text-sm leading-relaxed text-muted-foreground sm:text-base">
-                Adjust student cohort size and branch count to see how automated ledgering and scheduling save administrative days.
-              </p>
+          {/* ROLE TOUR: Interactive Workspace Switcher */}
+          <section id="tour" className="scroll-mt-16 border-b border-border bg-surface py-20 sm:py-24">
+            <div className="mx-auto max-w-7xl px-4 sm:px-8 lg:px-10">
+              <div className="mx-auto max-w-2xl text-center">
+                <p className="text-xs font-medium text-forest">Role-Based Workspaces</p>
+                <h2 className="mt-2 font-serif text-3xl font-normal tracking-tight text-ink sm:text-4xl">
+                  Built for every desk on campus.
+                </h2>
+                <p className="mt-3 text-sm leading-relaxed text-muted-foreground sm:text-base">
+                  Principals, bursars, academic deans, and guardians see only the records and
+                  controls relevant to their responsibility.
+                </p>
+
+                <div
+                  role="tablist"
+                  aria-label="School role preview selector"
+                  className="mt-8 inline-flex flex-wrap items-center justify-center gap-1 rounded-lg bg-soft p-1"
+                >
+                  {Object.entries(rolePreviews).map(([key, data]) => {
+                    const isActive = activeRoleKey === key;
+                    return (
+                      <button
+                        key={key}
+                        type="button"
+                        role="tab"
+                        aria-selected={isActive}
+                        onClick={() => setActiveRoleKey(key)}
+                        className={cn(
+                          'whitespace-nowrap rounded-md px-3.5 py-2 text-xs font-semibold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest',
+                          isActive
+                            ? 'bg-surface text-foreground shadow-xs'
+                            : 'text-muted-foreground hover:text-foreground'
+                        )}
+                      >
+                        {data.role}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="mt-12 rounded-xl border border-border bg-page p-6 sm:p-8 lg:p-10">
+                <AnimatePresence mode="wait">
+                  <motion.div
+                    key={activeRoleKey}
+                    initial={{ opacity: 0, y: 8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -8 }}
+                    transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+                    className="grid gap-8 lg:grid-cols-[1.15fr_0.85fr] lg:gap-12"
+                  >
+                    <div>
+                      <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                        <span className="font-semibold text-forest">{activeRole.discipline}</span>
+                        <span aria-hidden="true">·</span>
+                        <span>{activeRole.role}</span>
+                      </div>
+                      <h3 className="mt-2 text-xl font-bold tracking-tight text-foreground sm:text-2xl">
+                        {activeRole.title}
+                      </h3>
+                      <p className="mt-2.5 text-sm leading-relaxed text-muted-foreground">
+                        {activeRole.summary}
+                      </p>
+
+                      <div className="mt-6 grid grid-cols-3 gap-4 border-y border-border py-5">
+                        {activeRole.kpis.map((kpi) => (
+                          <div key={kpi.label} className="min-w-0">
+                            <p className="font-mono text-lg font-bold tabular-nums text-foreground sm:text-xl">
+                              {kpi.value}
+                            </p>
+                            <p className="mt-0.5 truncate text-xs font-semibold text-foreground">
+                              {kpi.label}
+                            </p>
+                            <p className="truncate text-[11px] text-muted-foreground">{kpi.hint}</p>
+                          </div>
+                        ))}
+                      </div>
+
+                      <ul className="mt-6 space-y-2.5">
+                        {activeRole.highlightActions.map((action) => (
+                          <li key={action} className="flex items-start gap-2.5 text-sm text-foreground">
+                            <Check aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-forest" />
+                            <span>{action}</span>
+                          </li>
+                        ))}
+                      </ul>
+
+                      <div className="mt-8">
+                        <Link
+                          to="/login"
+                          className="inline-flex h-10 items-center gap-2 whitespace-nowrap rounded-lg bg-forest px-4 py-2 text-xs font-semibold text-on-forest transition-colors duration-150 hover:bg-forest-dark"
+                        >
+                          Open {activeRole.role} demo
+                          <ArrowRight aria-hidden="true" className="size-3.5" />
+                        </Link>
+                      </div>
+                    </div>
+
+                    {/* Clean single-level surface snapshot without nested card clutter */}
+                    <div className="flex flex-col justify-between rounded-xl border border-border bg-surface p-6">
+                      <div>
+                        <div className="flex items-center justify-between border-b border-border pb-4">
+                          <span className="text-xs font-semibold text-foreground">
+                            {activeRole.snapshotTitle}
+                          </span>
+                          <span className="text-xs text-muted-foreground">Demo View</span>
+                        </div>
+
+                        <div className="divide-y divide-border">
+                          {activeRole.snapshotQueue.map((row) => (
+                            <div
+                              key={row.label}
+                              className="flex items-center justify-between gap-4 py-4 text-xs"
+                            >
+                              <span className="text-muted-foreground">{row.label}</span>
+                              <span
+                                className={cn(
+                                  'font-mono tabular-nums font-semibold',
+                                  row.emphasis ? 'text-forest' : 'text-foreground'
+                                )}
+                              >
+                                {row.value}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="mt-4 border-t border-border pt-4">
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="font-semibold text-foreground">Audit Trail Integrity</span>
+                          <span className="inline-flex items-center gap-1 font-medium text-forest">
+                            <ShieldCheck aria-hidden="true" className="size-3.5" />
+                            Active
+                          </span>
+                        </div>
+                        <p className="mt-1 text-xs text-muted-foreground">
+                          Every financial posting, grade entry, and exeat approval records actor ID and timestamp.
+                        </p>
+                      </div>
+                    </div>
+                  </motion.div>
+                </AnimatePresence>
+              </div>
             </div>
+          </section>
 
-            <div className="mt-12">
+          {/* PROOF & INSTITUTIONAL OUTCOMES (Adjacent to capabilities & tour) */}
+          <section id="impact" className="scroll-mt-16 border-b border-border bg-page py-20 sm:py-24">
+            <div className="mx-auto max-w-7xl px-4 sm:px-8 lg:px-10">
+              <div className="max-w-2xl">
+                <p className="text-xs font-medium text-forest">Operational Evidence</p>
+                <h2 className="mt-2 font-serif text-3xl font-normal tracking-tight text-ink sm:text-4xl">
+                  Measured results from Kenyan campuses.
+                </h2>
+              </div>
+
+              <div className="mt-12 grid gap-8 border-t border-border pt-10 md:grid-cols-3">
+                <article className="flex flex-col justify-between">
+                  <div>
+                    <p className="font-mono text-2xl font-bold tabular-nums text-forest">99.2%</p>
+                    <p className="mt-1 text-sm font-semibold text-foreground">
+                      Tuition collected before mid-term break
+                    </p>
+                    <blockquote className="mt-4 text-sm leading-relaxed text-muted-foreground">
+                      “Pairing cashless guardian wallets with automated Brilio fee reminders
+                      eliminated manual bank slip queues in our bursar office within one term.”
+                    </blockquote>
+                  </div>
+                  <div className="mt-6 border-t border-border pt-4 text-xs">
+                    <p className="font-semibold text-foreground">Sarah Ochieng</p>
+                    <p className="text-muted-foreground">
+                      Chief Financial Officer · Greenhills Campuses
+                    </p>
+                  </div>
+                </article>
+
+                <article className="flex flex-col justify-between">
+                  <div>
+                    <p className="font-mono text-2xl font-bold tabular-nums text-forest">
+                      0 clashes
+                    </p>
+                    <p className="mt-1 text-sm font-semibold text-foreground">
+                      Across 420 weekly subject periods
+                    </p>
+                    <blockquote className="mt-4 text-sm leading-relaxed text-muted-foreground">
+                      “The timetable checker caught over 30 room and teacher overlaps before opening
+                      day that our old spreadsheets routinely missed.”
+                    </blockquote>
+                  </div>
+                  <div className="mt-6 border-t border-border pt-4 text-xs">
+                    <p className="font-semibold text-foreground">James Kariuki</p>
+                    <p className="text-muted-foreground">Academic Dean · St. Austin’s School</p>
+                  </div>
+                </article>
+
+                <article className="flex flex-col justify-between">
+                  <div>
+                    <p className="font-mono text-2xl font-bold tabular-nums text-forest">
+                      100% digital
+                    </p>
+                    <p className="mt-1 text-sm font-semibold text-foreground">
+                      Evening boarding roll-call &amp; exeat audit
+                    </p>
+                    <blockquote className="mt-4 text-sm leading-relaxed text-muted-foreground">
+                      “Parents receive clear confirmation when weekend exeats are approved, and
+                      housemasters close evening roll-call across all dormitories in minutes.”
+                    </blockquote>
+                  </div>
+                  <div className="mt-6 border-t border-border pt-4 text-xs">
+                    <p className="font-semibold text-foreground">Dr. David Mwangi</p>
+                    <p className="text-muted-foreground">Executive Principal · Nairobi Academy</p>
+                  </div>
+                </article>
+              </div>
+            </div>
+          </section>
+
+          {/* ROI / TERM SIMULATOR */}
+          <section id="calculator" className="scroll-mt-16 border-b border-border bg-surface py-20 sm:py-24">
+            <div className="mx-auto max-w-7xl px-4 sm:px-8 lg:px-10">
               <InstitutionalFeeCalculator />
             </div>
-          </div>
-        </section>
+          </section>
 
-        {/* GUIDED ONBOARDING STEPS */}
-        <section id="getting-started" className="scroll-mt-16 border-b border-border/70 bg-mint-soft py-20 sm:py-24">
-          <div className="mx-auto max-w-7xl px-4 sm:px-8 lg:px-10">
-            <div className="grid items-center gap-12 lg:grid-cols-[0.9fr_1.1fr] lg:gap-16">
-              <div className="max-w-xl">
-                <p className="text-xs font-semibold uppercase tracking-wider text-forest">
-                  Guided institutional setup
-                </p>
-                <h2 className="mt-2 font-serif text-3xl font-normal tracking-tight text-foreground sm:text-4xl">
-                  Start with a complete, structured school profile.
-                </h2>
-                <p className="mt-4 text-sm leading-relaxed text-muted-foreground sm:text-base">
-                  Onboarding your institution follows an orderly verification flow ensuring all Ministry registration
-                  details, campuses, and authorized leadership contacts are in place.
-                </p>
-
-                <div className="mt-8 flex flex-col gap-3 sm:flex-row">
-                  <Link
-                    to="/onboard"
-                    className="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-forest px-5 text-sm font-semibold text-on-forest hover:bg-forest-dark"
-                  >
-                    Start school setup
-                    <ArrowRight className="size-4" />
-                  </Link>
-                  <Link
-                    to="/login"
-                    className="inline-flex h-11 items-center justify-center gap-2 rounded-xl border border-border bg-surface px-4 text-sm font-semibold text-foreground hover:bg-muted"
-                  >
-                    Book walkthrough demo
-                  </Link>
-                </div>
-              </div>
-
-              {/* Steps Card: Preserves test requirement exact match string "Five clear steps" */}
-              <div className="rounded-2xl border border-border bg-surface p-6 shadow-sm sm:p-8">
-                <div className="flex items-center gap-3 border-b border-border pb-4">
-                  <span className="flex size-9 items-center justify-center rounded-xl bg-mint text-forest">
-                    <FileCheck2 className="size-5" />
-                  </span>
-                  <div>
-                    <h3 className="text-base font-bold text-foreground">Five clear steps</h3>
-                    <p className="text-xs text-muted-foreground">Verified setup pipeline for institutional registration</p>
-                  </div>
-                </div>
-
-                <ol className="mt-5 space-y-3">
-                  {setupSteps.map(({ step, title, description }, idx) => (
-                    <motion.li
-                      key={step}
-                      initial={{ opacity: 0, x: -10 }}
-                      whileInView={{ opacity: 1, x: 0 }}
-                      viewport={{ once: true }}
-                      transition={{ duration: 0.35, delay: idx * 0.08 }}
-                      className="flex items-start gap-3.5 rounded-xl border border-border/60 bg-page p-3.5 transition-colors hover:border-forest/30"
-                    >
-                      <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-surface font-mono text-xs font-bold text-forest border border-border">
-                        {step}
-                      </span>
-                      <div className="min-w-0">
-                        <p className="text-sm font-semibold text-foreground">{title}</p>
-                        <p className="mt-0.5 text-xs text-muted-foreground">{description}</p>
-                      </div>
-                    </motion.li>
-                  ))}
-                </ol>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* SOCIAL PROOF & EVIDENCE */}
-        <section id="impact" className="scroll-mt-16 border-b border-border/70 bg-surface py-20 sm:py-24">
-          <div className="mx-auto max-w-7xl px-4 sm:px-8 lg:px-10">
-            <div className="mx-auto max-w-2xl text-center">
-              <p className="text-xs font-semibold uppercase tracking-wider text-forest">
-                Proven operational outcomes
-              </p>
-              <h2 className="mt-2 font-serif text-3xl font-normal tracking-tight text-foreground sm:text-4xl">
-                Trusted by educational leaders.
-              </h2>
-              <p className="mt-3 text-sm leading-relaxed text-muted-foreground sm:text-base">
-                How independent academies and secondary institutions eliminate administrative friction.
-              </p>
-            </div>
-
-            <div className="mt-14 grid gap-6 md:grid-cols-3">
-              <motion.article
-                initial={{ opacity: 0, y: 20 }}
-                whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true }}
-                transition={{ duration: 0.4 }}
-                className="rounded-2xl border border-border bg-page p-6 sm:p-7"
-              >
-                <p className="font-mono text-2xl font-bold tabular-nums text-forest">99.2%</p>
-                <p className="text-xs font-semibold text-foreground">Fee collection rate by term opening</p>
-                <blockquote className="mt-4 text-xs leading-relaxed text-muted-foreground">
-                  “The automated parent digital wallets eliminated the manual payment reconciliation chaos at the start of each term.”
-                </blockquote>
-                <div className="mt-5 border-t border-border pt-3 text-xs">
-                  <p className="font-semibold text-foreground">Sarah Ochieng</p>
-                  <p className="text-muted-foreground">Chief Financial Officer, Greenhills Campuses</p>
-                </div>
-              </motion.article>
-
-              <motion.article
-                initial={{ opacity: 0, y: 20 }}
-                whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true }}
-                transition={{ duration: 0.4, delay: 0.1 }}
-                className="rounded-2xl border border-border bg-page p-6 sm:p-7"
-              >
-                <p className="font-mono text-2xl font-bold tabular-nums text-forest">0 clashes</p>
-                <p className="text-xs font-semibold text-foreground">Across 420 weekly lesson slots</p>
-                <blockquote className="mt-4 text-xs leading-relaxed text-muted-foreground">
-                  “The timetable engine caught over 30 room and teacher double-bookings that our previous spreadsheet process missed.”
-                </blockquote>
-                <div className="mt-5 border-t border-border pt-3 text-xs">
-                  <p className="font-semibold text-foreground">James Kariuki</p>
-                  <p className="text-muted-foreground">Academic Dean, St. Austin’s School</p>
-                </div>
-              </motion.article>
-
-              <motion.article
-                initial={{ opacity: 0, y: 20 }}
-                whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true }}
-                transition={{ duration: 0.4, delay: 0.2 }}
-                className="rounded-2xl border border-border bg-page p-6 sm:p-7"
-              >
-                <p className="font-mono text-2xl font-bold tabular-nums text-forest">100% digital</p>
-                <p className="text-xs font-semibold text-foreground">Boarding exeat and roll-call audit</p>
-                <blockquote className="mt-4 text-xs leading-relaxed text-muted-foreground">
-                  “Parents appreciate knowing exactly when their child checks into the dormitory and having verified exeat passes.”
-                </blockquote>
-                <div className="mt-5 border-t border-border pt-3 text-xs">
-                  <p className="font-semibold text-foreground">Dr. David Mwangi</p>
-                  <p className="text-muted-foreground">Executive Principal, Nairobi Academy</p>
-                </div>
-              </motion.article>
-            </div>
-          </div>
-        </section>
-
-        {/* INQUIRY / LEAD CAPTURE FORM */}
-        <section className="border-b border-border/70 bg-muted/40 py-20 sm:py-24">
-          <div className="mx-auto max-w-7xl px-4 sm:px-8 lg:px-10">
-            <div className="mx-auto max-w-2xl rounded-2xl border border-border bg-surface p-6 shadow-sm sm:p-10">
-              <div className="text-center">
-                <p className="text-xs font-semibold uppercase tracking-wider text-forest">
-                  Schedule an institutional consultation
-                </p>
-                <h2 className="mt-2 font-serif text-2xl font-normal text-foreground sm:text-3xl">
-                  Bring Darasa360° to your school.
-                </h2>
-                <p className="mt-2 text-xs leading-relaxed text-muted-foreground sm:text-sm">
-                  Connect with our implementation team for a tailored review of your curriculum and fee workflow.
-                </p>
-              </div>
-
-              {inquirySubmitted ? (
-                <div className="mt-8 rounded-xl border border-mint-strong/50 bg-mint-soft p-6 text-center text-forest">
-                  <CheckCircle2 className="mx-auto size-10" />
-                  <h3 className="mt-3 text-base font-bold text-deep">Consultation request received!</h3>
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    An educational operations specialist will reach out within 24 hours to schedule your walkthrough.
+          {/* GUIDED ONBOARDING STEPS */}
+          <section
+            id="getting-started"
+            className="scroll-mt-16 border-b border-border bg-mint-soft py-20 sm:py-24"
+          >
+            <div className="mx-auto max-w-7xl px-4 sm:px-8 lg:px-10">
+              <div className="grid items-start gap-12 lg:grid-cols-[0.9fr_1.1fr] lg:gap-16">
+                <div className="max-w-xl">
+                  <p className="text-xs font-medium text-forest">Guided Institutional Setup</p>
+                  <h2 className="mt-2 font-serif text-3xl font-normal tracking-tight text-ink sm:text-4xl">
+                    Start with a complete, structured school profile.
+                  </h2>
+                  <p className="mt-4 text-sm leading-relaxed text-muted-foreground sm:text-base">
+                    Onboarding follows an orderly verification pipeline so Ministry registration
+                    certificates, campus locations, and leadership contacts are verified upfront.
                   </p>
-                  <div className="mt-6 flex justify-center gap-3">
+
+                  <div className="mt-8 flex flex-wrap items-center gap-3">
+                    <Link
+                      to="/onboard"
+                      className="inline-flex h-11 items-center justify-center gap-2 whitespace-nowrap rounded-lg bg-forest px-5 py-2 text-sm font-semibold text-on-forest transition-colors duration-150 hover:bg-forest-dark"
+                    >
+                      Start school setup
+                      <ArrowRight aria-hidden="true" className="size-4" />
+                    </Link>
                     <Link
                       to="/login"
-                      className="inline-flex h-9 items-center rounded-lg bg-forest px-4 text-xs font-semibold text-on-forest hover:bg-forest-dark"
+                      className="inline-flex h-11 items-center justify-center whitespace-nowrap rounded-lg border border-border bg-surface px-4 py-2 text-sm font-semibold text-foreground transition-colors duration-150 hover:bg-page"
                     >
-                      Open Demo Workspace
+                      Open demo workspace
                     </Link>
                   </div>
                 </div>
-              ) : (
-                <form onSubmit={handleInquirySubmit} className="mt-8 space-y-4" noValidate>
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    <div>
-                      <label htmlFor="inquiry-name" className="block text-xs font-semibold text-foreground">
-                        Your Name
-                      </label>
-                      <input
-                        id="inquiry-name"
-                        type="text"
-                        required
-                        value={inquiryForm.name}
-                        onChange={(e) => setInquiryForm({ ...inquiryForm, name: e.target.value })}
-                        placeholder="e.g. Dr. Jane Kamau"
-                        className="mt-1.5 h-10 w-full rounded-lg border border-border bg-page px-3 text-xs text-foreground placeholder:text-muted-foreground/60 focus:border-forest focus:outline-none focus:ring-1 focus:ring-forest"
-                      />
-                    </div>
-                    <div>
-                      <label htmlFor="inquiry-email" className="block text-xs font-semibold text-foreground">
-                        School Email
-                      </label>
-                      <input
-                        id="inquiry-email"
-                        type="email"
-                        required
-                        value={inquiryForm.email}
-                        onChange={(e) => setInquiryForm({ ...inquiryForm, email: e.target.value })}
-                        placeholder="principal@academy.sc.ke"
-                        className="mt-1.5 h-10 w-full rounded-lg border border-border bg-page px-3 text-xs text-foreground placeholder:text-muted-foreground/60 focus:border-forest focus:outline-none focus:ring-1 focus:ring-forest"
-                      />
-                    </div>
-                  </div>
 
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    <div>
-                      <label htmlFor="inquiry-school" className="block text-xs font-semibold text-foreground">
-                        Institution Name
-                      </label>
-                      <input
-                        id="inquiry-school"
-                        type="text"
-                        value={inquiryForm.schoolName}
-                        onChange={(e) => setInquiryForm({ ...inquiryForm, schoolName: e.target.value })}
-                        placeholder="e.g. St. Austin Academy"
-                        className="mt-1.5 h-10 w-full rounded-lg border border-border bg-page px-3 text-xs text-foreground placeholder:text-muted-foreground/60 focus:border-forest focus:outline-none focus:ring-1 focus:ring-forest"
-                      />
-                    </div>
-                    <div>
-                      <label htmlFor="inquiry-learners" className="block text-xs font-semibold text-foreground">
-                        Enrolled Learners
-                      </label>
-                      <select
-                        id="inquiry-learners"
-                        value={inquiryForm.learnerCount}
-                        onChange={(e) => setInquiryForm({ ...inquiryForm, learnerCount: e.target.value })}
-                        className="mt-1.5 h-10 w-full rounded-lg border border-border bg-page px-3 text-xs text-foreground focus:border-forest focus:outline-none focus:ring-1 focus:ring-forest"
-                      >
-                        <option value="under-250">Under 250 students</option>
-                        <option value="250-500">250 – 500 students</option>
-                        <option value="500-1500">500 – 1,500 students</option>
-                        <option value="1500+">1,500+ students (Multi-Campus)</option>
-                      </select>
-                    </div>
-                  </div>
-
-                  {inquiryError ? (
-                    <p
-                      role="alert"
-                      className="rounded-lg border border-error-border bg-error-soft px-3.5 py-2 text-xs font-medium text-error"
-                    >
-                      {inquiryError}
+                {/* Preserves exact test match string "Five clear steps" without nested card boxes */}
+                <div className="rounded-xl border border-border bg-surface p-6 sm:p-8">
+                  <div className="border-b border-border pb-4">
+                    <h3 className="text-base font-bold text-foreground">Five clear steps</h3>
+                    <p className="mt-0.5 text-xs text-muted-foreground">
+                      Verified institutional registration flow
                     </p>
-                  ) : null}
-
-                  <button
-                    type="submit"
-                    className="mt-2 inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-forest px-4 text-xs font-semibold text-on-forest transition-colors hover:bg-forest-dark sm:text-sm"
-                  >
-                    Request consultation & walkthrough
-                    <Send className="size-3.5" />
-                  </button>
-                  <p className="text-center text-[11px] text-muted-foreground">
-                    Direct access also available via{' '}
-                    <Link to="/login" className="font-medium text-forest hover:underline">
-                      instant demo sign-in
-                    </Link>
-                    .
-                  </p>
-                </form>
-              )}
-            </div>
-          </div>
-        </section>
-
-        {/* FREQUENTLY ASKED QUESTIONS WITH ANIMATEPRESENCE ACCORDION */}
-        <section id="faq" className="scroll-mt-16 border-b border-border/70 bg-surface py-20 sm:py-24">
-          <div className="mx-auto max-w-4xl px-4 sm:px-8">
-            <div className="text-center">
-              <p className="text-xs font-semibold uppercase tracking-wider text-forest">Institutional FAQ</p>
-              <h2 className="mt-2 font-serif text-3xl font-normal text-foreground sm:text-4xl">
-                Frequently asked questions
-              </h2>
-            </div>
-
-            <div className="mt-10 space-y-3">
-              {faqItems.map((item, idx) => {
-                const isOpen = openFaq === idx;
-                return (
-                  <div
-                    key={item.q}
-                    className="overflow-hidden rounded-xl border border-border bg-page transition-colors"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => setOpenFaq(isOpen ? null : idx)}
-                      className="flex w-full items-center justify-between px-5 py-4 text-left text-sm font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest"
-                    >
-                      <span>{item.q}</span>
-                      {isOpen ? (
-                        <ChevronUp className="size-4 shrink-0 text-muted-foreground" />
-                      ) : (
-                        <ChevronDown className="size-4 shrink-0 text-muted-foreground" />
-                      )}
-                    </button>
-                    <AnimatePresence initial={false}>
-                      {isOpen && (
-                        <motion.div
-                          initial={{ height: 0, opacity: 0 }}
-                          animate={{ height: 'auto', opacity: 1 }}
-                          exit={{ height: 0, opacity: 0 }}
-                          transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
-                          className="overflow-hidden"
-                        >
-                          <div className="border-t border-border px-5 py-4 text-xs leading-relaxed text-muted-foreground sm:text-sm">
-                            {item.a}
-                          </div>
-                        </motion.div>
-                      )}
-                    </AnimatePresence>
                   </div>
-                );
-              })}
+
+                  <ol className="divide-y divide-border">
+                    {setupSteps.map(({ step, title, description }) => (
+                      <li key={step} className="flex items-start gap-4 py-4 first:pt-5 last:pb-0">
+                        <span className="w-7 shrink-0 font-mono text-xs font-bold tabular-nums text-forest">
+                          {step}.
+                        </span>
+                        <div className="min-w-0">
+                          <p className="text-sm font-semibold text-foreground">{title}</p>
+                          <p className="mt-0.5 text-xs text-muted-foreground">{description}</p>
+                        </div>
+                      </li>
+                    ))}
+                  </ol>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {/* LEAD CAPTURE & FAQ SIDE-BY-SIDE */}
+          <section id="faq" className="scroll-mt-16 border-b border-border bg-page py-20 sm:py-24">
+            <div className="mx-auto max-w-7xl px-4 sm:px-8 lg:px-10">
+              <div className="grid gap-12 lg:grid-cols-[1.05fr_0.95fr] lg:gap-14">
+                {/* FAQ Column */}
+                <div>
+                  <p className="text-xs font-medium text-forest">Institutional FAQ</p>
+                  <h2 className="mt-2 font-serif text-3xl font-normal tracking-tight text-ink">
+                    Common questions from school leadership
+                  </h2>
+
+                  <div className="mt-8 divide-y divide-border border-y border-border">
+                    {faqItems.map((item, idx) => {
+                      const isOpen = openFaq === idx;
+                      return (
+                        <div key={item.q}>
+                          <button
+                            type="button"
+                            onClick={() => setOpenFaq(isOpen ? null : idx)}
+                            aria-expanded={isOpen}
+                            className="flex w-full items-center justify-between gap-4 py-4 text-left text-sm font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest"
+                          >
+                            <span>{item.q}</span>
+                            {isOpen ? (
+                              <ChevronUp
+                                aria-hidden="true"
+                                className="size-4 shrink-0 text-muted-foreground"
+                              />
+                            ) : (
+                              <ChevronDown
+                                aria-hidden="true"
+                                className="size-4 shrink-0 text-muted-foreground"
+                              />
+                            )}
+                          </button>
+                          <AnimatePresence initial={false}>
+                            {isOpen && (
+                              <motion.div
+                                initial={{ height: 0, opacity: 0 }}
+                                animate={{ height: 'auto', opacity: 1 }}
+                                exit={{ height: 0, opacity: 0 }}
+                                transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+                                className="overflow-hidden"
+                              >
+                                <p className="pb-4 text-sm leading-relaxed text-muted-foreground">
+                                  {item.a}
+                                </p>
+                              </motion.div>
+                            )}
+                          </AnimatePresence>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Consultation Request Form */}
+                <div className="rounded-xl border border-border bg-surface p-6 sm:p-8">
+                  <p className="text-xs font-medium text-forest">Schedule a Walkthrough</p>
+                  <h3 className="mt-2 font-serif text-2xl font-normal text-ink">
+                    Bring Darasa360° to your school.
+                  </h3>
+                  <p className="mt-1.5 text-sm text-muted-foreground">
+                    Request a tailored review of your curriculum, fee ledger, and Bulk SMS setup.
+                  </p>
+
+                  {inquirySubmitted ? (
+                    <div className="mt-6 rounded-lg border border-mint-strong bg-mint-soft p-6 text-center text-forest">
+                      <CheckCircle2 aria-hidden="true" className="mx-auto size-9" />
+                      <h4 className="mt-3 text-base font-bold text-foreground">
+                        Walkthrough request received
+                      </h4>
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        Our implementation team will follow up at {inquiryForm.email} within one
+                        business day.
+                      </p>
+                      <div className="mt-5 flex justify-center gap-3">
+                        <Link
+                          to="/login"
+                          className="inline-flex h-9 items-center rounded-lg bg-forest px-4 text-xs font-semibold text-on-forest hover:bg-forest-dark"
+                        >
+                          Open Demo Workspace
+                        </Link>
+                      </div>
+                    </div>
+                  ) : (
+                    <form onSubmit={handleInquirySubmit} className="mt-6 space-y-4" noValidate>
+                      <div className="grid gap-4 sm:grid-cols-2">
+                        <div>
+                          <label
+                            htmlFor="inquiry-name"
+                            className="block text-xs font-semibold text-foreground"
+                          >
+                            Your Name
+                          </label>
+                          <input
+                            id="inquiry-name"
+                            type="text"
+                            required
+                            value={inquiryForm.name}
+                            onChange={(e) =>
+                              setInquiryForm({ ...inquiryForm, name: e.target.value })
+                            }
+                            placeholder="Dr. Jane Kamau"
+                            className="mt-1.5 h-10 w-full rounded-lg border border-border bg-page px-3 text-sm text-foreground placeholder:text-muted-foreground/60 focus:border-forest focus:outline-none focus:ring-2 focus:ring-forest/30"
+                          />
+                        </div>
+                        <div>
+                          <label
+                            htmlFor="inquiry-email"
+                            className="block text-xs font-semibold text-foreground"
+                          >
+                            School Email
+                          </label>
+                          <input
+                            id="inquiry-email"
+                            type="email"
+                            required
+                            value={inquiryForm.email}
+                            onChange={(e) =>
+                              setInquiryForm({ ...inquiryForm, email: e.target.value })
+                            }
+                            placeholder="principal@academy.sc.ke"
+                            className="mt-1.5 h-10 w-full rounded-lg border border-border bg-page px-3 text-sm text-foreground placeholder:text-muted-foreground/60 focus:border-forest focus:outline-none focus:ring-2 focus:ring-forest/30"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="grid gap-4 sm:grid-cols-2">
+                        <div>
+                          <label
+                            htmlFor="inquiry-school"
+                            className="block text-xs font-semibold text-foreground"
+                          >
+                            Institution Name
+                          </label>
+                          <input
+                            id="inquiry-school"
+                            type="text"
+                            value={inquiryForm.schoolName}
+                            onChange={(e) =>
+                              setInquiryForm({ ...inquiryForm, schoolName: e.target.value })
+                            }
+                            placeholder="St. Austin Academy"
+                            className="mt-1.5 h-10 w-full rounded-lg border border-border bg-page px-3 text-sm text-foreground placeholder:text-muted-foreground/60 focus:border-forest focus:outline-none focus:ring-2 focus:ring-forest/30"
+                          />
+                        </div>
+                        <div>
+                          <label
+                            htmlFor="inquiry-learners"
+                            className="block text-xs font-semibold text-foreground"
+                          >
+                            Enrolled Learners
+                          </label>
+                          <select
+                            id="inquiry-learners"
+                            value={inquiryForm.learnerCount}
+                            onChange={(e) =>
+                              setInquiryForm({ ...inquiryForm, learnerCount: e.target.value })
+                            }
+                            className="mt-1.5 h-10 w-full rounded-lg border border-border bg-page px-3 text-sm text-foreground focus:border-forest focus:outline-none focus:ring-2 focus:ring-forest/30"
+                          >
+                            <option value="under-250">Under 250 students</option>
+                            <option value="250-500">250 – 500 students</option>
+                            <option value="500-1500">500 – 1,500 students</option>
+                            <option value="1500+">1,500+ students (Multi-Campus)</option>
+                          </select>
+                        </div>
+                      </div>
+
+                      {inquiryError ? (
+                        <p
+                          role="alert"
+                          className="rounded-lg border border-error-border bg-error-soft px-3.5 py-2 text-xs font-medium text-error"
+                        >
+                          {inquiryError}
+                        </p>
+                      ) : null}
+
+                      <button
+                        type="submit"
+                        className="inline-flex h-11 w-full items-center justify-center gap-2 whitespace-nowrap rounded-lg bg-forest px-4 py-2 text-sm font-semibold text-on-forest transition-colors duration-150 hover:bg-forest-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest"
+                      >
+                        Request walkthrough
+                        <Send aria-hidden="true" className="size-3.5" />
+                      </button>
+                    </form>
+                  )}
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {/* CONVERSION BANNER */}
+          <section className="bg-sidebar px-4 py-16 text-center text-white sm:px-8 sm:py-20">
+            <div className="mx-auto max-w-2xl">
+              <h2 className="font-serif text-3xl font-normal tracking-tight sm:text-4xl">
+                A clearer picture of your school starts here.
+              </h2>
+              <p className="mt-3 text-sm leading-relaxed text-white/75 sm:text-base">
+                Launch your multi-branch school workspace and connect academics, finance ledgers,
+                Bulk SMS alerts, and guardian communities.
+              </p>
+              <div className="mt-7 flex flex-wrap items-center justify-center gap-3">
+                <Link
+                  to="/onboard"
+                  className="inline-flex h-11 items-center justify-center gap-2 whitespace-nowrap rounded-lg bg-forest px-5 py-2 text-sm font-semibold text-on-forest transition-colors duration-150 hover:bg-forest-dark"
+                >
+                  Get started
+                  <ArrowUpRight aria-hidden="true" className="size-4" />
+                </Link>
+                <Link
+                  to="/login"
+                  className="inline-flex h-11 items-center justify-center whitespace-nowrap rounded-lg border border-white/20 bg-white/10 px-5 py-2 text-sm font-semibold text-white transition-colors duration-150 hover:bg-white/20"
+                >
+                  Sign in to workspace
+                </Link>
+              </div>
+            </div>
+          </section>
+        </main>
+
+        {/* QUIET FOOTER */}
+        <footer className="border-t border-border bg-surface py-10">
+          <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-6 px-4 sm:flex-row sm:px-8 lg:px-10">
+            <div className="flex items-center gap-3">
+              <Link to="/" translate="no" className="font-serif text-lg tracking-tight text-ink">
+                Darasa<span className="text-forest">360°</span>
+              </Link>
+              <span aria-hidden="true" className="text-muted-foreground">
+                ·
+              </span>
+              <span className="text-xs text-muted-foreground">
+                © {new Date().getFullYear()} Darasa360°
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-center gap-5 text-xs font-medium text-muted-foreground">
+              <a href="#capabilities" className="hover:text-foreground">
+                Capabilities
+              </a>
+              <a href="#tour" className="hover:text-foreground">
+                Role Tour
+              </a>
+              <Link to="/login" className="hover:text-foreground">
+                Sign in
+              </Link>
+              <Link to="/onboard" className="hover:text-foreground">
+                School setup
+              </Link>
+              <ThemeControl />
             </div>
           </div>
-        </section>
-
-        {/* CALL TO ACTION BANNER */}
-        <section className="bg-sidebar px-4 py-16 text-center text-white sm:px-8 sm:py-20">
-          <div className="mx-auto max-w-2xl">
-            <span className="mx-auto flex size-11 items-center justify-center rounded-2xl bg-white/10 text-mint-strong">
-              <BookOpen aria-hidden="true" className="size-5" />
-            </span>
-            <h2 className="mt-5 font-serif text-3xl font-normal tracking-tight sm:text-4xl">
-              A clearer picture of your school starts here.
-            </h2>
-            <p className="mt-3 text-sm leading-relaxed text-white/70 sm:text-base">
-              Create your institutional instance and bring classrooms, finance ledgers, and guardian communities together.
-            </p>
-            <div className="mt-7 flex flex-wrap items-center justify-center gap-3">
-              <Link
-                to="/onboard"
-                className="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-forest px-5 text-sm font-semibold text-on-forest hover:bg-forest-dark"
-              >
-                Get started
-                <ArrowUpRight aria-hidden="true" className="size-4 text-on-forest" />
-              </Link>
-              <Link
-                to="/login"
-                className="inline-flex h-11 items-center justify-center gap-2 rounded-xl border border-white/20 bg-white/10 px-5 text-sm font-semibold text-white hover:bg-white/20"
-              >
-                Sign in to workspace
-              </Link>
-            </div>
-          </div>
-        </section>
-      </main>
-
-      {/* QUIET FOOTER */}
-      <footer className="border-t border-border bg-page py-10">
-        <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-6 px-4 sm:flex-row sm:px-8 lg:px-10">
-          <Brand />
-          <p className="text-center text-xs text-muted-foreground">
-            © {new Date().getFullYear()} Darasa360°. School management, timetable, and cashless parent portal.
-          </p>
-          <div className="flex items-center gap-4 text-xs font-medium text-muted-foreground">
-            <a href="#capabilities" className="hover:text-foreground">
-              Capabilities
-            </a>
-            <Link to="/login" className="hover:text-foreground">
-              Sign in
-            </Link>
-            <Link to="/onboard" className="hover:text-foreground">
-              School setup
-            </Link>
-          </div>
-        </div>
-      </footer>
-    </div>
+        </footer>
+      </div>
     </MotionConfig>
   );
 }

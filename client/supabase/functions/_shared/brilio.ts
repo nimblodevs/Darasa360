@@ -47,12 +47,27 @@ export function getBrilioBaseUrl(): string {
   return parsed.toString().replace(/\/+$/, '');
 }
 
+export const BRILIO_DOCS_URL = 'https://developer.briliotechnologies.com/docs/overview';
+export type SmsProvider = 'brilio' | 'africastalking';
+
 export function isLiveBrilioConfigured(): boolean {
   return Boolean(Deno.env.get('BRILIO_API_KEY')?.trim());
 }
 
+export function isLiveAfricasTalkingConfigured(): boolean {
+  return Boolean(Deno.env.get('AFRICASTALKING_API_KEY')?.trim());
+}
+
+export function getAfricasTalkingUsername(): string {
+  return Deno.env.get('AFRICASTALKING_USERNAME')?.trim() || 'sandbox';
+}
+
 export function getDefaultBrilioSenderId(): string {
   return (Deno.env.get('BRILIO_DEFAULT_SENDER_ID')?.trim() || 'DARASA360').slice(0, 11);
+}
+
+export function getDefaultAfricasTalkingSenderId(): string {
+  return (Deno.env.get('AFRICASTALKING_DEFAULT_SENDER_ID')?.trim() || 'DARASA360').slice(0, 11);
 }
 
 export function validateBrilioSenderId(raw: string): string {
@@ -151,7 +166,7 @@ export async function dispatchBrilioSendJson(payload: {
   });
 
   const responseText = await res.text();
-  let parsed: Record<string, unknown> = {};
+  let parsed: Record<string, unknown>;
   try {
     parsed = responseText ? (JSON.parse(responseText) as Record<string, unknown>) : {};
   } catch {
@@ -222,7 +237,7 @@ export async function dispatchBrilioFileUpload(params: {
   });
 
   const responseText = await res.text();
-  let parsed: Record<string, unknown> = {};
+  let parsed: Record<string, unknown>;
   try {
     parsed = responseText ? (JSON.parse(responseText) as Record<string, unknown>) : {};
   } catch {
@@ -241,5 +256,73 @@ export async function dispatchBrilioFileUpload(params: {
     transaction_id: String(parsed.transaction_id ?? ''),
     total_recipients: Number(parsed.total_recipients ?? 0),
     cost_kes: String(parsed.cost_kes ?? '0.00'),
+  };
+}
+
+export async function dispatchAfricasTalkingSend(params: {
+  to: string[];
+  message: string;
+  from?: string;
+  username?: string;
+}): Promise<BrilioApiSendResponse> {
+  const apiKey = Deno.env.get('AFRICASTALKING_API_KEY')?.trim();
+  if (!apiKey) {
+    throw new Error('AFRICASTALKING_API_KEY is not configured on the Edge Function runtime.');
+  }
+
+  const username = params.username?.trim() || getAfricasTalkingUsername();
+  const isSandbox = username.toLowerCase() === 'sandbox';
+  const endpoint = isSandbox
+    ? 'https://api.sandbox.africastalking.com/version1/messaging'
+    : 'https://api.africastalking.com/version1/messaging';
+
+  const formData = new URLSearchParams();
+  formData.set('username', username);
+  formData.set('to', params.to.join(','));
+  formData.set('message', params.message);
+  if (params.from && !isSandbox) {
+    formData.set('from', params.from);
+  }
+
+  const res = await fetch(endpoint, {
+    method: 'POST',
+    headers: {
+      apiKey,
+      Accept: 'application/json',
+      'Content-Type': 'application/x-www-form-urlencoded',
+    },
+    body: formData.toString(),
+  });
+
+  const responseText = await res.text();
+  let parsed: Record<string, unknown>;
+  try {
+    parsed = responseText ? (JSON.parse(responseText) as Record<string, unknown>) : {};
+  } catch {
+    parsed = { detail: responseText };
+  }
+
+  if (!res.ok) {
+    const detail =
+      String(parsed.errorMessage ?? parsed.detail ?? parsed.message ?? '').trim() ||
+      `Africa's Talking API error (${res.status}).`;
+    throw new Error(detail);
+  }
+
+  const smsData = (parsed.SMSMessageData as Record<string, unknown>) ?? {};
+  const recipients = Array.isArray(smsData.Recipients) ? smsData.Recipients : [];
+  let totalCost = 0;
+  for (const r of recipients) {
+    const costStr = String((r as Record<string, unknown>).cost ?? '0').replace(/[^0-9.]/g, '');
+    totalCost += Number(costStr) || 0.8;
+  }
+
+  return {
+    batch_id: Math.floor(Date.now() / 1000) % 1000000,
+    transaction_id: String(
+      (recipients[0] as Record<string, unknown>)?.messageId ?? `at_${Date.now()}`
+    ),
+    total_recipients: recipients.length || params.to.length,
+    cost_kes: totalCost.toFixed(2),
   };
 }

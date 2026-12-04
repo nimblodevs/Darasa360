@@ -1,5 +1,6 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { LandingPage } from './LandingPage';
 import { NotFoundPage } from './NotFoundPage';
@@ -33,6 +34,7 @@ describe('LandingPage', () => {
 
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(/Your whole school/i);
     expect(screen.getByText('School operations, connected')).toBeInTheDocument();
+    expect(screen.getByText(/03\. Bulk SMS & Parent Alerts/i)).toBeInTheDocument();
     expect(screen.getByText('Five clear steps')).toBeInTheDocument();
 
     const signInLinks = screen.getAllByRole('link', { name: 'Sign in' });
@@ -40,6 +42,38 @@ describe('LandingPage', () => {
 
     const getStartedLink = screen.getByRole('link', { name: /Get started for your school/i });
     expect(getStartedLink).toHaveAttribute('href', '/onboard');
+  });
+
+  it('supports interactive role tour, timetable conflict resolution, and walkthrough inquiry validation', async () => {
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter initialEntries={['/']}>
+        <Routes>
+          <Route path="/" element={<LandingPage />} />
+          <Route path="/login" element={<div>Login View</div>} />
+          <Route path="/onboard" element={<div>Onboarding View</div>} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    const bursarTab = screen.getByRole('tab', { name: /Campus Bursar/i });
+    await user.click(bursarTab);
+    expect(
+      await screen.findByText(/Cashless fee invoicing and audited parent wallets/i)
+    ).toBeInTheDocument();
+
+    const applySubBtn = screen.getByRole('button', { name: /Apply substitution/i });
+    await user.click(applySubBtn);
+    expect(await screen.findByText(/0 conflicts/i)).toBeInTheDocument();
+
+    const submitBtn = screen.getByRole('button', { name: /Request walkthrough/i });
+    await user.click(submitBtn);
+    expect(screen.getByRole('alert')).toHaveTextContent(/Please enter your name/i);
+
+    await user.type(screen.getByLabelText(/Your Name/i), 'Dr. Jane Kamau');
+    await user.type(screen.getByLabelText(/School Email/i), 'principal@academy.sc.ke');
+    await user.click(submitBtn);
+    expect(screen.getByText(/Walkthrough request received/i)).toBeInTheDocument();
   });
 
   it('redirects signed-in users away from LandingPage to /', () => {

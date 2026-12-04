@@ -1,13 +1,17 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
+  BookOpen,
   CalendarClock,
   CheckCircle2,
   Coins,
+  ExternalLink,
   FileSpreadsheet,
+  Globe,
   History,
   MessageSquareText,
   Plus,
+  Radio,
   Send,
   Settings2,
   Trash2,
@@ -63,6 +67,7 @@ import type {
   BrilioSmsType,
   Classroom,
   GradeLevel,
+  SmsProviderName,
 } from '@/types/types';
 
 const SMS_TEMPLATES: Array<{ id: string; label: string; smsType: BrilioSmsType; body: string }> = [
@@ -187,11 +192,17 @@ export default function BulkSmsPage() {
   const [recipientLogs, setRecipientLogs] = useState<BrilioSmsRecipientLog[]>([]);
   const [liveGatewayConfigured, setLiveGatewayConfigured] = useState(false);
   const [defaultSenderId, setDefaultSenderId] = useState('DARASA360');
+  const [brilioDocsUrl, setBrilioDocsUrl] = useState(
+    'https://developer.briliotechnologies.com/docs/overview'
+  );
+  const [africasTalkingConfigured, setAfricasTalkingConfigured] = useState(false);
+  const [africasTalkingUsername, setAfricasTalkingUsername] = useState('sandbox');
 
   const [classrooms, setClassrooms] = useState<Classroom[]>([]);
   const [gradeLevels, setGradeLevels] = useState<GradeLevel[]>([]);
 
   // Composer state
+  const [provider, setProvider] = useState<SmsProviderName>('brilio');
   const [sendPath, setSendPath] = useState<BrilioSendPath>('direct');
   const [audienceSource, setAudienceSource] = useState<BrilioAudienceSource>(initialAudience);
   const [classroomId, setClassroomId] = useState<string>('');
@@ -216,10 +227,13 @@ export default function BulkSmsPage() {
   const [lastReceipt, setLastReceipt] = useState<BrilioSendBulkResponse | null>(null);
 
   // Settings state
+  const [cfgProvider, setCfgProvider] = useState<SmsProviderName>('brilio');
   const [cfgSenderId, setCfgSenderId] = useState('DARASA360');
   const [cfgDefaultType, setCfgDefaultType] = useState<BrilioSmsType>('transactional');
   const [cfgEnabled, setCfgEnabled] = useState(true);
   const [cfgGroups, setCfgGroups] = useState<BrilioContactGroup[]>([]);
+  const [cfgAtUsername, setCfgAtUsername] = useState('sandbox');
+  const [cfgAtSenderId, setCfgAtSenderId] = useState('DARASA360');
   const [newGroupId, setNewGroupId] = useState('');
   const [newGroupName, setNewGroupName] = useState('');
   const [savingConfig, setSavingConfig] = useState(false);
@@ -245,10 +259,23 @@ export default function BulkSmsPage() {
       setRecipientLogs(smsState.recipients);
       setLiveGatewayConfigured(smsState.liveGatewayConfigured);
       setDefaultSenderId(smsState.defaultSenderId);
+      if (smsState.brilioDocsUrl) {
+        setBrilioDocsUrl(smsState.brilioDocsUrl);
+      }
+      setAfricasTalkingConfigured(Boolean(smsState.africasTalkingConfigured));
+      if (smsState.africasTalkingUsername) {
+        setAfricasTalkingUsername(smsState.africasTalkingUsername);
+        setCfgAtUsername(smsState.config?.africastalking_username || smsState.africasTalkingUsername);
+      }
+
+      const activeProvider = smsState.config?.provider ?? 'brilio';
+      setProvider(activeProvider);
+      setCfgProvider(activeProvider);
 
       const resolvedSender = smsState.config?.sender_id || smsState.defaultSenderId || 'DARASA360';
       setSenderId(resolvedSender);
       setCfgSenderId(resolvedSender);
+      setCfgAtSenderId(smsState.config?.africastalking_sender_id || resolvedSender);
       setSmsType(smsState.config?.default_sms_type ?? 'transactional');
       setCfgDefaultType(smsState.config?.default_sms_type ?? 'transactional');
       setCfgEnabled(smsState.config?.is_enabled ?? true);
@@ -414,6 +441,11 @@ export default function BulkSmsPage() {
       const response = await sendBrilioBulkSms({
         tenantId: tenant.id,
         branchId: currentBranchId === ALL_BRANCHES ? null : currentBranchId,
+        provider,
+        africastalkingUsername:
+          provider === 'africastalking'
+            ? cfgAtUsername.trim() || africasTalkingUsername
+            : undefined,
         campaignName: campaignName.trim() || undefined,
         audienceSource,
         sendPath,
@@ -431,20 +463,22 @@ export default function BulkSmsPage() {
         contactGroupId: sendPath === 'group' ? contactGroupId.trim() : undefined,
         csvContent: sendPath === 'file_upload' ? csvContent : undefined,
         csvFileName: sendPath === 'file_upload' ? csvFileName || 'recipients.csv' : undefined,
-        schedule: smsType === 'promotional' && schedule,
-        date: smsType === 'promotional' && schedule ? scheduleDate : undefined,
-        sendTime: smsType === 'promotional' && schedule ? scheduleTime : undefined,
+        schedule: provider === 'brilio' && smsType === 'promotional' && schedule,
+        date: provider === 'brilio' && smsType === 'promotional' && schedule ? scheduleDate : undefined,
+        sendTime:
+          provider === 'brilio' && smsType === 'promotional' && schedule ? scheduleTime : undefined,
       });
 
       setLastReceipt(response);
+      const providerLabel = provider === 'africastalking' ? "Africa's Talking" : 'Brilio';
       toast.success(
         smsType === 'promotional' && schedule
           ? `Bulk SMS scheduled for ${scheduleDate} (${response.totalRecipients} recipients).`
-          : `Dispatched ${response.totalRecipients} SMS via Brilio (Batch ${response.batchIds.join(', ')}).`
+          : `Dispatched ${response.totalRecipients} SMS via ${providerLabel} (Batch ${response.batchIds.join(', ')}).`
       );
       await loadState();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Brilio Bulk SMS dispatch failed.');
+      toast.error(err instanceof Error ? err.message : 'Bulk SMS dispatch failed.');
     } finally {
       setSending(false);
     }
@@ -472,20 +506,24 @@ export default function BulkSmsPage() {
     try {
       const saved = await saveBrilioSmsConfig({
         tenantId: tenant.id,
+        provider: cfgProvider,
         senderId: cfgSenderId.trim(),
         defaultSmsType: cfgDefaultType,
         savedContactGroups: cfgGroups,
+        africastalkingUsername: cfgAtUsername.trim() || 'sandbox',
+        africastalkingSenderId: cfgAtSenderId.trim() || cfgSenderId.trim(),
         isEnabled: cfgEnabled,
       });
       setConfig(saved.config);
       if (saved.config) {
+        setProvider(saved.config.provider ?? cfgProvider);
         setSenderId(saved.config.sender_id);
         setSmsType(saved.config.default_sms_type);
         setCfgGroups(saved.config.saved_contact_groups ?? []);
       }
-      toast.success('Brilio Bulk SMS settings saved.');
+      toast.success('Bulk SMS gateway settings saved.');
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Unable to save Brilio SMS settings.');
+      toast.error(err instanceof Error ? err.message : 'Unable to save Bulk SMS settings.');
     } finally {
       setSavingConfig(false);
     }
@@ -532,11 +570,28 @@ export default function BulkSmsPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        eyebrow="Communications · Brilio Technologies"
+        eyebrow="Communications · Brilio & Africa's Talking"
         title="Bulk SMS & Parent Alerts"
         description={`Send transactional alerts, overdue fee reminders, CSV batches, or scheduled notices for ${branchName(
           currentBranchId === ALL_BRANCHES ? null : currentBranchId
         )}.`}
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="outline" size="sm" asChild>
+              <Link to="/communications/messages">
+                <Coins className="mr-1.5 h-3.5 w-3.5" />
+                SMS Credits
+              </Link>
+            </Button>
+            <Button variant="outline" size="sm" asChild>
+              <a href={brilioDocsUrl} target="_blank" rel="noopener noreferrer">
+                <BookOpen className="mr-1.5 h-3.5 w-3.5" />
+                Brilio API Docs
+                <ExternalLink className="ml-1.5 h-3 w-3" />
+              </a>
+            </Button>
+          </div>
+        }
       />
 
       {loading ? (
@@ -561,7 +616,9 @@ export default function BulkSmsPage() {
                     Active Sender ID
                   </p>
                   <p className="mt-1 font-mono text-xl font-bold text-foreground">
-                    {config?.sender_id ?? defaultSenderId}
+                    {provider === 'africastalking'
+                      ? cfgAtSenderId || config?.sender_id || defaultSenderId
+                      : (config?.sender_id ?? defaultSenderId)}
                   </p>
                   <p className="mt-1 text-xs text-muted-foreground">
                     Approved alphanumeric ID (max 11 chars)
@@ -578,12 +635,20 @@ export default function BulkSmsPage() {
                     Gateway Mode
                   </p>
                   <p className="mt-1 text-xl font-bold text-foreground">
-                    {liveGatewayConfigured ? 'Live Brilio API' : 'Simulation'}
+                    {provider === 'africastalking'
+                      ? africasTalkingConfigured
+                        ? "Africa's Talking"
+                        : 'AT Simulation'
+                      : liveGatewayConfigured
+                        ? 'Live Brilio API'
+                        : 'Simulation'}
                   </p>
                   <p className="mt-1 text-xs text-muted-foreground">
-                    {liveGatewayConfigured
-                      ? 'Charges live Brilio wallet'
-                      : 'Safe preview without wallet charge'}
+                    {provider === 'africastalking'
+                      ? `SDK user: ${africasTalkingUsername}`
+                      : liveGatewayConfigured
+                        ? 'Brilio v1 REST gateway'
+                        : 'Safe preview without wallet charge'}
                   </p>
                 </div>
                 <CheckCircle2 className="h-5 w-5 text-primary" />
@@ -617,7 +682,7 @@ export default function BulkSmsPage() {
                     {formatCurrency(totalSpendKes, 'KES')}
                   </p>
                   <p className="mt-1 text-xs text-muted-foreground">
-                    Aggregated Brilio cost_kes
+                    Aggregated KES spend
                   </p>
                 </div>
                 <Coins className="h-5 w-5 text-primary" />
@@ -651,12 +716,60 @@ export default function BulkSmsPage() {
                   <CardHeader>
                     <CardTitle className="text-base">Broadcast Composer</CardTitle>
                     <CardDescription>
-                      Dispatch via Brilio&apos;s <span className="font-mono">/v1/messages/send/</span>{' '}
-                      endpoint using direct recipient batches (auto-chunked at 50), CSV upload, or a
-                      saved Brilio contact group.
+                      {provider === 'africastalking' ? (
+                        <>
+                          Dispatch via <span className="font-mono">africastalking</span> SDK to school
+                          guardians or custom phone numbers.
+                        </>
+                      ) : (
+                        <>
+                          Dispatch via Brilio&apos;s{' '}
+                          <span className="font-mono">/v1/messages/send/</span> endpoint using direct
+                          recipient batches (auto-chunked at 50), CSV upload, or a saved Brilio
+                          contact group.
+                        </>
+                      )}
                     </CardDescription>
                   </CardHeader>
                   <CardContent className="space-y-5">
+                    <div className="space-y-2">
+                      <Label>SMS Gateway Provider</Label>
+                      <div className="grid grid-cols-2 gap-2">
+                        <Button
+                          type="button"
+                          variant={provider === 'brilio' ? 'default' : 'outline'}
+                          size="sm"
+                          onClick={() => {
+                            setProvider('brilio');
+                            if (senderId === cfgAtSenderId && (config?.sender_id || defaultSenderId)) {
+                              setSenderId(config?.sender_id || defaultSenderId);
+                            }
+                          }}
+                        >
+                          <Globe className="mr-1.5 h-3.5 w-3.5" />
+                          Brilio Technologies
+                        </Button>
+                        <Button
+                          type="button"
+                          variant={provider === 'africastalking' ? 'default' : 'outline'}
+                          size="sm"
+                          onClick={() => {
+                            setProvider('africastalking');
+                            setSchedule(false);
+                            if (sendPath !== 'direct') {
+                              handleSendPathChange('direct');
+                            }
+                            if (senderId === (config?.sender_id || defaultSenderId) && cfgAtSenderId) {
+                              setSenderId(cfgAtSenderId);
+                            }
+                          }}
+                        >
+                          <Radio className="mr-1.5 h-3.5 w-3.5" />
+                          Africa&apos;s Talking SDK
+                        </Button>
+                      </div>
+                    </div>
+
                     <div className="space-y-2">
                       <Label>Delivery Channel (send_path)</Label>
                       <div className="grid grid-cols-3 gap-2">
@@ -673,6 +786,7 @@ export default function BulkSmsPage() {
                           type="button"
                           variant={sendPath === 'file_upload' ? 'default' : 'outline'}
                           size="sm"
+                          disabled={provider === 'africastalking'}
                           onClick={() => handleSendPathChange('file_upload')}
                         >
                           <FileSpreadsheet className="mr-1.5 h-3.5 w-3.5" />
@@ -682,6 +796,7 @@ export default function BulkSmsPage() {
                           type="button"
                           variant={sendPath === 'group' ? 'default' : 'outline'}
                           size="sm"
+                          disabled={provider === 'africastalking'}
                           onClick={() => handleSendPathChange('group')}
                         >
                           <Users className="mr-1.5 h-3.5 w-3.5" />
@@ -897,7 +1012,7 @@ export default function BulkSmsPage() {
                       </div>
                     </div>
 
-                    {smsType === 'promotional' ? (
+                    {smsType === 'promotional' && provider === 'brilio' ? (
                       <div className="space-y-3 rounded-lg border border-border/80 bg-muted/20 p-4">
                         <div className="flex items-center justify-between">
                           <div className="space-y-0.5">
@@ -985,9 +1100,13 @@ export default function BulkSmsPage() {
 
                     <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
                       <p className="text-xs text-muted-foreground">
-                        {liveGatewayConfigured
-                          ? 'Live key active: successful dispatches deduct from your Brilio SMS wallet.'
-                          : 'Running in Simulation mode until BRILIO_API_KEY is configured.'}
+                        {provider === 'africastalking'
+                          ? africasTalkingConfigured
+                            ? "Live key active: dispatches via Africa's Talking SDK."
+                            : "Running in Simulation mode until AFRICASTALKING_API_KEY is configured."
+                          : liveGatewayConfigured
+                            ? 'Live key active: successful dispatches deduct from your Brilio SMS wallet.'
+                            : 'Running in Simulation mode until BRILIO_API_KEY is configured.'}
                       </p>
                       <Button
                         type="button"
@@ -1010,14 +1129,16 @@ export default function BulkSmsPage() {
                     <CardHeader>
                       <CardTitle className="text-base">Dispatch Summary &amp; Batch Plan</CardTitle>
                       <CardDescription>
-                        Pre-flight validation against Brilio Bulk SMS limits before sending.
+                        Pre-flight validation against {provider === 'africastalking' ? "Africa's Talking" : 'Brilio'} limits before sending.
                       </CardDescription>
                     </CardHeader>
                     <CardContent className="space-y-3 text-sm">
                       <div className="flex items-center justify-between border-b border-border/60 pb-2">
                         <span className="text-muted-foreground">Endpoint</span>
                         <span className="font-mono text-xs text-foreground">
-                          POST /v1/messages/send/
+                          {provider === 'africastalking'
+                            ? 'AT SDK /version1/messaging'
+                            : 'POST /v1/messages/send/'}
                         </span>
                       </div>
                       <div className="flex items-center justify-between border-b border-border/60 pb-2">
@@ -1057,7 +1178,9 @@ export default function BulkSmsPage() {
                       <CardHeader className="pb-2">
                         <CardTitle className="flex items-center gap-2 text-base">
                           <CheckCircle2 className="h-4 w-4 text-primary" />
-                          Latest Brilio Dispatch Receipt
+                          {lastReceipt.provider === 'africastalking'
+                            ? "Latest Africa's Talking Dispatch Receipt"
+                            : 'Latest Brilio Dispatch Receipt'}
                         </CardTitle>
                       </CardHeader>
                       <CardContent className="space-y-2 text-xs">
@@ -1166,7 +1289,12 @@ export default function BulkSmsPage() {
                                 </p>
                               </td>
                               <td className="whitespace-nowrap px-4 py-3 text-xs text-muted-foreground">
-                                <span className="font-mono">{camp.send_path}</span> · {camp.sms_type}
+                                <span className="font-medium text-foreground">
+                                  {(camp.provider ?? camp.metadata?.provider) === 'africastalking'
+                                    ? "Africa's Talking"
+                                    : 'Brilio'}
+                                </span>{' '}
+                                · <span className="font-mono">{camp.send_path}</span> · {camp.sms_type}
                               </td>
                               <td className="whitespace-nowrap px-4 py-3 font-mono text-xs">
                                 {camp.sender_id}
@@ -1213,13 +1341,43 @@ export default function BulkSmsPage() {
               <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
                 <Card>
                   <CardHeader>
-                    <CardTitle className="text-base">School Sender ID &amp; Defaults</CardTitle>
+                    <CardTitle className="text-base">Gateway Provider, Sender ID &amp; Defaults</CardTitle>
                     <CardDescription>
-                      Configure your approved Brilio alphanumeric Sender ID (max 11 chars) and
-                      default delivery behavior. API keys remain stored securely on the server.
+                      Configure Brilio Technologies (
+                      <a
+                        href={brilioDocsUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="underline hover:text-foreground"
+                      >
+                        developer docs
+                      </a>
+                      ) and Africa&apos;s Talking SDK defaults. API keys remain stored securely on
+                      the server.
                     </CardDescription>
                   </CardHeader>
                   <CardContent className="space-y-4">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="cfg-provider">Default SMS Gateway</Label>
+                      <Select
+                        value={cfgProvider}
+                        onValueChange={(value) => setCfgProvider(value as SmsProviderName)}
+                        disabled={!canManageConfig}
+                      >
+                        <SelectTrigger id="cfg-provider">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="brilio">
+                            Brilio Technologies (/v1/messages/send/)
+                          </SelectItem>
+                          <SelectItem value="africastalking">
+                            Africa&apos;s Talking (africastalking SDK)
+                          </SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+
                     <div className="space-y-1.5">
                       <Label htmlFor="cfg-sender-id">Approved Brilio Sender ID</Label>
                       <Input
@@ -1230,6 +1388,30 @@ export default function BulkSmsPage() {
                         disabled={!canManageConfig}
                         placeholder="ACACIA"
                       />
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <div className="space-y-1.5">
+                        <Label htmlFor="cfg-at-username">Africa&apos;s Talking Username</Label>
+                        <Input
+                          id="cfg-at-username"
+                          value={cfgAtUsername}
+                          onChange={(e) => setCfgAtUsername(e.target.value)}
+                          disabled={!canManageConfig}
+                          placeholder="sandbox"
+                        />
+                      </div>
+                      <div className="space-y-1.5">
+                        <Label htmlFor="cfg-at-sender">Africa&apos;s Talking Sender ID</Label>
+                        <Input
+                          id="cfg-at-sender"
+                          maxLength={11}
+                          value={cfgAtSenderId}
+                          onChange={(e) => setCfgAtSenderId(e.target.value)}
+                          disabled={!canManageConfig}
+                          placeholder="DARASA360"
+                        />
+                      </div>
                     </div>
 
                     <div className="space-y-1.5">

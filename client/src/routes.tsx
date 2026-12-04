@@ -17,6 +17,7 @@ import CurriculaPage from './pages/CurriculaPage';
 import CurriculumDetailPage from './pages/CurriculumDetailPage';
 import GradeLevelsPage from './pages/GradeLevelsPage';
 import CalendarPage from './pages/CalendarPage';
+import SchoolEventsPage from './pages/SchoolEventsPage';
 import ClassroomsPage from './pages/ClassroomsPage';
 import StudentsPage from './pages/StudentsPage';
 import StudentDetailPage from './pages/StudentDetailPage';
@@ -26,6 +27,7 @@ import FeePaymentsPage from './pages/FeePaymentsPage';
 import GeneralLedgerPage from './pages/GeneralLedgerPage';
 import ChartOfAccountsPage from './pages/ChartOfAccountsPage';
 import FinanceSetupPage from './pages/FinanceSetupPage';
+import FeePlansPage from './pages/FeePlansPage';
 import AuditLogsPage from './pages/AuditLogsPage';
 import ActivitiesPage from './pages/ActivitiesPage';
 import ActivityMembersPage from './pages/ActivityMembersPage';
@@ -47,6 +49,7 @@ import AdminParentDetailPage from './pages/admin/AdminParentDetailPage';
 import AdminDemoRequestsPage from './pages/admin/AdminDemoRequestsPage';
 import AdminSchoolApprovalsPage from './pages/admin/AdminSchoolApprovalsPage';
 import BulkSmsPage from './pages/BulkSmsPage';
+import SmsMessagesPage from './pages/SmsMessagesPage';
 
 export interface RouteConfig {
   name: string;
@@ -81,6 +84,7 @@ export const routes: RouteConfig[] = [
   { name: 'Curriculum Detail', path: '/curricula/:id', element: <CurriculumDetailPage /> },
   { name: 'Grade Levels', path: '/grade-levels', element: <GradeLevelsPage /> },
   { name: 'Academic Calendar', path: '/calendar', element: <CalendarPage /> },
+  { name: 'Schedule & Events', path: '/calendar/events', element: <SchoolEventsPage /> },
   { name: 'Classrooms', path: '/classrooms', element: <ClassroomsPage /> },
   { name: 'Students', path: '/students', element: <StudentsPage /> },
   { name: 'Student Detail', path: '/students/:id', element: <StudentDetailPage /> },
@@ -110,6 +114,7 @@ export const routes: RouteConfig[] = [
   { name: 'Fee Payments', path: '/finance/payments', element: <FeePaymentsPage /> },
   { name: 'General Ledger', path: '/finance/ledger', element: <GeneralLedgerPage /> },
   { name: 'Chart of Accounts', path: '/finance/accounts', element: <ChartOfAccountsPage /> },
+  { name: 'Fee Plans', path: '/finance/fees', element: <FeePlansPage /> },
   { name: 'Finance Setup', path: '/finance/setup', element: <FinanceSetupPage /> },
   { name: 'My Profile', path: '/profile', element: <GuardianProfilePage /> },
   { name: 'My Children', path: '/profile/children', element: <GuardianChildrenPage /> },
@@ -149,5 +154,6 @@ export const routes: RouteConfig[] = [
   },
   { name: 'Boarding', path: '/boarding', element: <BoardingPage /> },
   { name: 'Bulk SMS', path: '/communications/sms', element: <BulkSmsPage /> },
+  { name: 'SMS Messages', path: '/communications/messages', element: <SmsMessagesPage /> },
   { name: 'Audit Logs', path: '/audit-logs', element: <AuditLogsPage /> },
 ];

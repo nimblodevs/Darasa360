@@ -27,6 +27,7 @@ import {
   fetchProfiles,
 } from '@/lib/api';
 import { ACCOUNT_TYPE_LABEL, FINANCE_MAPPING_LABEL, formatDate } from '@/lib/format';
+import { cn } from '@/lib/utils';
 import type {
   Account,
   CostCentre,
@@ -36,6 +37,11 @@ import type {
   FiscalYear,
   Profile,
 } from '@/types/types';
+
+type SetupGroupTab = 'accounting' | 'channels';
+type AccountingSubTab = 'periods' | 'cost-centres' | 'mappings';
+type ChannelSubTab = 'payouts' | 'jenga' | 'daraja';
+type PeriodsViewMode = 'all' | 'years' | 'periods';
 
 export default function FinanceSetupPage() {
   const [searchParams] = useSearchParams();
@@ -51,16 +57,22 @@ export default function FinanceSetupPage() {
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [loading, setLoading] = useState(hasAccess);
   const [error, setError] = useState<string | null>(null);
-  const [tab, setTab] = useState<'periods' | 'cost-centres' | 'mappings' | 'payouts' | 'jenga' | 'daraja'>(() => {
-    const requested = searchParams.get('tab');
-    return requested === 'payouts' ||
-      requested === 'jenga' ||
-      requested === 'daraja' ||
-      requested === 'cost-centres' ||
-      requested === 'mappings'
-      ? requested
-      : 'periods';
-  });
+
+  const requestedTab = searchParams.get('tab');
+  const [groupTab, setGroupTab] = useState<SetupGroupTab>(() =>
+    requestedTab === 'payouts' || requestedTab === 'jenga' || requestedTab === 'daraja'
+      ? 'channels'
+      : 'accounting'
+  );
+  const [accountingSubTab, setAccountingSubTab] = useState<AccountingSubTab>(() =>
+    requestedTab === 'cost-centres' || requestedTab === 'mappings' ? requestedTab : 'periods'
+  );
+  const [channelSubTab, setChannelSubTab] = useState<ChannelSubTab>(() =>
+    requestedTab === 'payouts' || requestedTab === 'jenga' || requestedTab === 'daraja'
+      ? requestedTab
+      : 'payouts'
+  );
+  const [periodsViewMode, setPeriodsViewMode] = useState<PeriodsViewMode>('all');
 
   const fetchAll = useCallback(async () => {
     const [
@@ -212,27 +224,74 @@ export default function FinanceSetupPage() {
           </div>
 
           <Tabs
-            value={tab}
-            onValueChange={(value) =>
-              setTab(value as 'periods' | 'cost-centres' | 'mappings' | 'payouts' | 'jenga' | 'daraja')
-            }
+            value={groupTab}
+            onValueChange={(value) => setGroupTab(value as SetupGroupTab)}
             className="space-y-4"
           >
             <TabsList className="flex-wrap">
-              <TabsTrigger value="periods">Fiscal years &amp; periods</TabsTrigger>
-              <TabsTrigger value="cost-centres">Cost centres</TabsTrigger>
-              <TabsTrigger value="mappings">Account mappings</TabsTrigger>
-              <TabsTrigger value="payouts">Payouts &amp; Stripe Connect</TabsTrigger>
-              <TabsTrigger value="jenga">M-Pesa (Jenga)</TabsTrigger>
-              <TabsTrigger value="daraja">Safaricom (Daraja)</TabsTrigger>
+              <TabsTrigger value="accounting" className="whitespace-nowrap">
+                Accounting &amp; structure
+              </TabsTrigger>
+              <TabsTrigger value="channels" className="whitespace-nowrap">
+                Payment channels
+              </TabsTrigger>
             </TabsList>
 
-            <TabsContent value="periods" className="space-y-4">
-              <Card>
-                <CardHeader className="pb-3">
-                  <CardTitle className="text-base">Fiscal years</CardTitle>
-                </CardHeader>
-                <CardContent className="p-0">
+            <TabsContent value="accounting" className="space-y-4">
+              <Tabs
+                value={accountingSubTab}
+                onValueChange={(value) => setAccountingSubTab(value as AccountingSubTab)}
+                className="space-y-4"
+              >
+                <TabsList className="flex-wrap bg-page/70">
+                  <TabsTrigger value="periods" className="whitespace-nowrap">
+                    Fiscal years &amp; periods
+                  </TabsTrigger>
+                  <TabsTrigger value="cost-centres" className="whitespace-nowrap">
+                    Cost centres
+                  </TabsTrigger>
+                  <TabsTrigger value="mappings" className="whitespace-nowrap">
+                    Account mappings
+                  </TabsTrigger>
+                </TabsList>
+
+                <TabsContent value="periods" className="space-y-4">
+                  <div
+                    className="inline-flex flex-wrap items-center gap-1 rounded-lg border border-border bg-card p-1"
+                    role="tablist"
+                    aria-label="Fiscal calendar view"
+                  >
+                    {(
+                      [
+                        { key: 'all', label: 'All years & periods' },
+                        { key: 'years', label: `Fiscal years (${fiscalYears.length})` },
+                        { key: 'periods', label: `Fiscal periods (${fiscalPeriods.length})` },
+                      ] as const
+                    ).map((mode) => (
+                      <button
+                        key={mode.key}
+                        type="button"
+                        role="tab"
+                        aria-selected={periodsViewMode === mode.key}
+                        onClick={() => setPeriodsViewMode(mode.key)}
+                        className={cn(
+                          'whitespace-nowrap rounded-md px-3 py-1 text-xs font-medium transition-colors',
+                          periodsViewMode === mode.key
+                            ? 'bg-forest font-semibold text-on-forest'
+                            : 'text-muted-foreground hover:text-foreground'
+                        )}
+                      >
+                        {mode.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {periodsViewMode === 'all' || periodsViewMode === 'years' ? (
+                    <Card>
+                      <CardHeader className="pb-3">
+                        <CardTitle className="text-base">Fiscal years</CardTitle>
+                      </CardHeader>
+                      <CardContent className="p-0">
                   {fiscalYears.length === 0 ? (
                     <div className="p-6">
                       <EmptyState
@@ -292,12 +351,14 @@ export default function FinanceSetupPage() {
                   />
                 </CardContent>
               </Card>
+                  ) : null}
 
-              <Card>
-                <CardHeader className="pb-3">
-                  <CardTitle className="text-base">Fiscal periods</CardTitle>
-                </CardHeader>
-                <CardContent className="p-0">
+                  {periodsViewMode === 'all' || periodsViewMode === 'periods' ? (
+                    <Card>
+                      <CardHeader className="pb-3">
+                        <CardTitle className="text-base">Fiscal periods</CardTitle>
+                      </CardHeader>
+                      <CardContent className="p-0">
                   {fiscalPeriods.length === 0 ? (
                     <div className="p-6">
                       <EmptyState
@@ -357,7 +418,8 @@ export default function FinanceSetupPage() {
                   />
                 </CardContent>
               </Card>
-            </TabsContent>
+                  ) : null}
+                </TabsContent>
 
             <TabsContent value="cost-centres">
               {scopedCostCentres.length === 0 ? (
@@ -490,14 +552,37 @@ export default function FinanceSetupPage() {
                 </Card>
               )}
             </TabsContent>
-            <TabsContent value="payouts">
-              {tenant ? <ConnectPayoutsPanel tenantId={tenant.id} /> : null}
+              </Tabs>
             </TabsContent>
-            <TabsContent value="jenga">
-              {tenant ? <JengaConfigPanel tenantId={tenant.id} /> : null}
-            </TabsContent>
-            <TabsContent value="daraja">
-              {tenant ? <DarajaTreasuryPanel tenantId={tenant.id} /> : null}
+
+            <TabsContent value="channels" className="space-y-4">
+              <Tabs
+                value={channelSubTab}
+                onValueChange={(value) => setChannelSubTab(value as ChannelSubTab)}
+                className="space-y-4"
+              >
+                <TabsList className="flex-wrap bg-page/70">
+                  <TabsTrigger value="payouts" className="whitespace-nowrap">
+                    Payouts &amp; Stripe Connect
+                  </TabsTrigger>
+                  <TabsTrigger value="jenga" className="whitespace-nowrap">
+                    M-Pesa (Jenga)
+                  </TabsTrigger>
+                  <TabsTrigger value="daraja" className="whitespace-nowrap">
+                    Safaricom (Daraja)
+                  </TabsTrigger>
+                </TabsList>
+
+                <TabsContent value="payouts">
+                  {tenant ? <ConnectPayoutsPanel tenantId={tenant.id} /> : null}
+                </TabsContent>
+                <TabsContent value="jenga">
+                  {tenant ? <JengaConfigPanel tenantId={tenant.id} /> : null}
+                </TabsContent>
+                <TabsContent value="daraja">
+                  {tenant ? <DarajaTreasuryPanel tenantId={tenant.id} /> : null}
+                </TabsContent>
+              </Tabs>
             </TabsContent>
           </Tabs>
         </>

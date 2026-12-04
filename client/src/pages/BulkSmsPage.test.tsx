@@ -179,6 +179,9 @@ describe('Brilio Technologies Bulk SMS Integration', () => {
     expect(await screen.findByText(/Bulk SMS & Parent Alerts/i)).toBeInTheDocument();
     expect(await screen.findByDisplayValue('ACACIA')).toBeInTheDocument();
 
+    const docsLink = screen.getByRole('link', { name: /Brilio API Docs/i });
+    expect(docsLink).toHaveAttribute('href', 'https://developer.briliotechnologies.com/docs/overview');
+
     const templateBtn = await screen.findByRole('button', { name: /Fee Balance Reminder/i });
     await user.click(templateBtn);
 
@@ -192,5 +195,51 @@ describe('Brilio Technologies Bulk SMS Integration', () => {
     const historyTab = screen.getByRole('tab', { name: /Campaign History/i });
     await user.click(historyTab);
     expect(await screen.findByText(/Overdue & Unpaid Fee Balances/i)).toBeInTheDocument();
+  });
+
+  it("supports switching to Africa's Talking SDK gateway and dispatching direct SMS", async () => {
+    const user = userEvent.setup();
+
+    await expect(
+      sendBrilioBulkSms({
+        tenantId: TENANT_ID,
+        provider: 'africastalking',
+        audienceSource: 'CONTACT_GROUP',
+        sendPath: 'group',
+        smsType: 'transactional',
+        senderId: 'ACACIA',
+        contactGroupId: 'grp_parents_all',
+        message: 'Group sends are Brilio-only.',
+      })
+    ).rejects.toThrow(/direct recipient sends/i);
+
+    render(
+      <MemoryRouter initialEntries={['/communications/sms?audience=OVERDUE_FEES']}>
+        <BulkSmsPage />
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByText(/Bulk SMS & Parent Alerts/i)).toBeInTheDocument();
+
+    const atProviderBtn = await screen.findByRole('button', { name: /Africa's Talking SDK/i });
+    await user.click(atProviderBtn);
+
+    expect(screen.getByText(/AT SDK \/version1\/messaging/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /CSV Upload/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Saved Group/i })).toBeDisabled();
+
+    const templateBtn = await screen.findByRole('button', { name: /Fee Balance Reminder/i });
+    await user.click(templateBtn);
+
+    const sendBtn = await screen.findByRole('button', { name: /Send Bulk SMS/i });
+    await user.click(sendBtn);
+
+    await waitFor(() => {
+      expect(screen.getByText(/Latest Africa's Talking Dispatch Receipt/i)).toBeInTheDocument();
+    });
+
+    const historyTab = screen.getByRole('tab', { name: /Campaign History/i });
+    await user.click(historyTab);
+    expect(await screen.findByText(/^Africa's Talking$/i)).toBeInTheDocument();
   });
 });

@@ -15,9 +15,6 @@ const mocks = vi.hoisted(() => ({
   fetchAcademicTerms: vi.fn(),
   fetchEnrollments: vi.fn(),
   fetchSchoolCalendarEvents: vi.fn(),
-  createSchoolCalendarEvent: vi.fn(),
-  updateSchoolCalendarEvent: vi.fn(),
-  deleteSchoolCalendarEvent: vi.fn(),
   createAcademicYear: vi.fn(),
   updateAcademicYear: vi.fn(),
   deleteAcademicYear: vi.fn(),
@@ -38,9 +35,6 @@ vi.mock('@/lib/api', () => ({
   fetchAcademicTerms: mocks.fetchAcademicTerms,
   fetchEnrollments: mocks.fetchEnrollments,
   fetchSchoolCalendarEvents: mocks.fetchSchoolCalendarEvents,
-  createSchoolCalendarEvent: mocks.createSchoolCalendarEvent,
-  updateSchoolCalendarEvent: mocks.updateSchoolCalendarEvent,
-  deleteSchoolCalendarEvent: mocks.deleteSchoolCalendarEvent,
   createAcademicYear: mocks.createAcademicYear,
   updateAcademicYear: mocks.updateAcademicYear,
   deleteAcademicYear: mocks.deleteAcademicYear,
@@ -135,36 +129,23 @@ describe('CalendarPage', () => {
         updated_at: '2026-12-01T00:00:00Z',
       },
     ]);
-    mocks.createSchoolCalendarEvent.mockImplementation(async (payload) => ({
-      id: 'evt-new',
-      tenant_id: 'ten-1',
-      branch_id: 'br-1',
-      academic_year_id: payload.academic_year_id ?? null,
-      academic_term_id: payload.academic_term_id ?? null,
-      title: payload.title,
-      event_type: payload.event_type ?? 'EVENT',
-      start_date: payload.start_date,
-      end_date: payload.end_date ?? payload.start_date,
-      is_all_day: true,
-      location: payload.location ?? null,
-      description: payload.description ?? null,
-      created_by: null,
-      created_at: '2026-12-01T00:00:00Z',
-      updated_at: '2026-12-01T00:00:00Z',
-    }));
-    mocks.updateSchoolCalendarEvent.mockResolvedValue({});
-    mocks.deleteSchoolCalendarEvent.mockResolvedValue(undefined);
     mocks.setCurrentAcademicYear.mockResolvedValue(undefined);
     mocks.setCurrentTerm.mockResolvedValue(undefined);
     mocks.createAcademicTerm.mockResolvedValue(undefined);
+    mocks.createAcademicYear.mockResolvedValue(undefined);
     mocks.deleteAcademicYear.mockResolvedValue(undefined);
     mocks.logAudit.mockResolvedValue(undefined);
   });
 
-  it('renders summary strip, sorted academic years, and grouped terms with durations', async () => {
+  it('renders summary strip, sorted academic years, grouped terms, and link to separated schedule & events', async () => {
     renderPage();
 
     expect(await screen.findByText('Calendar & terms')).toBeInTheDocument();
+    expect(screen.queryByRole('grid')).not.toBeInTheDocument();
+
+    const scheduleLinks = screen.getAllByRole('link', { name: /Schedule & events/i });
+    expect(scheduleLinks).toHaveLength(2);
+    scheduleLinks.forEach((link) => expect(link).toHaveAttribute('href', '/calendar/events'));
 
     const tables = screen.getAllByRole('table');
     expect(tables).toHaveLength(2);
@@ -218,7 +199,7 @@ describe('CalendarPage', () => {
     expect(mocks.setCurrentTerm).toHaveBeenCalledWith('term-2');
   });
 
-  it('pre-selects the academic year when adding a term from a year row', async () => {
+  it('pre-selects the academic year in the inline Create workspace when adding a term from a year row', async () => {
     const user = userEvent.setup();
     renderPage();
 
@@ -228,22 +209,23 @@ describe('CalendarPage', () => {
     const year2025Row = within(tables[0]).getAllByRole('row')[2];
     await user.click(within(year2025Row).getByRole('button', { name: 'Add term' }));
 
-    const dialog = screen.getByRole('dialog');
+    const workspace = screen.getByRole('region', { name: 'Academic calendar create workspace' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(
-      within(dialog).getByText(new RegExp(`Year window: ${formatDate('2025-09-01')}`))
+      within(workspace).getByText(new RegExp(`Year window: ${formatDate('2025-09-01')}`))
     ).toBeInTheDocument();
 
-    await user.type(within(dialog).getByLabelText('Name'), 'Spring Term');
+    await user.type(within(workspace).getByLabelText('Name'), 'Spring Term');
 
-    await user.click(within(dialog).getByRole('button', { name: /Start date/i }));
+    await user.click(within(workspace).getByRole('button', { name: /Start date/i }));
     const startCal = screen.getByRole('dialog', { name: 'Start date calendar' });
     await user.click(within(startCal).getByRole('button', { name: /\b10,/ }));
 
-    await user.click(within(dialog).getByRole('button', { name: /End date/i }));
+    await user.click(within(workspace).getByRole('button', { name: /End date/i }));
     const endCal = screen.getByRole('dialog', { name: 'End date calendar' });
     await user.click(within(endCal).getByRole('button', { name: /\b20,/ }));
 
-    await user.click(within(dialog).getByRole('button', { name: 'Create term' }));
+    await user.click(within(workspace).getByRole('button', { name: 'Create term' }));
 
     expect(mocks.createAcademicTerm).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -268,24 +250,23 @@ describe('CalendarPage', () => {
     expect(mocks.deleteAcademicYear).not.toHaveBeenCalled();
   });
 
-  it('renders the monthly school calendar grid and creates a new event', async () => {
+  it('switches cleanly between Academic years, Terms, and inline Create tabs', async () => {
     const user = userEvent.setup();
     renderPage();
 
-    expect(await screen.findByText('Monthly schedule & events')).toBeInTheDocument();
-    expect(screen.getByRole('grid')).toBeInTheDocument();
-    expect(screen.getAllByText('Annual Sports Day').length).toBeGreaterThanOrEqual(1);
+    expect(await screen.findByText('Calendar & terms')).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'Add event' }));
-    const dialog = screen.getByRole('dialog');
-    await user.type(within(dialog).getByLabelText('Event title'), 'Founders Assembly');
-    await user.click(within(dialog).getByRole('button', { name: 'Create event' }));
+    await user.click(screen.getByRole('tab', { name: 'Academic years (2)' }));
+    expect(screen.getAllByRole('table')).toHaveLength(1);
+    expect(screen.getByText('2026/2027')).toBeInTheDocument();
 
-    expect(mocks.createSchoolCalendarEvent).toHaveBeenCalledWith(
-      expect.objectContaining({
-        title: 'Founders Assembly',
-        event_type: 'EVENT',
-      })
-    );
+    await user.click(screen.getByRole('tab', { name: 'Terms (2)' }));
+    expect(screen.getAllByRole('table')).toHaveLength(1);
+    expect(screen.getByText('Term 1')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('tab', { name: 'Create' }));
+    expect(
+      screen.getByRole('region', { name: 'Academic calendar create workspace' })
+    ).toBeInTheDocument();
   });
 });

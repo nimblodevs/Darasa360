@@ -1633,6 +1633,31 @@ function createInitialDb(): Record<string, Row[]> {
     ],
     brilio_sms_campaigns: [],
     brilio_sms_recipients: [],
+    sms_credit_accounts: [
+      {
+        tenant_id: DEMO_TENANT_ID,
+        free_total: 0,
+        free_used: 0,
+        bought_remaining: 150,
+        price_per_sms_kes: 1,
+        updated_at: '2026-12-03T22:18:00.000Z',
+      },
+    ],
+    sms_credit_movements: [
+      {
+        id: uid('97300001', 1),
+        tenant_id: DEMO_TENANT_ID,
+        type: 'GRANT',
+        title: 'Grant',
+        reason: 'signup_bonus',
+        delta: 150,
+        balance_after: 150,
+        amount_kes: null,
+        phone_number: null,
+        reference: null,
+        created_at: '2026-12-03T22:18:00.000Z',
+      },
+    ],
     timetable_settings: [
       {
         tenant_id: DEMO_TENANT_ID,
@@ -2062,458 +2087,6 @@ export function createMockSupabaseClient(): SupabaseClient {
       if (op === 'delete') {
         const remaining = rows.filter((r) => !filters.every((fn) => fn(r)));
         db[tableName] = remaining;
-        if (fnName === 'brilio-sms') {
-          const action = String(body.action ?? 'list_state');
-          const tenantId = String(body.tenantId ?? activeTenantId ?? DEMO_TENANT_ID);
-
-          const normalizePhone = (raw: string): string | null => {
-            const stripped = raw.trim().replace(/[\s\-()]/g, '');
-            if (/^0[17]\d{8}$/.test(stripped)) return `+254${stripped.slice(1)}`;
-            if (/^[17]\d{8}$/.test(stripped)) return `+254${stripped}`;
-            if (/^254[17]\d{8}$/.test(stripped)) return `+${stripped}`;
-            if (/^\+[1-9]\d{7,14}$/.test(stripped)) return stripped;
-            return null;
-          };
-
-          const resolveMockAudience = (
-            audienceSource: string,
-            branchId: string | null,
-            classroomId: string | null,
-            gradeLevelId: string | null
-          ) => {
-            const students = tableRows('students').filter(
-              (s) =>
-                s.tenant_id === tenantId &&
-                (!branchId || s.branch_id === branchId) &&
-                ['ACTIVE', 'APPLICANT'].includes(String(s.status ?? 'ACTIVE'))
-            );
-            const scopedStudentIds = new Set(students.map((s) => String(s.id)));
-            let matchedStudentIds = scopedStudentIds;
-
-            if (audienceSource === 'CLASSROOM' || audienceSource === 'GRADE_LEVEL') {
-              const matched = new Set<string>();
-              for (const enr of tableRows('enrollments')) {
-                if (enr.tenant_id !== tenantId) continue;
-                const sid = String(enr.student_id ?? '');
-                if (!scopedStudentIds.has(sid)) continue;
-                if (audienceSource === 'CLASSROOM' && classroomId && enr.classroom_id !== classroomId) {
-                  continue;
-                }
-                if (audienceSource === 'GRADE_LEVEL' && gradeLevelId && enr.grade_level_id !== gradeLevelId) {
-                  continue;
-                }
-                matched.add(sid);
-              }
-              matchedStudentIds = matched;
-            } else if (audienceSource === 'OVERDUE_FEES') {
-              const matched = new Set<string>();
-              for (const inv of tableRows('invoices')) {
-                if (inv.tenant_id !== tenantId) continue;
-                if (branchId && inv.branch_id !== branchId) continue;
-                if (!['ISSUED', 'PARTIALLY_PAID', 'OVERDUE'].includes(String(inv.status ?? ''))) {
-                  continue;
-                }
-                const balance = Number(inv.total_amount ?? 0) - Number(inv.paid_amount ?? 0);
-                if (balance > 0 && scopedStudentIds.has(String(inv.student_id ?? ''))) {
-                  matched.add(String(inv.student_id));
-                }
-              }
-              matchedStudentIds = matched;
-            }
-
-            const links = tableRows('guardian_students').filter(
-              (l) =>
-                l.tenant_id === tenantId &&
-                !l.access_revoked_at &&
-                matchedStudentIds.has(String(l.student_id ?? ''))
-            );
-            const guardianIds = new Set(links.map((l) => String(l.guardian_id)));
-            const guardians = tableRows('guardians').filter(
-              (g) =>
-                g.tenant_id === tenantId &&
-                (guardianIds.size > 0
-                  ? guardianIds.has(String(g.id))
-                  : audienceSource === 'ALL_GUARDIANS' && !branchId)
-            );
-
-            const linkByGuardian = new Map<string, string>();
-            for (const link of links) {
-              if (!linkByGuardian.has(String(link.guardian_id)) || link.is_primary_communication) {
-                linkByGuardian.set(String(link.guardian_id), String(link.student_id));
-              }
-            }
-
-            const dedup = new Map<
-              string,
-              {
-                phoneNumber: string;
-                recipientName: string | null;
-                guardianId: string | null;
-                studentId: string | null;
-              }
-            >();
-            let skippedInvalidCount = 0;
-
-            for (const g of guardians) {
-              const phone = normalizePhone(String(g.phone ?? ''));
-              if (!phone) {
-                if (g.phone) skippedInvalidCount += 1;
-                continue;
-              }
-              if (!dedup.has(phone)) {
-                dedup.set(phone, {
-                  phoneNumber: phone,
-                  recipientName: g.full_name ? String(g.full_name) : null,
-                  guardianId: String(g.id),
-                  studentId: linkByGuardian.get(String(g.id)) ?? null,
-                });
-              }
-            }
-
-            return { recipients: Array.from(dedup.values()), skippedInvalidCount };
-          };
-
-          if (action === 'config_get') {
-            const config = tableRows('brilio_sms_configs').find((c) => c.tenant_id === tenantId) ?? null;
-            return {
-              data: { config, liveGatewayConfigured: false, defaultSenderId: 'DARASA360' },
-              error: null,
-            };
-          }
-
-          if (action === 'config_save') {
-            const senderId = String(body.senderId ?? '').trim();
-            if (!/^[A-Za-z0-9_-]{2,11}$/.test(senderId)) {
-              return {
-                data: null,
-                error: {
-                  message:
-                    'INVALID_SENDER_ID: Sender ID must be 2–11 alphanumeric characters (letters, numbers, hyphen, or underscore).',
-                },
-              };
-            }
-            const defaultSmsType =
-              body.defaultSmsType === 'promotional' ? 'promotional' : 'transactional';
-            const savedContactGroups = Array.isArray(body.savedContactGroups)
-              ? body.savedContactGroups
-              : [];
-            const isEnabled = body.isEnabled !== false;
-            const nowIso = new Date().toISOString();
-            let config = tableRows('brilio_sms_configs').find((c) => c.tenant_id === tenantId);
-            if (config) {
-              config.sender_id = senderId;
-              config.default_sms_type = defaultSmsType;
-              config.saved_contact_groups = savedContactGroups;
-              config.is_enabled = isEnabled;
-              config.updated_at = nowIso;
-            } else {
-              config = {
-                id: nextId('97000001'),
-                tenant_id: tenantId,
-                sender_id: senderId,
-                default_sms_type: defaultSmsType,
-                saved_contact_groups: savedContactGroups,
-                is_enabled: isEnabled,
-                created_at: nowIso,
-                updated_at: nowIso,
-              };
-              tableRows('brilio_sms_configs').push(config);
-            }
-            return {
-              data: { config: { ...config }, liveGatewayConfigured: false, defaultSenderId: 'DARASA360' },
-              error: null,
-            };
-          }
-
-          if (action === 'list_state') {
-            const config = tableRows('brilio_sms_configs').find((c) => c.tenant_id === tenantId) ?? null;
-            const campaigns = tableRows('brilio_sms_campaigns')
-              .filter((c) => c.tenant_id === tenantId)
-              .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
-            const recipients = tableRows('brilio_sms_recipients')
-              .filter((r) => r.tenant_id === tenantId)
-              .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
-            return {
-              data: {
-                config,
-                campaigns,
-                recipients,
-                liveGatewayConfigured: false,
-                defaultSenderId: 'DARASA360',
-              },
-              error: null,
-            };
-          }
-
-          if (action === 'resolve_audience') {
-            const resolved = resolveMockAudience(
-              String(body.audienceSource ?? 'ALL_GUARDIANS'),
-              body.branchId && body.branchId !== 'all' ? String(body.branchId) : null,
-              body.classroomId ? String(body.classroomId) : null,
-              body.gradeLevelId ? String(body.gradeLevelId) : null
-            );
-            return {
-              data: {
-                totalRecipients: resolved.recipients.length,
-                skippedInvalidCount: resolved.skippedInvalidCount,
-                recipients: resolved.recipients,
-              },
-              error: null,
-            };
-          }
-
-          if (action === 'send_bulk') {
-            const config = tableRows('brilio_sms_configs').find((c) => c.tenant_id === tenantId);
-            if (config && config.is_enabled === false) {
-              return {
-                data: null,
-                error: { message: 'Brilio Bulk SMS is disabled for this school.' },
-              };
-            }
-            const sendPath = String(body.sendPath ?? 'direct');
-            const smsType = body.smsType === 'promotional' ? 'promotional' : 'transactional';
-            const senderId = String(body.senderId ?? config?.sender_id ?? 'DARASA360').trim();
-            const message = String(body.message ?? '').trim();
-            const schedule = Boolean(body.schedule);
-            const scheduledDate = String(body.date ?? '').trim();
-            const scheduledTime = String(body.sendTime ?? '').trim();
-
-            if (!/^[A-Za-z0-9_-]{2,11}$/.test(senderId)) {
-              return {
-                data: null,
-                error: { message: 'INVALID_SENDER_ID: Sender ID must be 2–11 alphanumeric characters.' },
-              };
-            }
-            if (!message || message.length > 1600) {
-              return {
-                data: null,
-                error: { message: 'INVALID_MESSAGE: Message must be between 1 and 1,600 characters.' },
-              };
-            }
-            if (schedule && (smsType !== 'promotional' || !/^\d{4}-\d{2}-\d{2}$/.test(scheduledDate))) {
-              return {
-                data: null,
-                error: {
-                  message: 'Scheduling requires promotional sms_type and a valid date (YYYY-MM-DD).',
-                },
-              };
-            }
-
-            const nowIso = new Date().toISOString();
-            const campaignId = nextId('97100001');
-            const audienceSource = String(
-              body.audienceSource ??
-                (sendPath === 'group'
-                  ? 'CONTACT_GROUP'
-                  : sendPath === 'file_upload'
-                    ? 'CSV_UPLOAD'
-                    : 'CUSTOM_NUMBERS')
-            );
-            const branchId = body.branchId && body.branchId !== 'all' ? String(body.branchId) : null;
-            const campaignName = body.campaignName ? String(body.campaignName).trim() : null;
-            const segments = message.length <= 160 ? 1 : Math.ceil(message.length / 153);
-
-            const resolvedList: Array<{
-              phoneNumber: string;
-              recipientName: string | null;
-              guardianId: string | null;
-              studentId: string | null;
-            }> = [];
-
-            if (sendPath === 'group') {
-              const groupId = String(body.contactGroupId ?? '').trim();
-              if (!groupId) {
-                return { data: null, error: { message: 'contactGroupId is required for group sends.' } };
-              }
-              const batchId = 4800 + seq;
-              const txId = `brilio_grp_${seq}`;
-              const estRecipients = 25;
-              const costKes = Number((estRecipients * segments * 0.8).toFixed(2));
-              const campaign = {
-                id: campaignId,
-                tenant_id: tenantId,
-                branch_id: branchId,
-                actor_user_id: currentSession?.user.id ?? DEMO_ADMIN_ID,
-                campaign_name: campaignName,
-                audience_source: audienceSource,
-                send_path: 'group',
-                sms_type: smsType,
-                sender_id: senderId,
-                message,
-                contact_group_id: groupId,
-                scheduled: schedule,
-                scheduled_date: schedule ? scheduledDate : null,
-                scheduled_time: schedule && scheduledTime ? scheduledTime : null,
-                total_recipients: estRecipients,
-                batch_count: 1,
-                batch_ids: [batchId],
-                transaction_ids: [txId],
-                cost_kes: costKes,
-                status: schedule ? 'SCHEDULED' : 'SIMULATED',
-                provider_mode: 'SIMULATION',
-                error_message: null,
-                metadata: { mockMode: true },
-                created_at: nowIso,
-                updated_at: nowIso,
-              };
-              tableRows('brilio_sms_campaigns').push(campaign);
-              return {
-                data: {
-                  campaign,
-                  batchIds: [batchId],
-                  transactionIds: [txId],
-                  totalRecipients: estRecipients,
-                  costKes: costKes.toFixed(2),
-                },
-                error: null,
-              };
-            }
-
-            if (sendPath === 'file_upload') {
-              const csvContent = String(body.csvContent ?? '').trim();
-              if (!csvContent) {
-                return { data: null, error: { message: 'CSV file content is required for file_upload.' } };
-              }
-              const lines = csvContent
-                .split(/\r?\n/)
-                .map((l) => l.trim())
-                .filter(Boolean);
-              for (const line of lines) {
-                const cols = line.split(',').map((c) => c.trim().replace(/^["']|["']$/g, ''));
-                for (const col of cols) {
-                  const phone = normalizePhone(col);
-                  if (phone) {
-                    resolvedList.push({
-                      phoneNumber: phone,
-                      recipientName: cols.length > 1 && cols[0] !== col ? cols[0] : null,
-                      guardianId: null,
-                      studentId: null,
-                    });
-                    break;
-                  }
-                }
-              }
-              if (resolvedList.length === 0) {
-                return {
-                  data: null,
-                  error: { message: 'No valid phone numbers found in the uploaded CSV.' },
-                };
-              }
-            } else {
-              const rawRecs = Array.isArray(body.recipients) ? body.recipients : [];
-              const dedup = new Map<string, (typeof resolvedList)[number]>();
-              if (rawRecs.length > 0) {
-                for (const entry of rawRecs) {
-                  if (typeof entry === 'string') {
-                    const p = normalizePhone(entry);
-                    if (p && !dedup.has(p)) {
-                      dedup.set(p, { phoneNumber: p, recipientName: null, guardianId: null, studentId: null });
-                    }
-                  } else if (entry && typeof entry === 'object') {
-                    const row = entry as Record<string, unknown>;
-                    const p = normalizePhone(String(row.phoneNumber ?? row.phone ?? ''));
-                    if (p && !dedup.has(p)) {
-                      dedup.set(p, {
-                        phoneNumber: p,
-                        recipientName: row.recipientName ? String(row.recipientName) : null,
-                        guardianId: row.guardianId ? String(row.guardianId) : null,
-                        studentId: row.studentId ? String(row.studentId) : null,
-                      });
-                    }
-                  }
-                }
-                resolvedList.push(...dedup.values());
-              } else {
-                const resolved = resolveMockAudience(
-                  audienceSource,
-                  branchId,
-                  body.classroomId ? String(body.classroomId) : null,
-                  body.gradeLevelId ? String(body.gradeLevelId) : null
-                );
-                resolvedList.push(...resolved.recipients);
-              }
-
-              if (resolvedList.length === 0) {
-                return {
-                  data: null,
-                  error: { message: 'No valid recipient phone numbers were found for this send.' },
-                };
-              }
-            }
-
-            const chunks: Array<typeof resolvedList> = [];
-            for (let i = 0; i < resolvedList.length; i += 50) {
-              chunks.push(resolvedList.slice(i, i + 50));
-            }
-
-            const batchIds: number[] = [];
-            const transactionIds: string[] = [];
-            chunks.forEach((chunk, idx) => {
-              const batchId = 4800 + seq + idx;
-              const txId = `brilio_tx_${seq}_${idx + 1}`;
-              batchIds.push(batchId);
-              transactionIds.push(txId);
-              for (const rec of chunk) {
-                tableRows('brilio_sms_recipients').push({
-                  id: nextId('97200001'),
-                  tenant_id: tenantId,
-                  campaign_id: campaignId,
-                  guardian_id: rec.guardianId,
-                  student_id: rec.studentId,
-                  recipient_name: rec.recipientName,
-                  phone_number: rec.phoneNumber,
-                  batch_index: idx + 1,
-                  brilio_batch_id: batchId,
-                  brilio_transaction_id: txId,
-                  status: schedule ? 'SCHEDULED' : 'SIMULATED',
-                  error_message: null,
-                  created_at: nowIso,
-                });
-              }
-            });
-
-            const costKes = Number((resolvedList.length * segments * 0.8).toFixed(2));
-            const campaign = {
-              id: campaignId,
-              tenant_id: tenantId,
-              branch_id: branchId,
-              actor_user_id: currentSession?.user.id ?? DEMO_ADMIN_ID,
-              campaign_name: campaignName,
-              audience_source: audienceSource,
-              send_path: sendPath,
-              sms_type: smsType,
-              sender_id: senderId,
-              message,
-              contact_group_id: null,
-              scheduled: schedule,
-              scheduled_date: schedule ? scheduledDate : null,
-              scheduled_time: schedule && scheduledTime ? scheduledTime : null,
-              total_recipients: resolvedList.length,
-              batch_count: chunks.length,
-              batch_ids: batchIds,
-              transaction_ids: transactionIds,
-              cost_kes: costKes,
-              status: schedule ? 'SCHEDULED' : 'SIMULATED',
-              provider_mode: 'SIMULATION',
-              error_message: null,
-              metadata: { mockMode: true },
-              created_at: nowIso,
-              updated_at: nowIso,
-            };
-            tableRows('brilio_sms_campaigns').push(campaign);
-
-            return {
-              data: {
-                campaign,
-                batchIds,
-                transactionIds,
-                totalRecipients: resolvedList.length,
-                costKes: costKes.toFixed(2),
-              },
-              error: null,
-            };
-          }
-        }
         return { data: null, error: null };
       }
 
@@ -6737,6 +6310,654 @@ export function createMockSupabaseClient(): SupabaseClient {
             });
           }
           return { data: { id }, error: null };
+        }
+        if (fnName === 'brilio-sms') {
+          const action = String(body.action ?? 'list_state');
+          const tenantId = String(body.tenantId ?? activeTenantId ?? DEMO_TENANT_ID);
+
+          const normalizePhone = (raw: string): string | null => {
+            const stripped = raw.trim().replace(/[\s\-()]/g, '');
+            if (/^0[17]\d{8}$/.test(stripped)) return `+254${stripped.slice(1)}`;
+            if (/^[17]\d{8}$/.test(stripped)) return `+254${stripped}`;
+            if (/^254[17]\d{8}$/.test(stripped)) return `+${stripped}`;
+            if (/^\+[1-9]\d{7,14}$/.test(stripped)) return stripped;
+            return null;
+          };
+
+          const resolveMockAudience = (
+            audienceSource: string,
+            branchId: string | null,
+            classroomId: string | null,
+            gradeLevelId: string | null
+          ) => {
+            const students = tableRows('students').filter(
+              (s) =>
+                s.tenant_id === tenantId &&
+                (!branchId || s.branch_id === branchId) &&
+                ['ACTIVE', 'APPLICANT'].includes(String(s.status ?? 'ACTIVE'))
+            );
+            const scopedStudentIds = new Set(students.map((s) => String(s.id)));
+            let matchedStudentIds = scopedStudentIds;
+
+            if (audienceSource === 'CLASSROOM' || audienceSource === 'GRADE_LEVEL') {
+              const matched = new Set<string>();
+              for (const enr of tableRows('enrollments')) {
+                if (enr.tenant_id !== tenantId) continue;
+                const sid = String(enr.student_id ?? '');
+                if (!scopedStudentIds.has(sid)) continue;
+                if (audienceSource === 'CLASSROOM' && classroomId && enr.classroom_id !== classroomId) {
+                  continue;
+                }
+                if (audienceSource === 'GRADE_LEVEL' && gradeLevelId && enr.grade_level_id !== gradeLevelId) {
+                  continue;
+                }
+                matched.add(sid);
+              }
+              matchedStudentIds = matched;
+            } else if (audienceSource === 'OVERDUE_FEES') {
+              const matched = new Set<string>();
+              for (const inv of tableRows('invoices')) {
+                if (inv.tenant_id !== tenantId) continue;
+                if (branchId && inv.branch_id !== branchId) continue;
+                if (!['ISSUED', 'PARTIALLY_PAID', 'OVERDUE'].includes(String(inv.status ?? ''))) {
+                  continue;
+                }
+                const balance = Number(inv.total_amount ?? 0) - Number(inv.paid_amount ?? 0);
+                if (balance > 0 && scopedStudentIds.has(String(inv.student_id ?? ''))) {
+                  matched.add(String(inv.student_id));
+                }
+              }
+              matchedStudentIds = matched;
+            }
+
+            const links = tableRows('guardian_students').filter(
+              (l) =>
+                l.tenant_id === tenantId &&
+                !l.access_revoked_at &&
+                matchedStudentIds.has(String(l.student_id ?? ''))
+            );
+            const guardianIds = new Set(links.map((l) => String(l.guardian_id)));
+            const guardians = tableRows('guardians').filter(
+              (g) =>
+                g.tenant_id === tenantId &&
+                (guardianIds.size > 0
+                  ? guardianIds.has(String(g.id))
+                  : audienceSource === 'ALL_GUARDIANS' && !branchId)
+            );
+
+            const linkByGuardian = new Map<string, string>();
+            for (const link of links) {
+              if (!linkByGuardian.has(String(link.guardian_id)) || link.is_primary_communication) {
+                linkByGuardian.set(String(link.guardian_id), String(link.student_id));
+              }
+            }
+
+            const dedup = new Map<
+              string,
+              {
+                phoneNumber: string;
+                recipientName: string | null;
+                guardianId: string | null;
+                studentId: string | null;
+              }
+            >();
+            let skippedInvalidCount = 0;
+
+            for (const g of guardians) {
+              const phone = normalizePhone(String(g.phone ?? ''));
+              if (!phone) {
+                if (g.phone) skippedInvalidCount += 1;
+                continue;
+              }
+              if (!dedup.has(phone)) {
+                dedup.set(phone, {
+                  phoneNumber: phone,
+                  recipientName: g.full_name ? String(g.full_name) : null,
+                  guardianId: String(g.id),
+                  studentId: linkByGuardian.get(String(g.id)) ?? null,
+                });
+              }
+            }
+
+            return { recipients: Array.from(dedup.values()), skippedInvalidCount };
+          };
+
+          if (action === 'config_get') {
+            const config = tableRows('brilio_sms_configs').find((c) => c.tenant_id === tenantId) ?? null;
+            return {
+              data: {
+                config,
+                liveGatewayConfigured: true,
+                defaultSenderId: 'DARASA360',
+                brilioDocsUrl: 'https://developer.briliotechnologies.com/docs/overview',
+                africasTalkingConfigured: true,
+                africasTalkingUsername: 'sandbox',
+              },
+              error: null,
+            };
+          }
+
+          if (action === 'config_save') {
+            const senderId = String(body.senderId ?? '').trim();
+            if (!/^[A-Za-z0-9_-]{2,11}$/.test(senderId)) {
+              return {
+                data: null,
+                error: {
+                  message:
+                    'INVALID_SENDER_ID: Sender ID must be 2–11 alphanumeric characters (letters, numbers, hyphen, or underscore).',
+                },
+              };
+            }
+            const provider =
+              body.provider === 'africastalking' ? 'africastalking' : 'brilio';
+            const defaultSmsType =
+              body.defaultSmsType === 'promotional' ? 'promotional' : 'transactional';
+            const savedContactGroups = Array.isArray(body.savedContactGroups)
+              ? body.savedContactGroups
+              : [];
+            const atUsername = body.africastalkingUsername ? String(body.africastalkingUsername).trim() : 'sandbox';
+            const atSenderId = body.africastalkingSenderId ? String(body.africastalkingSenderId).trim() : 'DARASA360';
+            const isEnabled = body.isEnabled !== false;
+            const nowIso = new Date().toISOString();
+            let config = tableRows('brilio_sms_configs').find((c) => c.tenant_id === tenantId);
+            if (config) {
+              config.provider = provider;
+              config.sender_id = senderId;
+              config.default_sms_type = defaultSmsType;
+              config.saved_contact_groups = savedContactGroups;
+              config.africastalking_username = atUsername;
+              config.africastalking_sender_id = atSenderId;
+              config.is_enabled = isEnabled;
+              config.updated_at = nowIso;
+            } else {
+              config = {
+                id: nextId('97000001'),
+                tenant_id: tenantId,
+                provider,
+                sender_id: senderId,
+                default_sms_type: defaultSmsType,
+                saved_contact_groups: savedContactGroups,
+                africastalking_username: atUsername,
+                africastalking_sender_id: atSenderId,
+                is_enabled: isEnabled,
+                created_at: nowIso,
+                updated_at: nowIso,
+              };
+              tableRows('brilio_sms_configs').push(config);
+            }
+            return {
+              data: {
+                config: { ...config },
+                liveGatewayConfigured: true,
+                defaultSenderId: 'DARASA360',
+                brilioDocsUrl: 'https://developer.briliotechnologies.com/docs/overview',
+                africasTalkingConfigured: true,
+                africasTalkingUsername: atUsername,
+              },
+              error: null,
+            };
+          }
+
+          if (action === 'list_state') {
+            const config = tableRows('brilio_sms_configs').find((c) => c.tenant_id === tenantId) ?? null;
+            const campaigns = tableRows('brilio_sms_campaigns')
+              .filter((c) => c.tenant_id === tenantId)
+              .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
+            const recipients = tableRows('brilio_sms_recipients')
+              .filter((r) => r.tenant_id === tenantId)
+              .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
+            return {
+              data: {
+                config,
+                campaigns,
+                recipients,
+                liveGatewayConfigured: true,
+                defaultSenderId: 'DARASA360',
+                brilioDocsUrl: 'https://developer.briliotechnologies.com/docs/overview',
+                africasTalkingConfigured: true,
+                africasTalkingUsername: config?.africastalking_username || 'sandbox',
+              },
+              error: null,
+            };
+          }
+
+          if (action === 'resolve_audience') {
+            const resolved = resolveMockAudience(
+              String(body.audienceSource ?? 'ALL_GUARDIANS'),
+              body.branchId && body.branchId !== 'all' ? String(body.branchId) : null,
+              body.classroomId ? String(body.classroomId) : null,
+              body.gradeLevelId ? String(body.gradeLevelId) : null
+            );
+            return {
+              data: {
+                totalRecipients: resolved.recipients.length,
+                skippedInvalidCount: resolved.skippedInvalidCount,
+                recipients: resolved.recipients,
+              },
+              error: null,
+            };
+          }
+
+          const buildCreditSummary = () => {
+            let acc = tableRows('sms_credit_accounts').find((a) => a.tenant_id === tenantId);
+            if (!acc) {
+              acc = {
+                tenant_id: tenantId,
+                free_total: 0,
+                free_used: 0,
+                bought_remaining: 150,
+                price_per_sms_kes: 1,
+                updated_at: NOW,
+              };
+              tableRows('sms_credit_accounts').push(acc);
+              tableRows('sms_credit_movements').push({
+                id: nextId('97300001'),
+                tenant_id: tenantId,
+                type: 'GRANT',
+                title: 'Grant',
+                reason: 'signup_bonus',
+                delta: 150,
+                balance_after: 150,
+                amount_kes: null,
+                phone_number: null,
+                reference: null,
+                created_at: '2026-12-03T22:18:00.000Z',
+              });
+            }
+            const freeTotal = Number(acc.free_total ?? 0);
+            const freeUsed = Number(acc.free_used ?? 0);
+            const freeRemaining = Math.max(0, freeTotal - freeUsed);
+            const boughtRemaining = Math.max(0, Number(acc.bought_remaining ?? 0));
+            const sub = tableRows('tenant_subscriptions').find(
+              (s) => s.tenant_id === tenantId && s.status === 'ACTIVE'
+            );
+            const movements = tableRows('sms_credit_movements')
+              .filter((m) => m.tenant_id === tenantId)
+              .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
+
+            return {
+              totalAvailable: freeRemaining + boughtRemaining,
+              freeTotal,
+              freeUsed,
+              freeRemaining,
+              boughtRemaining,
+              pricePerSmsKes: Number(acc.price_per_sms_kes ?? 1),
+              hasActivePlan: Boolean(sub),
+              planName: sub?.tier ? String(sub.tier) : null,
+              movements,
+            };
+          };
+
+          if (action === 'credits_get') {
+            return { data: buildCreditSummary(), error: null };
+          }
+
+          if (action === 'credits_topup') {
+            const messagesCount = Math.round(Number(body.messagesCount ?? 0));
+            if (!Number.isFinite(messagesCount) || messagesCount < 10 || messagesCount > 10000) {
+              return {
+                data: null,
+                error: { message: 'Choose between 10 and 10,000 messages to purchase.' },
+              };
+            }
+            const normalizedPhone = normalizePhone(String(body.phoneNumber ?? ''));
+            if (!normalizedPhone) {
+              return {
+                data: null,
+                error: {
+                  message: 'Enter a valid M-Pesa phone number (e.g. 254712345678 or 0712345678).',
+                },
+              };
+            }
+
+            const prevSummary = buildCreditSummary();
+            const acc = tableRows('sms_credit_accounts').find((a) => a.tenant_id === tenantId)!;
+            const amountKes = messagesCount * prevSummary.pricePerSmsKes;
+            const newBought = Number(acc.bought_remaining ?? 0) + messagesCount;
+            acc.bought_remaining = newBought;
+            const nowIso = new Date().toISOString();
+            acc.updated_at = nowIso;
+
+            const newTotal = prevSummary.freeRemaining + newBought;
+            const reference = `MPESA-SMS-${String(seq).padStart(4, '0')}`;
+            const movement = {
+              id: nextId('97300001'),
+              tenant_id: tenantId,
+              type: 'TOPUP',
+              title: 'M-Pesa top-up',
+              reason: `mpesa_stk · ${normalizedPhone}`,
+              delta: messagesCount,
+              balance_after: newTotal,
+              amount_kes: amountKes,
+              phone_number: normalizedPhone,
+              reference,
+              created_at: nowIso,
+            };
+            tableRows('sms_credit_movements').unshift(movement);
+            tableRows('daraja_stk_requests').unshift({
+              id: nextId('d1000001'),
+              tenant_id: tenantId,
+              purpose: 'WALLET_TOPUP',
+              phone_number: normalizedPhone,
+              account_reference: reference,
+              amount_cents: amountKes * 100,
+              currency: 'KES',
+              status: 'SUCCEEDED',
+              mpesa_receipt_number: reference,
+              created_at: nowIso,
+              updated_at: nowIso,
+            });
+
+            return {
+              data: {
+                summary: buildCreditSummary(),
+                movement,
+                messagesAdded: messagesCount,
+                amountKes,
+                phoneNumber: normalizedPhone,
+                reference,
+                mode: 'SIMULATION',
+              },
+              error: null,
+            };
+          }
+
+          if (action === 'send_bulk') {
+            const config = tableRows('brilio_sms_configs').find((c) => c.tenant_id === tenantId);
+            if (config && config.is_enabled === false) {
+              return {
+                data: null,
+                error: { message: 'Brilio Bulk SMS is disabled for this school.' },
+              };
+            }
+            const provider =
+              body.provider === 'africastalking' ? 'africastalking' : 'brilio';
+            const sendPath = String(body.sendPath ?? 'direct');
+            if (provider === 'africastalking' && sendPath !== 'direct') {
+              return {
+                data: null,
+                error: {
+                  message:
+                    "Africa's Talking gateway supports direct recipient sends (including school audiences and custom numbers).",
+                },
+              };
+            }
+            const smsType = body.smsType === 'promotional' ? 'promotional' : 'transactional';
+            const senderId = String(body.senderId ?? config?.sender_id ?? 'DARASA360').trim();
+            const message = String(body.message ?? '').trim();
+            const schedule = provider === 'brilio' && Boolean(body.schedule);
+            const scheduledDate = String(body.date ?? '').trim();
+            const scheduledTime = String(body.sendTime ?? '').trim();
+
+            if (!/^[A-Za-z0-9_-]{2,11}$/.test(senderId)) {
+              return {
+                data: null,
+                error: { message: 'INVALID_SENDER_ID: Sender ID must be 2–11 alphanumeric characters.' },
+              };
+            }
+            if (!message || message.length > 1600) {
+              return {
+                data: null,
+                error: { message: 'INVALID_MESSAGE: Message must be between 1 and 1,600 characters.' },
+              };
+            }
+            if (schedule && (smsType !== 'promotional' || !/^\d{4}-\d{2}-\d{2}$/.test(scheduledDate))) {
+              return {
+                data: null,
+                error: {
+                  message: 'Scheduling requires promotional sms_type and a valid date (YYYY-MM-DD).',
+                },
+              };
+            }
+
+            const nowIso = new Date().toISOString();
+            const campaignId = nextId('97100001');
+            const audienceSource = String(
+              body.audienceSource ??
+                (sendPath === 'group'
+                  ? 'CONTACT_GROUP'
+                  : sendPath === 'file_upload'
+                    ? 'CSV_UPLOAD'
+                    : 'CUSTOM_NUMBERS')
+            );
+            const branchId = body.branchId && body.branchId !== 'all' ? String(body.branchId) : null;
+            const campaignName = body.campaignName ? String(body.campaignName).trim() : null;
+            const segments = message.length <= 160 ? 1 : Math.ceil(message.length / 153);
+
+            const resolvedList: Array<{
+              phoneNumber: string;
+              recipientName: string | null;
+              guardianId: string | null;
+              studentId: string | null;
+            }> = [];
+
+            if (sendPath === 'group') {
+              const groupId = String(body.contactGroupId ?? '').trim();
+              if (!groupId) {
+                return { data: null, error: { message: 'contactGroupId is required for group sends.' } };
+              }
+              const batchId = 4800 + seq;
+              const txId = `brilio_grp_${seq}`;
+              const estRecipients = 25;
+              const costKes = Number((estRecipients * segments * 0.8).toFixed(2));
+              const campaign = {
+                id: campaignId,
+                tenant_id: tenantId,
+                branch_id: branchId,
+                actor_user_id: currentSession?.user.id ?? DEMO_ADMIN_ID,
+                campaign_name: campaignName,
+                audience_source: audienceSource,
+                send_path: 'group',
+                sms_type: smsType,
+                provider: body.provider === 'africastalking' ? 'africastalking' : 'brilio',
+                sender_id: senderId,
+                message,
+                contact_group_id: groupId,
+                scheduled: schedule,
+                scheduled_date: schedule ? scheduledDate : null,
+                scheduled_time: schedule && scheduledTime ? scheduledTime : null,
+                total_recipients: estRecipients,
+                batch_count: 1,
+                batch_ids: [batchId],
+                transaction_ids: [txId],
+                cost_kes: costKes,
+                status: schedule ? 'SCHEDULED' : 'SIMULATED',
+                provider_mode: 'SIMULATION',
+                error_message: null,
+                metadata: {
+                  mockMode: true,
+                  provider: body.provider === 'africastalking' ? 'africastalking' : 'brilio',
+                },
+                created_at: nowIso,
+                updated_at: nowIso,
+              };
+              tableRows('brilio_sms_campaigns').push(campaign);
+              return {
+                data: {
+                  campaign,
+                  batchIds: [batchId],
+                  transactionIds: [txId],
+                  totalRecipients: estRecipients,
+                  costKes: costKes.toFixed(2),
+                  provider: campaign.provider,
+                },
+                error: null,
+              };
+            }
+
+            if (sendPath === 'file_upload') {
+              const csvContent = String(body.csvContent ?? '').trim();
+              if (!csvContent) {
+                return { data: null, error: { message: 'CSV file content is required for file_upload.' } };
+              }
+              const lines = csvContent
+                .split(/\r?\n/)
+                .map((l) => l.trim())
+                .filter(Boolean);
+              for (const line of lines) {
+                const cols = line.split(',').map((c) => c.trim().replace(/^["']|["']$/g, ''));
+                for (const col of cols) {
+                  const phone = normalizePhone(col);
+                  if (phone) {
+                    resolvedList.push({
+                      phoneNumber: phone,
+                      recipientName: cols.length > 1 && cols[0] !== col ? cols[0] : null,
+                      guardianId: null,
+                      studentId: null,
+                    });
+                    break;
+                  }
+                }
+              }
+              if (resolvedList.length === 0) {
+                return {
+                  data: null,
+                  error: { message: 'No valid phone numbers found in the uploaded CSV.' },
+                };
+              }
+            } else {
+              const rawRecs = Array.isArray(body.recipients) ? body.recipients : [];
+              const dedup = new Map<string, (typeof resolvedList)[number]>();
+              if (rawRecs.length > 0) {
+                for (const entry of rawRecs) {
+                  if (typeof entry === 'string') {
+                    const p = normalizePhone(entry);
+                    if (p && !dedup.has(p)) {
+                      dedup.set(p, { phoneNumber: p, recipientName: null, guardianId: null, studentId: null });
+                    }
+                  } else if (entry && typeof entry === 'object') {
+                    const row = entry as Record<string, unknown>;
+                    const p = normalizePhone(String(row.phoneNumber ?? row.phone ?? ''));
+                    if (p && !dedup.has(p)) {
+                      dedup.set(p, {
+                        phoneNumber: p,
+                        recipientName: row.recipientName ? String(row.recipientName) : null,
+                        guardianId: row.guardianId ? String(row.guardianId) : null,
+                        studentId: row.studentId ? String(row.studentId) : null,
+                      });
+                    }
+                  }
+                }
+                resolvedList.push(...dedup.values());
+              } else {
+                const resolved = resolveMockAudience(
+                  audienceSource,
+                  branchId,
+                  body.classroomId ? String(body.classroomId) : null,
+                  body.gradeLevelId ? String(body.gradeLevelId) : null
+                );
+                resolvedList.push(...resolved.recipients);
+              }
+
+              if (resolvedList.length === 0) {
+                return {
+                  data: null,
+                  error: { message: 'No valid recipient phone numbers were found for this send.' },
+                };
+              }
+            }
+
+            const chunks: Array<typeof resolvedList> = [];
+            for (let i = 0; i < resolvedList.length; i += 50) {
+              chunks.push(resolvedList.slice(i, i + 50));
+            }
+
+            const batchIds: number[] = [];
+            const transactionIds: string[] = [];
+            chunks.forEach((chunk, idx) => {
+              const batchId = 4800 + seq + idx;
+              const txId = `brilio_tx_${seq}_${idx + 1}`;
+              batchIds.push(batchId);
+              transactionIds.push(txId);
+              for (const rec of chunk) {
+                tableRows('brilio_sms_recipients').push({
+                  id: nextId('97200001'),
+                  tenant_id: tenantId,
+                  campaign_id: campaignId,
+                  guardian_id: rec.guardianId,
+                  student_id: rec.studentId,
+                  recipient_name: rec.recipientName,
+                  phone_number: rec.phoneNumber,
+                  batch_index: idx + 1,
+                  brilio_batch_id: batchId,
+                  brilio_transaction_id: txId,
+                  status: schedule ? 'SCHEDULED' : 'SIMULATED',
+                  error_message: null,
+                  created_at: nowIso,
+                });
+              }
+            });
+
+            const costKes = Number((resolvedList.length * segments * 0.8).toFixed(2));
+            const campaign = {
+              id: campaignId,
+              tenant_id: tenantId,
+              branch_id: branchId,
+              actor_user_id: currentSession?.user.id ?? DEMO_ADMIN_ID,
+              campaign_name: campaignName,
+              audience_source: audienceSource,
+              send_path: sendPath,
+              sms_type: smsType,
+              sender_id: senderId,
+              message,
+              contact_group_id: null,
+              scheduled: schedule,
+              scheduled_date: schedule ? scheduledDate : null,
+              scheduled_time: schedule && scheduledTime ? scheduledTime : null,
+              total_recipients: resolvedList.length,
+              batch_count: chunks.length,
+              batch_ids: batchIds,
+              transaction_ids: transactionIds,
+              cost_kes: costKes,
+              status: schedule ? 'SCHEDULED' : 'SIMULATED',
+              provider_mode: 'SIMULATION',
+              provider: body.provider === 'africastalking' ? 'africastalking' : 'brilio',
+              error_message: null,
+              metadata: { mockMode: true, provider: body.provider === 'africastalking' ? 'africastalking' : 'brilio' },
+              created_at: nowIso,
+              updated_at: nowIso,
+            };
+            tableRows('brilio_sms_campaigns').push(campaign);
+
+            const creditAcc = tableRows('sms_credit_accounts').find((a) => a.tenant_id === tenantId);
+            if (creditAcc && resolvedList.length > 0) {
+              const deducted = resolvedList.length * segments;
+              const freeAvail = Math.max(0, Number(creditAcc.free_total ?? 0) - Number(creditAcc.free_used ?? 0));
+              const usedFromFree = Math.min(freeAvail, deducted);
+              const remainder = deducted - usedFromFree;
+              creditAcc.free_used = Number(creditAcc.free_used ?? 0) + usedFromFree;
+              creditAcc.bought_remaining = Math.max(0, Number(creditAcc.bought_remaining ?? 0) - remainder);
+              creditAcc.updated_at = nowIso;
+              const nextBal =
+                Math.max(0, Number(creditAcc.free_total ?? 0) - Number(creditAcc.free_used ?? 0)) +
+                Number(creditAcc.bought_remaining ?? 0);
+              tableRows('sms_credit_movements').unshift({
+                id: nextId('97300001'),
+                tenant_id: tenantId,
+                type: 'DISPATCH',
+                title: campaignName || 'Bulk SMS dispatch',
+                reason: `campaign_${sendPath}`,
+                delta: -deducted,
+                balance_after: nextBal,
+                amount_kes: costKes,
+                phone_number: null,
+                reference: transactionIds[0] ?? null,
+                created_at: nowIso,
+              });
+            }
+
+            return {
+              data: {
+                campaign,
+                batchIds,
+                transactionIds,
+                totalRecipients: resolvedList.length,
+                costKes: costKes.toFixed(2),
+                provider: campaign.provider,
+              },
+              error: null,
+            };
+          }
         }
         return { data: null, error: null };
       },

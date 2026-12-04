@@ -1878,6 +1878,8 @@ export type BrilioCampaignStatus =
   | 'SIMULATED';
 export type BrilioRecipientStatus = 'SENT' | 'SCHEDULED' | 'FAILED' | 'SIMULATED';
 
+export type SmsProviderName = 'brilio' | 'africastalking';
+
 export interface BrilioContactGroup {
   id: string;
   name: string;
@@ -1887,9 +1889,12 @@ export interface BrilioContactGroup {
 export interface BrilioSmsConfig {
   id: string;
   tenant_id: string;
+  provider?: SmsProviderName;
   sender_id: string;
   default_sms_type: BrilioSmsType;
   saved_contact_groups: BrilioContactGroup[];
+  africastalking_username?: string;
+  africastalking_sender_id?: string;
   is_enabled: boolean;
   created_at: string;
   updated_at: string;
@@ -1899,6 +1904,9 @@ export interface BrilioSmsConfigResponse {
   config: BrilioSmsConfig | null;
   liveGatewayConfigured: boolean;
   defaultSenderId: string;
+  brilioDocsUrl?: string;
+  africasTalkingConfigured?: boolean;
+  africasTalkingUsername?: string;
 }
 
 export interface BrilioResolvedRecipient {
@@ -1917,6 +1925,7 @@ export interface BrilioSmsCampaign {
   audience_source: BrilioAudienceSource;
   send_path: BrilioSendPath;
   sms_type: BrilioSmsType;
+  provider?: SmsProviderName;
   sender_id: string;
   message: string;
   contact_group_id: string | null;
@@ -1958,6 +1967,9 @@ export interface BrilioSmsStateResponse {
   recipients: BrilioSmsRecipientLog[];
   liveGatewayConfigured: boolean;
   defaultSenderId: string;
+  brilioDocsUrl?: string;
+  africasTalkingConfigured?: boolean;
+  africasTalkingUsername?: string;
 }
 
 export interface BrilioAudienceResolutionResponse {
@@ -1972,4 +1984,121 @@ export interface BrilioSendBulkResponse {
   transactionIds: string[];
   totalRecipients: number;
   costKes: string;
+  provider?: SmsProviderName;
+}
+
+export type SmsCreditMovementType = 'GRANT' | 'TOPUP' | 'DISPATCH' | 'ADJUSTMENT';
+
+export interface SmsCreditMovement {
+  id: string;
+  tenant_id: string;
+  type: SmsCreditMovementType;
+  title: string;
+  reason: string;
+  delta: number;
+  balance_after: number;
+  amount_kes?: number | null;
+  phone_number?: string | null;
+  reference?: string | null;
+  created_at: string;
+}
+
+export interface SmsCreditBalanceSummary {
+  totalAvailable: number;
+  freeTotal: number;
+  freeUsed: number;
+  freeRemaining: number;
+  boughtRemaining: number;
+  pricePerSmsKes: number;
+  hasActivePlan: boolean;
+  planName?: string | null;
+  movements: SmsCreditMovement[];
+}
+
+export interface SmsCreditTopupResponse {
+  summary: SmsCreditBalanceSummary;
+  movement: SmsCreditMovement;
+  messagesAdded: number;
+  amountKes: number;
+  phoneNumber: string;
+  reference: string;
+  mode: 'LIVE' | 'SIMULATION';
+}
+
+export type FeePlanStatus = 'ACTIVE' | 'DRAFT' | 'ARCHIVED';
+
+export type FeePlanPricingMode = 'UNIFORM' | 'PER_GRADE';
+
+export type FeeLetterLayoutId =
+  | 'classic_official'
+  | 'modern_clean'
+  | 'formal_ministry'
+  | 'compact'
+  | 'brand_banner'
+  | 'kenya_circular';
+
+export interface FeePlanLineItem {
+  key: string;
+  label: string;
+  required: boolean;
+  isCustom?: boolean;
+  color?: string;
+}
+
+export interface FeeLetterheadSettings {
+  schoolName: string;
+  postalAddress: string;
+  websiteOrEmail: string;
+  phone: string;
+  circularRefPrefix: string;
+  bankDetails: string;
+  mpesaPaybill: string;
+  signatoryName: string;
+  signatoryTitle: string;
+  footerNote: string;
+}
+
+export interface FeePlanLetterConfig {
+  defaultGradeId: string;
+  includedTermIds: string[];
+  layout: FeeLetterLayoutId;
+}
+
+export interface FeePlan {
+  id: string;
+  tenant_id: string;
+  academic_year_id: string;
+  academic_year_name: string;
+  name: string;
+  status: FeePlanStatus;
+  pricingMode: FeePlanPricingMode;
+  gradeIds: string[];
+  linkedClassroomIds: string[];
+  termIds: string[];
+  lineItems: FeePlanLineItem[];
+  termAmounts: Record<string, Record<string, number>>;
+  gradeTermAmounts?: Record<string, Record<string, Record<string, number>>>;
+  letterConfig: FeePlanLetterConfig;
+  billedBatchCount: number;
+  lastBilledAt: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface FeeBillingBatch {
+  id: string;
+  fee_plan_id: string;
+  academic_term_id: string;
+  academic_term_name: string;
+  classroom_ids: string[];
+  line_keys: string[];
+  per_student_amount: number;
+  invoice_count: number;
+  skipped_existing_count: number;
+  total_amount: number;
+  due_date: string;
+  status: 'DRAFT' | 'ISSUED';
+  note: string;
+  invoice_ids: string[];
+  created_at: string;
 }

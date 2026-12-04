@@ -11,8 +11,9 @@ import {
   FinanceAccessDenied,
   FinanceErrorCard,
   FinanceSummaryCard,
-  JournalEntryDetailDialog,
+  JournalEntryDetailPanel,
 } from '@/components/finance/FinanceShared';
+import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -70,7 +71,7 @@ export default function GeneralLedgerPage() {
   const [loading, setLoading] = useState(hasAccess);
   const [error, setError] = useState<string | null>(null);
 
-  const [activeTab, setActiveTab] = useState<'entries' | 'lines'>('entries');
+  const [activeTab, setActiveTab] = useState<'entries' | 'lines' | 'sources'>('entries');
   const [search, setSearch] = useState('');
   const [sourceFilter, setSourceFilter] = useState<'all' | JournalSourceType>('all');
   const [statusFilter, setStatusFilter] = useState<'all' | JournalEntryStatus>('all');
@@ -236,6 +237,24 @@ export default function GeneralLedgerPage() {
       creditTotal: scopedLines.reduce((sum, line) => sum + Number(line.credit ?? 0), 0),
     };
   }, [scopedEntries, lines]);
+
+  const sourceBreakdown = useMemo(() => {
+    return SOURCE_OPTIONS.map((source) => {
+      const matchingEntries = scopedEntries.filter((e) => e.source_type === source);
+      const volume = matchingEntries.reduce(
+        (sum, entry) =>
+          sum + (linesByEntry.get(entry.id) ?? []).reduce((s, l) => s + Number(l.debit ?? 0), 0),
+        0
+      );
+      return {
+        source,
+        label: JOURNAL_SOURCE_LABEL[source],
+        count: matchingEntries.length,
+        postedCount: matchingEntries.filter((e) => e.status === 'POSTED').length,
+        volume,
+      };
+    });
+  }, [scopedEntries, linesByEntry]);
 
   const entryExportColumns = useMemo<ExportColumn<JournalEntry>[]>(
     () => [
@@ -474,17 +493,70 @@ export default function GeneralLedgerPage() {
             </CardContent>
           </Card>
 
+          {selectedEntry ? (
+            <JournalEntryDetailPanel
+              entry={selectedEntry}
+              lines={selectedEntryLines}
+              accountMap={accountMap}
+              costCentreMap={costCentreMap}
+              periodMap={periodMap}
+              branchName={branchName}
+              currency={baseCurrency}
+              reversalEntry={
+                selectedEntry.reversed_by_entry_id
+                  ? entryMap.get(selectedEntry.reversed_by_entry_id) ?? null
+                  : null
+              }
+              onClose={() => setSelectedEntryId(null)}
+            />
+          ) : null}
+
           <Tabs
             value={activeTab}
-            onValueChange={(value) => setActiveTab(value as 'entries' | 'lines')}
+            onValueChange={(value) => setActiveTab(value as 'entries' | 'lines' | 'sources')}
             className="space-y-4"
           >
-            <TabsList>
+            <TabsList className="flex-wrap">
               <TabsTrigger value="entries">Journal entries ({filteredEntries.length})</TabsTrigger>
               <TabsTrigger value="lines">Ledger lines ({filteredLines.length})</TabsTrigger>
+              <TabsTrigger value="sources">Source summary</TabsTrigger>
             </TabsList>
 
-            <TabsContent value="entries">
+            <TabsContent value="entries" className="space-y-3">
+              <div
+                className="inline-flex flex-wrap items-center gap-1 rounded-lg border border-border bg-card p-1"
+                role="tablist"
+                aria-label="Journal entry status sub-tabs"
+              >
+                {(
+                  [
+                    { key: 'all', label: `All (${scopedEntries.length})` },
+                    { key: 'POSTED', label: `Posted (${summary.postedCount})` },
+                    { key: 'REVERSED', label: `Reversed (${summary.reversedCount})` },
+                  ] as const
+                ).map((sub) => (
+                  <button
+                    key={sub.key}
+                    type="button"
+                    role="tab"
+                    aria-selected={statusFilter === sub.key}
+                    onClick={() => {
+                      setStatusFilter(sub.key);
+                      entriesPagination.setPage(1);
+                      linesPagination.setPage(1);
+                    }}
+                    className={cn(
+                      'whitespace-nowrap rounded-md px-3 py-1 text-xs font-medium transition-colors',
+                      statusFilter === sub.key
+                        ? 'bg-forest font-semibold text-on-forest'
+                        : 'text-muted-foreground hover:text-foreground'
+                    )}
+                  >
+                    {sub.label}
+                  </button>
+                ))}
+              </div>
+
               {filteredEntries.length === 0 ? (
                 <EmptyState
                   title="No journal entries match these filters"
@@ -516,13 +588,23 @@ export default function GeneralLedgerPage() {
                               0
                             );
                             const period = periodMap.get(entry.period_id);
+                            const isSelected = selectedEntryId === entry.id;
                             return (
                               <tr
                                 key={entry.id}
-                                className="border-b border-border/60 transition-colors last:border-0 hover:bg-muted/50"
+                                className={cn(
+                                  'border-b border-border/60 transition-colors last:border-0 hover:bg-muted/50',
+                                  isSelected && 'bg-mint-soft/40'
+                                )}
                               >
                                 <td className="whitespace-nowrap px-4 py-3 font-mono text-xs font-medium text-foreground">
-                                  {entry.entry_no}
+                                  <button
+                                    type="button"
+                                    onClick={() => setSelectedEntryId(entry.id)}
+                                    className="font-mono text-xs font-medium text-primary underline-offset-4 hover:underline"
+                                  >
+                                    {entry.entry_no}
+                                  </button>
                                 </td>
                                 <td className="tabular whitespace-nowrap px-4 py-3 text-muted-foreground">
                                   {formatDate(entry.entry_date)}
@@ -671,25 +753,61 @@ export default function GeneralLedgerPage() {
                 </Card>
               )}
             </TabsContent>
+
+            <TabsContent value="sources">
+              <Card>
+                <CardContent className="p-0">
+                  <div className="w-full overflow-x-auto bg-card">
+                    <table className="w-full min-w-[480px] text-sm">
+                      <thead>
+                        <tr className="border-b border-border text-left text-xs uppercase tracking-[0.14em] text-muted-foreground">
+                          <th className="px-4 py-3 font-medium">Posting source</th>
+                          <th className="px-4 py-3 text-right font-medium">Total entries</th>
+                          <th className="px-4 py-3 text-right font-medium">Posted</th>
+                          <th className="px-4 py-3 text-right font-medium">Posted volume</th>
+                          <th className="px-4 py-3 text-right font-medium">Filter</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-border/60">
+                        {sourceBreakdown.map((item) => (
+                          <tr key={item.source} className="hover:bg-muted/40">
+                            <td className="px-4 py-3 font-medium text-foreground">{item.label}</td>
+                            <td className="tabular px-4 py-3 text-right text-muted-foreground">
+                              {item.count}
+                            </td>
+                            <td className="tabular px-4 py-3 text-right text-muted-foreground">
+                              {item.postedCount}
+                            </td>
+                            <td className="tabular px-4 py-3 text-right font-semibold text-foreground">
+                              {formatCurrency(item.volume, baseCurrency)}
+                            </td>
+                            <td className="px-4 py-2 text-right">
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                disabled={item.count === 0}
+                                onClick={() => {
+                                  setSourceFilter(item.source);
+                                  setActiveTab('entries');
+                                  entriesPagination.setPage(1);
+                                }}
+                                className="text-xs text-forest"
+                              >
+                                View entries
+                              </Button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </CardContent>
+              </Card>
+            </TabsContent>
           </Tabs>
         </>
       )}
-
-      <JournalEntryDetailDialog
-        entry={selectedEntry}
-        lines={selectedEntryLines}
-        accountMap={accountMap}
-        costCentreMap={costCentreMap}
-        periodMap={periodMap}
-        branchName={branchName}
-        currency={baseCurrency}
-        reversalEntry={
-          selectedEntry?.reversed_by_entry_id
-            ? entryMap.get(selectedEntry.reversed_by_entry_id) ?? null
-            : null
-        }
-        onClose={() => setSelectedEntryId(null)}
-      />
     </div>
   );
 }

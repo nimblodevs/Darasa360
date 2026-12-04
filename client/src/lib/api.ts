@@ -53,6 +53,7 @@ import type {
   BrilioSmsConfigResponse,
   BrilioSmsStateResponse,
   BrilioSmsType,
+  SmsProviderName,
   Classroom,
   CostCentre,
   Curriculum,
@@ -62,8 +63,11 @@ import type {
   AdminWalletListResponse,
   AdminParentDetailResponse,
   AdminParentListResponse,
+  FeeBillingBatch,
+  FeeLetterheadSettings,
   FeePayment,
   FeePaymentMethod,
+  FeePlan,
   FinanceAccountMapping,
   FinanceSettings,
   FiscalPeriod,
@@ -104,6 +108,8 @@ import type {
   SettleAllocationInput,
   SettleInvoicesResult,
   SettleableInvoice,
+  SmsCreditBalanceSummary,
+  SmsCreditTopupResponse,
   StripeCheckoutSessionResponse,
   StripeConnectAccountSessionResponse,
   StripeConnectedAccount,
@@ -2441,9 +2447,12 @@ export async function fetchBrilioSmsConfig(tenantId: string): Promise<BrilioSmsC
 
 export async function saveBrilioSmsConfig(payload: {
   tenantId: string;
+  provider?: SmsProviderName;
   senderId: string;
   defaultSmsType: BrilioSmsType;
   savedContactGroups: BrilioContactGroup[];
+  africastalkingUsername?: string;
+  africastalkingSenderId?: string;
   isEnabled: boolean;
 }): Promise<BrilioSmsConfigResponse> {
   return invokeEdge<BrilioSmsConfigResponse>('brilio-sms', {
@@ -2475,6 +2484,8 @@ export async function resolveBrilioSmsAudience(payload: {
 export async function sendBrilioBulkSms(payload: {
   tenantId: string;
   branchId?: string | null;
+  provider?: SmsProviderName;
+  africastalkingUsername?: string;
   campaignName?: string;
   audienceSource: BrilioAudienceSource;
   sendPath: BrilioSendPath;
@@ -2503,4 +2514,221 @@ export async function sendBrilioBulkSms(payload: {
     action: 'send_bulk',
     ...payload,
   });
+}
+
+export async function fetchSmsCreditSummary(
+  tenantId: string
+): Promise<SmsCreditBalanceSummary> {
+  return invokeEdge<SmsCreditBalanceSummary>('brilio-sms', {
+    action: 'credits_get',
+    tenantId,
+  });
+}
+
+export async function topUpSmsCreditsWithMpesa(payload: {
+  tenantId: string;
+  messagesCount: number;
+  phoneNumber: string;
+}): Promise<SmsCreditTopupResponse> {
+  return invokeEdge<SmsCreditTopupResponse>('brilio-sms', {
+    action: 'credits_topup',
+    ...payload,
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/* Fee plans & bulk term invoice generation                            */
+/* ------------------------------------------------------------------ */
+
+export async function saveTenantFeePlansState(input: {
+  tenant: import('@/types/types').Tenant;
+  feePlans: FeePlan[];
+  feeLetterhead?: FeeLetterheadSettings;
+  feeBillingBatches?: FeeBillingBatch[];
+  auditSummary?: string;
+}): Promise<void> {
+  const currentSettings = (input.tenant.settings ?? {}) as Record<string, unknown>;
+  const nextSettings: Record<string, unknown> = {
+    ...currentSettings,
+    feePlans: input.feePlans,
+    ...(input.feeLetterhead ? { feeLetterhead: input.feeLetterhead } : {}),
+    ...(input.feeBillingBatches ? { feeBillingBatches: input.feeBillingBatches } : {}),
+  };
+  await updateTenant(input.tenant.id, { settings: nextSettings });
+  await logAudit({
+    action: 'UPDATE',
+    entity_type: 'FeePlanConfig',
+    entity_id: input.tenant.id,
+    new_values: {
+      summary: input.auditSummary ?? 'Updated fee plans configuration',
+      planCount: input.feePlans.length,
+    },
+  });
+}
+
+export async function bulkGenerateTermInvoices(input: {
+  tenant: import('@/types/types').Tenant;
+  plan: FeePlan;
+  term: AcademicTerm;
+  classrooms: Classroom[];
+  enrollments: Enrollment[];
+  students: import('@/types/types').Student[];
+  selectedClassroomIds: string[];
+  selectedLineKeys: string[];
+  dueDate: string;
+  status: 'DRAFT' | 'ISSUED';
+  note: string;
+  currency: string;
+  existingPlans: FeePlan[];
+  existingBatches: FeeBillingBatch[];
+}): Promise<{
+  createdCount: number;
+  skippedExistingCount: number;
+  totalAmount: number;
+  batch: FeeBillingBatch;
+  updatedPlans: FeePlan[];
+  updatedBatches: FeeBillingBatch[];
+}> {
+  const existingInvoices = await fetchInvoices();
+  const alreadyBilledStudentIds = new Set<string>();
+
+  const existingMatchingBatches = input.existingBatches.filter(
+    (b) => b.fee_plan_id === input.plan.id && b.academic_term_id === input.term.id
+  );
+  const matchingBatchInvoiceIds = new Set(
+    existingMatchingBatches.flatMap((b) => b.invoice_ids)
+  );
+  for (const inv of existingInvoices) {
+    if (inv.status !== 'VOID' && matchingBatchInvoiceIds.has(inv.id)) {
+      alreadyBilledStudentIds.add(inv.student_id);
+    }
+  }
+
+  const classMap = new Map(input.classrooms.map((c) => [c.id, c]));
+  const studentMap = new Map(input.students.map((s) => [s.id, s]));
+  const selectedClassSet = new Set(input.selectedClassroomIds);
+
+  const activeEnrollments = input.enrollments.filter(
+    (enr) =>
+      enr.is_active &&
+      enr.classroom_id &&
+      selectedClassSet.has(enr.classroom_id) &&
+      (!enr.academic_year_id || enr.academic_year_id === input.plan.academic_year_id)
+  );
+
+  // Fallback: if no year-matched enrollments, check active enrollments in selected classes
+  const scopedEnrollments =
+    activeEnrollments.length > 0
+      ? activeEnrollments
+      : input.enrollments.filter(
+          (enr) => enr.is_active && enr.classroom_id && selectedClassSet.has(enr.classroom_id)
+        );
+
+  const seenStudent = new Set<string>();
+  const targets: Array<{ studentId: string; branchId: string; gradeLevelId: string }> = [];
+  let skippedExistingCount = 0;
+
+  for (const enr of scopedEnrollments) {
+    if (seenStudent.has(enr.student_id)) continue;
+    seenStudent.add(enr.student_id);
+    const stu = studentMap.get(enr.student_id);
+    if (!stu || (stu.status !== 'ACTIVE' && stu.status !== 'APPLICANT')) continue;
+    if (alreadyBilledStudentIds.has(enr.student_id)) {
+      skippedExistingCount += 1;
+      continue;
+    }
+    const cls = enr.classroom_id ? classMap.get(enr.classroom_id) : undefined;
+    targets.push({
+      studentId: enr.student_id,
+      branchId: stu.branch_id || cls?.branch_id || enr.branch_id,
+      gradeLevelId: enr.grade_level_id || cls?.grade_level_id || '',
+    });
+  }
+
+  const lineAmountForGrade = (gradeLevelId: string): number => {
+    const source =
+      input.plan.pricingMode === 'PER_GRADE' &&
+      gradeLevelId &&
+      input.plan.gradeTermAmounts?.[gradeLevelId]
+        ? input.plan.gradeTermAmounts[gradeLevelId]
+        : input.plan.termAmounts;
+    return input.selectedLineKeys.reduce(
+      (sum, key) => sum + Number(source[key]?.[input.term.id] ?? 0),
+      0
+    );
+  };
+
+  const createdInvoiceIds: string[] = [];
+  let totalAmount = 0;
+  let perStudentSample = 0;
+
+  for (const target of targets) {
+    const amount = lineAmountForGrade(target.gradeLevelId);
+    if (amount <= 0) continue;
+    if (perStudentSample === 0) perStudentSample = amount;
+    const invNumber = await nextInvoiceNumber();
+    const id = crypto.randomUUID();
+    await createInvoice({
+      id,
+      tenant_id: input.tenant.id,
+      branch_id: target.branchId,
+      student_id: target.studentId,
+      invoice_number: invNumber,
+      currency: input.currency,
+      total_amount: amount,
+      paid_amount: 0,
+      status: input.status,
+      due_date: input.dueDate,
+    });
+    createdInvoiceIds.push(id);
+    totalAmount += amount;
+  }
+
+  const nowIso = new Date().toISOString();
+  const batch: FeeBillingBatch = {
+    id: crypto.randomUUID(),
+    fee_plan_id: input.plan.id,
+    academic_term_id: input.term.id,
+    academic_term_name: input.term.name,
+    classroom_ids: input.selectedClassroomIds,
+    line_keys: input.selectedLineKeys,
+    per_student_amount: perStudentSample || lineAmountForGrade(input.plan.gradeIds[0] ?? ''),
+    invoice_count: createdInvoiceIds.length,
+    skipped_existing_count: skippedExistingCount,
+    total_amount: totalAmount,
+    due_date: input.dueDate,
+    status: input.status,
+    note: input.note.trim(),
+    invoice_ids: createdInvoiceIds,
+    created_at: nowIso,
+  };
+
+  const updatedPlans = input.existingPlans.map((p) =>
+    p.id === input.plan.id
+      ? {
+          ...p,
+          billedBatchCount: p.billedBatchCount + (createdInvoiceIds.length > 0 ? 1 : 0),
+          lastBilledAt: createdInvoiceIds.length > 0 ? nowIso : p.lastBilledAt,
+          updated_at: nowIso,
+        }
+      : p
+  );
+  const updatedBatches =
+    createdInvoiceIds.length > 0 ? [batch, ...input.existingBatches] : input.existingBatches;
+
+  await saveTenantFeePlansState({
+    tenant: input.tenant,
+    feePlans: updatedPlans,
+    feeBillingBatches: updatedBatches,
+    auditSummary: `Generated ${createdInvoiceIds.length} term invoices for ${input.plan.name} (${input.term.name})`,
+  });
+
+  return {
+    createdCount: createdInvoiceIds.length,
+    skippedExistingCount,
+    totalAmount,
+    batch,
+    updatedPlans,
+    updatedBatches,
+  };
 }

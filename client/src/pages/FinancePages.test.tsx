@@ -29,6 +29,7 @@ const mocks = vi.hoisted(() => ({
   fetchFinanceSettings: vi.fn(),
   fetchFinanceAccountMappings: vi.fn(),
   fetchProfiles: vi.fn(),
+  recordPayment: vi.fn(),
 }));
 
 vi.mock('@/contexts/WorkspaceContext', () => ({
@@ -51,6 +52,7 @@ vi.mock('@/lib/api', () => ({
   fetchFinanceSettings: mocks.fetchFinanceSettings,
   fetchFinanceAccountMappings: mocks.fetchFinanceAccountMappings,
   fetchProfiles: mocks.fetchProfiles,
+  recordPayment: mocks.recordPayment,
 }));
 
 import FeePaymentsPage from './FeePaymentsPage';
@@ -316,7 +318,7 @@ describe('Finance module pages', () => {
     expect(mocks.fetchJournalEntries).not.toHaveBeenCalled();
   });
 
-  it('renders FeePaymentsPage and opens the linked journal entry modal', async () => {
+  it('renders FeePaymentsPage, channel sub-tabs, and inline linked journal inspector', async () => {
     const user = userEvent.setup();
     render(
       <MemoryRouter>
@@ -328,12 +330,13 @@ describe('Finance module pages', () => {
     expect(screen.getByText('MPESA-9041K')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'JRN-00000002' }));
-    const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByText('M-Pesa Clearing')).toBeInTheDocument();
-    expect(within(dialog).getByText('Reduce fees receivable')).toBeInTheDocument();
+    const inspector = await screen.findByRole('region', { name: /Journal entry JRN-00000002/i });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(within(inspector).getByText('M-Pesa Clearing')).toBeInTheDocument();
+    expect(within(inspector).getByText('Reduce fees receivable')).toBeInTheDocument();
   });
 
-  it('renders GeneralLedgerPage entries and switches to the Ledger lines tab', async () => {
+  it('renders GeneralLedgerPage entries, status sub-tabs, and switches to the Ledger lines tab', async () => {
     const user = userEvent.setup();
     render(
       <MemoryRouter>
@@ -349,7 +352,7 @@ describe('Finance module pages', () => {
     expect(screen.getByText('Fees income')).toBeInTheDocument();
   });
 
-  it('computes trial balance on ChartOfAccountsPage and filters by account type', async () => {
+  it('computes trial balance on ChartOfAccountsPage, filters by sub-tab, and opens inline account activity', async () => {
     const user = userEvent.setup();
     render(
       <MemoryRouter>
@@ -366,11 +369,17 @@ describe('Finance module pages', () => {
     expect(screen.queryByText('M-Pesa Clearing')).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'View activity for 4000 Fees Income' }));
-    const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByText('4000 · Fees Income')).toBeInTheDocument();
+    const inspector = await screen.findByRole('region', {
+      name: /Account activity 4000 Fees Income/i,
+    });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(within(inspector).getByText('4000 · Fees Income')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('tab', { name: /Trial balance statement/i }));
+    expect(await screen.findByText('Asset accounts')).toBeInTheDocument();
   });
 
-  it('renders FinanceSetupPage tabs for periods, cost centres, and mappings', async () => {
+  it('renders FinanceSetupPage two-tier tabs for periods, cost centres, mappings, and channels', async () => {
     const user = userEvent.setup();
     render(
       <MemoryRouter>
@@ -388,5 +397,10 @@ describe('Finance module pages', () => {
     await user.click(screen.getByRole('tab', { name: 'Account mappings' }));
     expect(await screen.findByText('FEE_RECEIVABLE')).toBeInTheDocument();
     expect(screen.getByText('Fees Receivable')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('tab', { name: 'Payment channels' }));
+    expect(
+      await screen.findByRole('tab', { name: /Payouts & Stripe Connect/i })
+    ).toBeInTheDocument();
   });
 });
