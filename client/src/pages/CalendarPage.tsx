@@ -1,7 +1,6 @@
 import {
   ArrowUpRight,
   CalendarDays,
-  CalendarPlus,
   CalendarRange,
   Check,
   Layers,
@@ -14,6 +13,12 @@ import type { FormEvent } from 'react';
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
+import {
+  AcademicTermModal,
+  AcademicYearModal,
+  type TermFormValues,
+  type YearFormValues,
+} from '@/components/calendar/CalendarModals';
 import { EmptyState, LoadingBlock } from '@/components/common/EmptyState';
 import { PageHeader, SectionHeading } from '@/components/common/PageHeader';
 import { StatusBadge } from '@/components/common/StatusBadge';
@@ -21,10 +26,7 @@ import { TablePagination } from '@/components/common/TablePagination';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { ConfirmationDialog } from '@/components/ui/confirmation-dialog';
-import { DatePicker } from '@/components/ui/date-picker';
-import { FloatingInput } from '@/components/ui/floating-input';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import {
   Select,
   SelectContent,
@@ -53,24 +55,10 @@ import { formatDate } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import type { AcademicTerm, AcademicYear, Enrollment, SchoolCalendarEvent } from '@/types/types';
 
-type CalendarPrimaryTab = 'all' | 'years' | 'terms' | 'create';
-type CreateKind = 'year' | 'term';
+type CalendarPrimaryTab = 'all' | 'years' | 'terms';
 
-interface YearForm {
-  name: string;
-  start_date: string;
-  end_date: string;
-}
-
-interface TermForm {
-  academic_year_id: string;
-  name: string;
-  start_date: string;
-  end_date: string;
-}
-
-const EMPTY_YEAR_FORM: YearForm = { name: '', start_date: '', end_date: '' };
-const EMPTY_TERM_FORM: TermForm = { academic_year_id: '', name: '', start_date: '', end_date: '' };
+const EMPTY_YEAR_FORM: YearFormValues = { name: '', start_date: '', end_date: '' };
+const EMPTY_TERM_FORM: TermFormValues = { academic_year_id: '', name: '', start_date: '', end_date: '' };
 
 type DeleteTarget = { kind: 'year' | 'term'; id: string; name: string };
 
@@ -95,13 +83,9 @@ export default function CalendarPage() {
   const kindParam = searchParams.get('kind');
 
   const [activeTab, setActiveTabState] = useState<CalendarPrimaryTab>(() => {
-    if (tabParam === 'years' || tabParam === 'terms' || tabParam === 'create') return tabParam;
+    if (tabParam === 'years' || tabParam === 'terms') return tabParam;
     return 'all';
   });
-  const [createKind, setCreateKind] = useState<CreateKind>(() =>
-    kindParam === 'term' ? 'term' : 'year'
-  );
-  const [returnTab, setReturnTab] = useState<'all' | 'years' | 'terms'>('all');
 
   const setActiveTab = (next: CalendarPrimaryTab) => {
     setActiveTabState(next);
@@ -111,6 +95,7 @@ export default function CalendarPage() {
       nextParams.delete('kind');
     } else {
       nextParams.set('tab', next);
+      nextParams.delete('kind');
     }
     setSearchParams(nextParams, { replace: true });
   };
@@ -125,12 +110,14 @@ export default function CalendarPage() {
   const [termYearFilter, setTermYearFilter] = useState<string>('all');
   const [termSearch, setTermSearch] = useState<string>('');
 
+  const [yearModalOpen, setYearModalOpen] = useState(false);
   const [editingYear, setEditingYear] = useState<AcademicYear | null>(null);
-  const [yearForm, setYearForm] = useState<YearForm>(EMPTY_YEAR_FORM);
+  const [yearForm, setYearForm] = useState<YearFormValues>(EMPTY_YEAR_FORM);
   const [yearSaving, setYearSaving] = useState(false);
 
+  const [termModalOpen, setTermModalOpen] = useState(false);
   const [editingTerm, setEditingTerm] = useState<AcademicTerm | null>(null);
-  const [termForm, setTermForm] = useState<TermForm>(EMPTY_TERM_FORM);
+  const [termForm, setTermForm] = useState<TermFormValues>(EMPTY_TERM_FORM);
   const [termSaving, setTermSaving] = useState(false);
 
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
@@ -236,25 +223,15 @@ export default function CalendarPage() {
   /* ----------------------------- academic years ---------------------------- */
 
   const openCreateYear = () => {
-    if (activeTab !== 'create') {
-      setReturnTab(activeTab);
-    }
     setEditingYear(null);
-    setEditingTerm(null);
     setYearForm(EMPTY_YEAR_FORM);
-    setCreateKind('year');
-    setActiveTab('create');
+    setYearModalOpen(true);
   };
 
   const openEditYear = (year: AcademicYear) => {
-    if (activeTab !== 'create') {
-      setReturnTab(activeTab);
-    }
     setEditingYear(year);
-    setEditingTerm(null);
     setYearForm({ name: year.name, start_date: year.start_date, end_date: year.end_date });
-    setCreateKind('year');
-    setActiveTab('create');
+    setYearModalOpen(true);
   };
 
   const submitYear = async (event: FormEvent<HTMLFormElement>) => {
@@ -319,7 +296,7 @@ export default function CalendarPage() {
       }
       setEditingYear(null);
       setYearForm(EMPTY_YEAR_FORM);
-      setActiveTab(returnTab);
+      setYearModalOpen(false);
       await load();
     } catch (error) {
       toast.error(errorMessage(error, 'Unable to save the academic year.'));
@@ -351,34 +328,24 @@ export default function CalendarPage() {
   /* -------------------------------- terms --------------------------------- */
 
   const openCreateTerm = (presetYearId?: string) => {
-    if (activeTab !== 'create') {
-      setReturnTab(activeTab);
-    }
     const targetYearId = presetYearId ?? currentYear?.id ?? years[0]?.id ?? '';
     setEditingTerm(null);
-    setEditingYear(null);
     setTermForm({
       ...EMPTY_TERM_FORM,
       academic_year_id: targetYearId,
     });
-    setCreateKind('term');
-    setActiveTab('create');
+    setTermModalOpen(true);
   };
 
   const openEditTerm = (term: AcademicTerm) => {
-    if (activeTab !== 'create') {
-      setReturnTab(activeTab);
-    }
     setEditingTerm(term);
-    setEditingYear(null);
     setTermForm({
       academic_year_id: term.academic_year_id,
       name: term.name,
       start_date: term.start_date,
       end_date: term.end_date,
     });
-    setCreateKind('term');
-    setActiveTab('create');
+    setTermModalOpen(true);
   };
 
   const submitTerm = async (event: FormEvent<HTMLFormElement>) => {
@@ -463,7 +430,7 @@ export default function CalendarPage() {
       }
       setEditingTerm(null);
       setTermForm(EMPTY_TERM_FORM);
-      setActiveTab(returnTab);
+      setTermModalOpen(false);
       await load();
     } catch (error) {
       toast.error(errorMessage(error, 'Unable to save the term.'));
@@ -492,13 +459,23 @@ export default function CalendarPage() {
     }
   };
 
-  const cancelCreateWorkspace = () => {
-    setEditingYear(null);
-    setEditingTerm(null);
-    setYearForm(EMPTY_YEAR_FORM);
-    setTermForm(EMPTY_TERM_FORM);
-    setActiveTab(returnTab);
-  };
+  useEffect(() => {
+    if (loading || tabParam !== 'create') return;
+    if (kindParam === 'term' && years.length > 0) {
+      const targetYearId = currentYear?.id ?? years[0]?.id ?? '';
+      setEditingTerm(null);
+      setTermForm({ ...EMPTY_TERM_FORM, academic_year_id: targetYearId });
+      setTermModalOpen(true);
+    } else {
+      setEditingYear(null);
+      setYearForm(EMPTY_YEAR_FORM);
+      setYearModalOpen(true);
+    }
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.delete('tab');
+    nextParams.delete('kind');
+    setSearchParams(nextParams, { replace: true });
+  }, [loading, tabParam, kindParam, years, currentYear, searchParams, setSearchParams]);
 
   /* -------------------------------- delete -------------------------------- */
 
@@ -734,254 +711,8 @@ export default function CalendarPage() {
           >
             Terms ({terms.length})
           </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'create'}
-            onClick={() => {
-              if (activeTab !== 'create') {
-                openCreateYear();
-              }
-            }}
-            className={cn(
-              'inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors',
-              activeTab === 'create'
-                ? 'bg-forest text-on-forest'
-                : 'text-muted-foreground hover:bg-soft hover:text-foreground'
-            )}
-          >
-            <CalendarPlus className="h-3.5 w-3.5" />
-            {editingYear
-              ? `Edit year: ${editingYear.name}`
-              : editingTerm
-                ? `Edit term: ${editingTerm.name}`
-                : 'Create'}
-          </button>
         </div>
       </div>
-
-      {/* --------------------------- inline create / edit --------------------------- */}
-      {activeTab === 'create' ? (
-        <Card className="paper-surface" role="region" aria-label="Academic calendar create workspace">
-          <CardHeader className="space-y-4 border-b border-border/60 pb-4">
-            <SectionHeading
-              title={
-                createKind === 'year'
-                  ? editingYear
-                    ? `Edit academic year · ${editingYear.name}`
-                    : 'New academic year'
-                  : editingTerm
-                    ? `Edit term · ${editingTerm.name}`
-                    : 'New teaching term'
-              }
-              description={
-                createKind === 'year'
-                  ? 'Academic years frame the terms, enrollments and reporting periods for the institution.'
-                  : 'Terms sit inside an academic year and define the active teaching period.'
-              }
-              actions={
-                <Button type="button" variant="outline" size="sm" onClick={cancelCreateWorkspace}>
-                  Back to calendar
-                </Button>
-              }
-            />
-
-            {!editingYear && !editingTerm ? (
-              <div
-                role="tablist"
-                aria-label="Choose calendar record type to create"
-                className="inline-flex w-fit items-center gap-1 rounded-lg border border-border bg-soft/60 p-1"
-              >
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={createKind === 'year'}
-                  onClick={() => setCreateKind('year')}
-                  className={cn(
-                    'whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-semibold transition-colors',
-                    createKind === 'year'
-                      ? 'bg-surface text-foreground shadow-xs'
-                      : 'text-muted-foreground hover:text-foreground'
-                  )}
-                >
-                  Academic year
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={createKind === 'term'}
-                  onClick={() => {
-                    if (!termForm.academic_year_id) {
-                      setTermForm((prev) => ({
-                        ...prev,
-                        academic_year_id: currentYear?.id ?? years[0]?.id ?? '',
-                      }));
-                    }
-                    setCreateKind('term');
-                  }}
-                  disabled={years.length === 0}
-                  className={cn(
-                    'whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-semibold transition-colors disabled:opacity-50',
-                    createKind === 'term'
-                      ? 'bg-surface text-foreground shadow-xs'
-                      : 'text-muted-foreground hover:text-foreground'
-                  )}
-                >
-                  Teaching term
-                </button>
-              </div>
-            ) : null}
-          </CardHeader>
-
-          <CardContent className="grid grid-cols-1 gap-6 p-5 lg:grid-cols-[minmax(0,1fr)_320px]">
-            {createKind === 'year' ? (
-              <form onSubmit={submitYear} className="space-y-4">
-                <FloatingInput
-                  id="year-name"
-                  label="Name"
-                  value={yearForm.name}
-                  onChange={(event) =>
-                    setYearForm((prev) => ({ ...prev, name: event.target.value }))
-                  }
-                />
-                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                  <DatePicker
-                    label="Start date"
-                    value={yearForm.start_date}
-                    onChange={(value) =>
-                      setYearForm((prev) => ({ ...prev, start_date: value }))
-                    }
-                    maxDate={yearForm.end_date || undefined}
-                    compact
-                    floatingLabel
-                  />
-                  <DatePicker
-                    label="End date"
-                    value={yearForm.end_date}
-                    onChange={(value) =>
-                      setYearForm((prev) => ({ ...prev, end_date: value }))
-                    }
-                    minDate={yearForm.start_date || undefined}
-                    compact
-                    floatingLabel
-                    calendarAlignment="right"
-                  />
-                </div>
-                <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border/70 pt-4">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={cancelCreateWorkspace}
-                    disabled={yearSaving}
-                  >
-                    Cancel
-                  </Button>
-                  <Button type="submit" size="sm" disabled={yearSaving}>
-                    {yearSaving ? 'Saving…' : editingYear ? 'Save changes' : 'Create year'}
-                  </Button>
-                </div>
-              </form>
-            ) : (
-              <form onSubmit={submitTerm} className="space-y-4">
-                <div className="space-y-2">
-                  <Label htmlFor="term-year">Academic year</Label>
-                  <Select
-                    value={termForm.academic_year_id}
-                    onValueChange={(value) =>
-                      setTermForm((prev) => ({ ...prev, academic_year_id: value }))
-                    }
-                  >
-                    <SelectTrigger id="term-year" className="px-3">
-                      <SelectValue placeholder="Select an academic year" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {years.map((year) => (
-                        <SelectItem key={year.id} value={year.id}>
-                          {year.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  {termForm.academic_year_id && yearById.get(termForm.academic_year_id) ? (
-                    <p className="text-xs text-muted-foreground tabular-nums">
-                      Year window:{' '}
-                      {formatDate(yearById.get(termForm.academic_year_id)!.start_date)} —{' '}
-                      {formatDate(yearById.get(termForm.academic_year_id)!.end_date)}
-                    </p>
-                  ) : null}
-                </div>
-                <FloatingInput
-                  id="term-name"
-                  label="Name"
-                  value={termForm.name}
-                  onChange={(event) =>
-                    setTermForm((prev) => ({ ...prev, name: event.target.value }))
-                  }
-                />
-                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                  <DatePicker
-                    label="Start date"
-                    value={termForm.start_date}
-                    onChange={(value) =>
-                      setTermForm((prev) => ({ ...prev, start_date: value }))
-                    }
-                    maxDate={termForm.end_date || undefined}
-                    compact
-                    floatingLabel
-                  />
-                  <DatePicker
-                    label="End date"
-                    value={termForm.end_date}
-                    onChange={(value) =>
-                      setTermForm((prev) => ({ ...prev, end_date: value }))
-                    }
-                    minDate={termForm.start_date || undefined}
-                    compact
-                    floatingLabel
-                    calendarAlignment="right"
-                  />
-                </div>
-                <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border/70 pt-4">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={cancelCreateWorkspace}
-                    disabled={termSaving}
-                  >
-                    Cancel
-                  </Button>
-                  <Button type="submit" size="sm" disabled={termSaving}>
-                    {termSaving ? 'Saving…' : editingTerm ? 'Save changes' : 'Create term'}
-                  </Button>
-                </div>
-              </form>
-            )}
-
-            <aside className="flex flex-col gap-3 rounded-xl border border-border/80 bg-soft/35 p-4 text-xs">
-              <p className="font-semibold uppercase tracking-[0.14em] text-muted-foreground">
-                {createKind === 'year' ? 'Academic year setup' : 'Teaching term setup'}
-              </p>
-              <p className="leading-5 text-muted-foreground">
-                {createKind === 'year'
-                  ? 'Creating a new academic year leaves your current active year untouched until you click Set current on the new row.'
-                  : 'Terms inherit the selected academic year and automatically appear in Schedule & events, Fee plans, and Enrollments.'}
-              </p>
-              {createKind === 'term' && termForm.start_date && termForm.end_date ? (
-                <div className="rounded-lg border border-border bg-surface p-3">
-                  <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
-                    Term duration
-                  </p>
-                  <p className="mt-1 text-base font-semibold text-foreground tabular-nums">
-                    {formatTermWeeks(termForm.start_date, termForm.end_date)}
-                  </p>
-                </div>
-              ) : null}
-            </aside>
-          </CardContent>
-        </Card>
-      ) : null}
 
       {/* ------------------------------ academic years ------------------------------ */}
       {showYearsCard ? (
@@ -1349,6 +1080,40 @@ export default function CalendarPage() {
           </CardContent>
         </Card>
       ) : null}
+
+      <AcademicYearModal
+        open={yearModalOpen}
+        onOpenChange={(open) => {
+          setYearModalOpen(open);
+          if (!open) {
+            setEditingYear(null);
+            setYearForm(EMPTY_YEAR_FORM);
+          }
+        }}
+        editingYear={editingYear}
+        form={yearForm}
+        onChange={setYearForm}
+        saving={yearSaving}
+        onSubmit={submitYear}
+      />
+
+      <AcademicTermModal
+        open={termModalOpen}
+        onOpenChange={(open) => {
+          setTermModalOpen(open);
+          if (!open) {
+            setEditingTerm(null);
+            setTermForm(EMPTY_TERM_FORM);
+          }
+        }}
+        editingTerm={editingTerm}
+        years={years}
+        yearById={yearById}
+        form={termForm}
+        onChange={setTermForm}
+        saving={termSaving}
+        onSubmit={submitTerm}
+      />
 
       {/* ----------------------------- delete confirm ----------------------------- */}
       {deleteTarget !== null ? (

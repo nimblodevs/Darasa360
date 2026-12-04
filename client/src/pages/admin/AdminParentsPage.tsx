@@ -5,6 +5,7 @@ import { MessageSquareText, Plus, Search } from 'lucide-react';
 import { toast } from 'sonner';
 import { EmptyState, LoadingBlock } from '@/components/common/EmptyState';
 import { PageHeader } from '@/components/common/PageHeader';
+import { PendingApprovalGuardNotice } from '@/components/common/PendingApprovalBanner';
 import { TablePagination } from '@/components/common/TablePagination';
 import { MoneyDisplay } from '@/components/wallets/MoneyDisplay';
 import { WalletAccessDenied } from '@/components/wallets/WalletAccessDenied';
@@ -37,10 +38,13 @@ import { createGuardianProfile, fetchAdminParents } from '@/lib/api';
 import { getParErrorMessage } from '@/lib/par-errors';
 import { parKeys } from '@/lib/par-keys';
 import { hasParPermission } from '@/lib/par-permissions';
+import { getTenantApprovalGate } from '@/lib/school-approvals';
 
 export default function AdminParentsPage() {
   const queryClient = useQueryClient();
   const { guardian, isPlatformAdmin, isAdmin, can, canPar, tenant } = useWorkspace();
+  const approvalGate = getTenantApprovalGate(tenant);
+  const parentLoginsBlocked = !approvalGate.canPerform('CREATE_PARENT_LOGINS');
 
   const canReadAll = canPar
     ? canPar('PAR_READ_ALL')
@@ -91,8 +95,16 @@ export default function AdminParentsPage() {
   });
 
   const createMutation = useMutation({
-    mutationFn: () =>
-      createGuardianProfile({
+    mutationFn: () => {
+      if (parentLoginsBlocked) {
+        return Promise.reject(
+          new Error(
+            approvalGate.blockReason('CREATE_PARENT_LOGINS') ??
+              'Creating parent portal logins is disabled until school approval.'
+          )
+        );
+      }
+      return createGuardianProfile({
         firstName,
         lastName,
         phone,
@@ -100,7 +112,8 @@ export default function AdminParentsPage() {
         occupation: occupation.trim() || null,
         employer: employer.trim() || null,
         address: address.trim() || null,
-      }),
+      });
+    },
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: parKeys.all });
       setCreateOpen(false);
@@ -167,7 +180,7 @@ export default function AdminParentsPage() {
               </Link>
             </Button>
             {canCreate ? (
-              <Button size="sm" onClick={() => setCreateOpen(true)}>
+              <Button size="sm" onClick={() => setCreateOpen(true)} disabled={parentLoginsBlocked}>
                 <Plus className="h-4 w-4" />
                 New parent
               </Button>
@@ -175,6 +188,8 @@ export default function AdminParentsPage() {
           </div>
         }
       />
+
+      <PendingApprovalGuardNotice action="CREATE_PARENT_LOGINS" />
 
       <Card className="rounded-2xl border-border/80 bg-card shadow-xs">
         <CardHeader className="border-b border-border/60 px-5 py-4">
@@ -211,7 +226,7 @@ export default function AdminParentsPage() {
           description="No guardian records match your search query."
           action={
             canCreate ? (
-              <Button size="sm" onClick={() => setCreateOpen(true)}>
+              <Button size="sm" onClick={() => setCreateOpen(true)} disabled={parentLoginsBlocked}>
                 <Plus className="h-4 w-4" />
                 Add parent profile
               </Button>

@@ -14,6 +14,7 @@ interface SchoolDocumentsStepProps {
   documents: Record<string, SchoolDocumentRecord>;
   setDocuments: Dispatch<SetStateAction<Record<string, SchoolDocumentRecord>>>;
   requiredError?: string;
+  onPreviewDocument?: (doc: SchoolDocumentRecord) => void;
 }
 
 const SLOT_ICONS: Record<string, typeof FileCheck2> = {
@@ -33,6 +34,7 @@ export function SchoolDocumentsStep({
   documents,
   setDocuments,
   requiredError,
+  onPreviewDocument,
 }: SchoolDocumentsStepProps) {
   const location = useLocation();
   const [fileErrors, setFileErrors] = useState<Record<string, string>>({});
@@ -165,21 +167,35 @@ export function SchoolDocumentsStep({
 
                 <div className="flex w-full shrink-0 items-center gap-2 sm:w-auto">
                   {uploaded?.url ? (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="h-9 shrink-0 px-2.5 text-xs whitespace-nowrap"
-                      asChild
-                    >
-                      <Link
-                        to="/documents/preview"
-                        state={{ document: uploaded, backgroundLocation: location }}
+                    onPreviewDocument ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-9 shrink-0 px-2.5 text-xs whitespace-nowrap"
                         aria-label={`Preview ${slot.label}`}
+                        onClick={() => onPreviewDocument(uploaded)}
                       >
                         <Eye className="size-3.5" />
                         Preview
-                      </Link>
-                    </Button>
+                      </Button>
+                    ) : (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="h-9 shrink-0 px-2.5 text-xs whitespace-nowrap"
+                        asChild
+                      >
+                        <Link
+                          to="/documents/preview"
+                          state={{ document: uploaded, backgroundLocation: location }}
+                          aria-label={`Preview ${slot.label}`}
+                        >
+                          <Eye className="size-3.5" />
+                          Preview
+                        </Link>
+                      </Button>
+                    )
                   ) : null}
 
                   <label

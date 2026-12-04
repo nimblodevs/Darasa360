@@ -4,6 +4,7 @@ import NotFoundPage from './pages/NotFoundPage';
 import LoginPage from './pages/LoginPage';
 import ResetPasswordPage from './pages/ResetPasswordPage';
 import DemoStatusPage from './pages/DemoStatusPage';
+import SchoolRegistrationPage from './pages/SchoolRegistrationPage';
 import DashboardPage from './pages/DashboardPage';
 import OrganizationPage from './pages/OrganizationPage';
 import OnboardSchoolPage from './pages/OnboardSchoolPage';
@@ -68,6 +69,7 @@ export const routes: RouteConfig[] = [
   { name: 'Login', path: '/login', element: <LoginPage />, public: true },
   { name: 'Reset Password', path: '/reset-password', element: <ResetPasswordPage />, public: true },
   { name: 'Demo Status', path: '/demo/status', element: <DemoStatusPage />, public: true },
+  { name: 'School Registration', path: '/register', element: <SchoolRegistrationPage />, public: true },
   { name: 'Dashboard', path: '/', element: <DashboardPage /> },
   { name: 'Overview', path: '/overview', element: <DashboardPage />, visible: false },
   { name: 'Organization', path: '/organization', element: <OrganizationPage /> },

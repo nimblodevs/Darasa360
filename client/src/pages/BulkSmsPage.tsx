@@ -20,6 +20,7 @@ import {
 import { toast } from 'sonner';
 import { EmptyState, LoadingBlock } from '@/components/common/EmptyState';
 import { PageHeader } from '@/components/common/PageHeader';
+import { PendingApprovalGuardNotice } from '@/components/common/PendingApprovalBanner';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -54,6 +55,7 @@ import {
   sendBrilioBulkSms,
 } from '@/lib/api';
 import { formatCurrency, formatDateTime } from '@/lib/format';
+import { getTenantApprovalGate } from '@/lib/school-approvals';
 import type {
   BrilioAudienceSource,
   BrilioCampaignStatus,
@@ -173,6 +175,9 @@ export default function BulkSmsPage() {
     can('communications') ||
     can('organization') ||
     can('finance');
+
+  const approvalGate = useMemo(() => getTenantApprovalGate(tenant), [tenant]);
+  const smsBlocked = !approvalGate.canPerform('SEND_PARENT_MESSAGES');
 
   const initialAudienceParam = searchParams.get('audience') as BrilioAudienceSource | null;
   const initialAudience: BrilioAudienceSource =
@@ -415,6 +420,13 @@ export default function BulkSmsPage() {
 
   const handleSendCampaign = async () => {
     if (!tenant) return;
+    if (smsBlocked) {
+      toast.error(
+        approvalGate.blockReason('SEND_PARENT_MESSAGES') ??
+          'Parent messaging is disabled until your school registration is approved.'
+      );
+      return;
+    }
     if (!message.trim()) {
       toast.error('Please enter the SMS message body.');
       return;
@@ -593,6 +605,8 @@ export default function BulkSmsPage() {
           </div>
         }
       />
+
+      <PendingApprovalGuardNotice action="SEND_PARENT_MESSAGES" />
 
       {loading ? (
         <LoadingBlock label="Loading Brilio Bulk SMS workspace" />
@@ -1111,7 +1125,7 @@ export default function BulkSmsPage() {
                       <Button
                         type="button"
                         onClick={() => void handleSendCampaign()}
-                        disabled={sending}
+                        disabled={sending || smsBlocked}
                       >
                         <Send className="mr-1.5 h-4 w-4" />
                         {sending

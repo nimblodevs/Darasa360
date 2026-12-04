@@ -13,6 +13,7 @@ import {
   Sun,
   Undo2,
 } from 'lucide-react';
+import { NotificationBell } from '@/components/common/NotificationBell';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -324,6 +325,7 @@ export function Navbar() {
       >
         {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
       </Button>
+      <NotificationBell />
       <UserMenu />
     </header>
   );

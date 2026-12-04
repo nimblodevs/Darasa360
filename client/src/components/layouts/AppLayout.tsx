@@ -1,4 +1,5 @@
 import { Outlet, useLocation } from 'react-router-dom';
+import { PendingApprovalBanner } from '@/components/common/PendingApprovalBanner';
 import { useAuth } from '@/contexts/AuthContext';
 import { useWorkspace } from '@/contexts/WorkspaceContext';
 import { Footer } from '@/layout/Footer';
@@ -22,6 +23,10 @@ function NoAccessNotice() {
 export function AppLayout() {
   const { permissions, guardian, tenant, homeTenantId, switchSchool } = useWorkspace();
   const location = useLocation();
+  const backgroundPathname = (
+    location.state as { backgroundLocation?: { pathname?: string } } | null
+  )?.backgroundLocation?.pathname;
+  const routeKeyPath = backgroundPathname ?? location.pathname;
   const isAway = Boolean(tenant && tenant.id !== homeTenantId);
 
   return (
@@ -30,6 +35,7 @@ export function AppLayout() {
 
       <div className="flex min-w-0 flex-1 flex-col">
         <Navbar />
+        <PendingApprovalBanner />
 
         {isAway ? (
           <div className="flex items-center gap-2 border-b border-primary/20 bg-primary/5 px-4 py-1.5 text-xs text-foreground md:px-6 print:hidden">
@@ -47,11 +53,18 @@ export function AppLayout() {
           </div>
         ) : null}
 
-        <main className="mx-auto w-full max-w-7xl min-w-0 flex-1 px-4 py-6 md:px-8 md:py-8">
+        <main
+          className={`mx-auto w-full min-w-0 flex-1 px-4 py-6 md:px-8 md:py-8 ${
+            location.pathname.startsWith('/admin/demo-requests') ||
+            location.pathname.startsWith('/admin/school-approvals')
+              ? 'max-w-[1680px]'
+              : 'max-w-7xl'
+          }`}
+        >
           {permissions.length === 0 && !guardian ? (
             <NoAccessNotice />
           ) : (
-            <div key={`${location.pathname}:${tenant?.id ?? 'none'}`} className="scroll-reveal">
+            <div key={`${routeKeyPath}:${tenant?.id ?? 'none'}`} className="scroll-reveal">
               <Outlet />
             </div>
           )}

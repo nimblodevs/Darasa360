@@ -41,7 +41,7 @@ import {
   formatNumber,
   outstanding,
 } from '@/lib/format';
-import { listSchoolApprovals } from '@/lib/school-approvals';
+import { isPendingApprovalStatus, listSchoolApprovals } from '@/lib/school-approvals';
 import type {
   AcademicTerm,
   AcademicYear,
@@ -912,15 +912,15 @@ export function SystemUserDashboardPage({
 
     if (resolvedRole === 'SUPER_ADMIN') {
       const approvals = listSchoolApprovals();
-      const pendingApprovals = approvals.filter(
-        (item) =>
-          item.status === 'PENDING_APPROVAL' ||
-          item.status === 'UNDER_REVIEW' ||
-          item.status === 'CHANGES_REQUESTED'
+      const pendingApprovals = approvals.filter((item) =>
+        isPendingApprovalStatus(item.status)
       ).length;
       const demos = listDemoRequests();
       const openDemos = demos.filter(
-        (item) => item.status === 'PENDING' || item.status === 'UNDER_REVIEW'
+        (item) =>
+          item.status === 'PENDING' ||
+          item.status === 'DEMO_SCHEDULED' ||
+          item.status === 'CONTACTED'
       ).length;
       const totalSchools = schools.length > 0 ? schools.length : tenant ? 1 : 0;
 

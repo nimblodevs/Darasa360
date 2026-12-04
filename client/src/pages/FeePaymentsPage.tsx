@@ -15,6 +15,7 @@ import {
 import { toast } from 'sonner';
 import { EmptyState, LoadingBlock } from '@/components/common/EmptyState';
 import { ExportButton } from '@/components/common/ExportButton';
+import { PendingApprovalGuardNotice } from '@/components/common/PendingApprovalBanner';
 import { TablePagination } from '@/components/common/TablePagination';
 import { FinanceCycleHeader } from '@/components/finance/FinanceCycleHeader';
 import {
@@ -60,6 +61,7 @@ import {
   INVOICE_STATUS_LABEL,
   outstanding,
 } from '@/lib/format';
+import { getTenantApprovalGate } from '@/lib/school-approvals';
 import { cn } from '@/lib/utils';
 import type {
   Account,
@@ -88,6 +90,8 @@ export default function FeePaymentsPage() {
   const [searchParams] = useSearchParams();
   const { tenant, can, currentBranchId, scopedBranches, branchName } = useWorkspace();
   const hasAccess = can('finance');
+  const approvalGate = useMemo(() => getTenantApprovalGate(tenant), [tenant]);
+  const paymentsBlocked = !approvalGate.canPerform('COLLECT_PAYMENTS');
 
   const [payments, setPayments] = useState<FeePayment[]>([]);
   const [invoices, setInvoices] = useState<Invoice[]>([]);
@@ -366,6 +370,13 @@ export default function FeePaymentsPage() {
 
   const handleRecordPayment = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (paymentsBlocked) {
+      toast.error(
+        approvalGate.blockReason('COLLECT_PAYMENTS') ??
+          'Collecting payments is disabled until your school verification passes approval.'
+      );
+      return;
+    }
     if (!selectedRecordInvoice) {
       toast.error('Select an open invoice to apply this receipt.');
       return;
@@ -484,7 +495,7 @@ export default function FeePaymentsPage() {
               type="button"
               size="sm"
               onClick={openRecordTab}
-              disabled={loading || payableInvoices.length === 0}
+              disabled={loading || payableInvoices.length === 0 || paymentsBlocked}
               className="whitespace-nowrap bg-forest text-on-forest hover:bg-forest-dark"
             >
               <Plus className="h-4 w-4" />
@@ -542,6 +553,8 @@ export default function FeePaymentsPage() {
           </div>
         }
       />
+
+      <PendingApprovalGuardNotice action="COLLECT_PAYMENTS" />
 
       {loading ? (
         <LoadingBlock label="Loading fee payments" />
@@ -694,7 +707,7 @@ export default function FeePaymentsPage() {
                     <Button
                       type="submit"
                       size="sm"
-                      disabled={recording || !selectedRecordInvoice}
+                      disabled={recording || !selectedRecordInvoice || paymentsBlocked}
                       className="bg-forest text-on-forest hover:bg-forest-dark"
                     >
                       {recording ? 'Recording…' : 'Record payment'}

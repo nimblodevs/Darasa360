@@ -1,6 +1,6 @@
 import { cn } from '@/lib/utils';
 
-export type BadgeTone = 'neutral' | 'positive' | 'caution' | 'critical' | 'ink';
+export type BadgeTone = 'neutral' | 'positive' | 'caution' | 'critical' | 'ink' | 'info';
 
 const TONE_CLASS: Record<BadgeTone, string> = {
   neutral: 'border-border bg-muted/80 text-muted-foreground',
@@ -8,6 +8,7 @@ const TONE_CLASS: Record<BadgeTone, string> = {
   caution: 'border-amber-500/25 bg-amber-500/10 text-amber-700 dark:text-amber-400',
   critical: 'border-rose-500/25 bg-rose-500/10 text-rose-700 dark:text-rose-400',
   ink: 'border-primary/25 bg-primary/10 text-primary',
+  info: 'border-sky-500/25 bg-sky-500/10 text-sky-700 dark:text-sky-400',
 };
 
 const MARK_CLASS: Record<BadgeTone, string> = {
@@ -16,6 +17,7 @@ const MARK_CLASS: Record<BadgeTone, string> = {
   caution: 'bg-amber-500',
   critical: 'bg-rose-500',
   ink: 'bg-primary',
+  info: 'bg-sky-500',
 };
 
 export function StatusBadge({

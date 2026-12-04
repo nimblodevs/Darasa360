@@ -35,6 +35,7 @@ import { fetchSchoolDirectory, logAudit, updateTenant } from '@/lib/api';
 import { formatDate, TENANT_STATUS_LABEL } from '@/lib/format';
 import {
   getSchoolApprovalByTenantId,
+  isApprovedOrActiveStatus,
   SCHOOL_APPROVAL_STATUS_LABEL,
   SCHOOL_APPROVAL_STATUS_TONE,
 } from '@/lib/school-approvals';
@@ -368,7 +369,9 @@ export default function SchoolsPage() {
                         const isActive = entry.school_status === 'ACTIVE';
                         const isBusy = openingSchoolId === entry.school_id;
                         const approval = getSchoolApprovalByTenantId(entry.school_id);
-                        const awaitingApproval = Boolean(approval && approval.status !== 'APPROVED');
+                        const awaitingApproval = Boolean(
+                          approval && !isApprovedOrActiveStatus(approval.status)
+                        );
                         return (
                           <tr
                             key={entry.school_id}

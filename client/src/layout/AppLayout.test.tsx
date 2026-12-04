@@ -68,7 +68,29 @@ describe('AppLayout with Sidebar, Navbar, and Footer', () => {
     expect(sidebar.className).toContain('top-0');
     expect(sidebar.className).toContain('h-screen');
 
+    const alertButton = screen.getByRole('button', { name: /system alerts/i });
+    expect(alertButton).toBeInTheDocument();
+    await user.click(alertButton);
+    expect(screen.getByRole('dialog', { name: /system alerts/i })).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+
     await user.click(screen.getByRole('button', { name: 'Switch to dark mode' }));
     expect(document.documentElement.getAttribute('data-theme')).toBe('dark');
+  });
+
+  it('expands main container width on /admin/demo-requests', () => {
+    render(
+      <MemoryRouter initialEntries={['/admin/demo-requests']}>
+        <Routes>
+          <Route element={<AppLayout />}>
+            <Route path="/admin/demo-requests" element={<div>Demo Requests Content</div>} />
+          </Route>
+        </Routes>
+      </MemoryRouter>
+    );
+
+    const main = screen.getByRole('main');
+    expect(main.className).toContain('max-w-[1680px]');
+    expect(main.className).not.toContain('max-w-7xl');
   });
 });

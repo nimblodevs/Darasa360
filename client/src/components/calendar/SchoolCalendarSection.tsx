@@ -1,9 +1,9 @@
 import {
   CalendarDays,
-  CalendarPlus,
   ChevronLeft,
   ChevronRight,
   Clock,
+  Expand,
   ListFilter,
   MapPin,
   Pencil,
@@ -12,17 +12,19 @@ import {
   Trash2,
 } from 'lucide-react';
 import type { FormEvent } from 'react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
+import {
+  DayScheduleModal,
+  type EventFormValues,
+  SchoolEventDetailModal,
+  SchoolEventFormModal,
+} from '@/components/calendar/CalendarModals';
 import { EmptyState } from '@/components/common/EmptyState';
-import { SectionHeading } from '@/components/common/PageHeader';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { ConfirmationDialog } from '@/components/ui/confirmation-dialog';
-import { DatePicker } from '@/components/ui/date-picker';
-import { FloatingInput } from '@/components/ui/floating-input';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import {
   Select,
   SelectContent,
@@ -30,7 +32,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { Textarea } from '@/components/ui/textarea';
 import { formatDate } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import type {
@@ -40,7 +41,7 @@ import type {
   SchoolCalendarEventType,
 } from '@/types/types';
 
-export type CalendarSectionTab = 'schedule' | 'events' | 'create';
+export type CalendarSectionTab = 'schedule' | 'events';
 
 interface SchoolCalendarSectionProps {
   events: SchoolCalendarEvent[];
@@ -53,21 +54,10 @@ interface SchoolCalendarSectionProps {
   onSelectDate: (isoDate: string) => void;
   activeTab?: CalendarSectionTab;
   onTabChange?: (tab: CalendarSectionTab) => void;
+  createModalTrigger?: number;
   onCreateEvent: (payload: Partial<SchoolCalendarEvent>) => Promise<void>;
   onUpdateEvent: (id: string, patch: Partial<SchoolCalendarEvent>) => Promise<void>;
   onDeleteEvent: (id: string) => Promise<void>;
-}
-
-interface EventFormState {
-  title: string;
-  event_type: SchoolCalendarEventType;
-  start_date: string;
-  end_date: string;
-  academic_year_id: string;
-  academic_term_id: string;
-  location: string;
-  description: string;
-  is_all_day: boolean;
 }
 
 const WEEKDAY_LABELS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -191,7 +181,7 @@ function buildMonthGrid(monthKey: string): CalendarDayCell[] {
   return cells;
 }
 
-const EMPTY_FORM: EventFormState = {
+const EMPTY_FORM: EventFormValues = {
   title: '',
   event_type: 'EVENT',
   start_date: '',
@@ -214,6 +204,7 @@ export function SchoolCalendarSection({
   onSelectDate,
   activeTab: controlledTab,
   onTabChange,
+  createModalTrigger = 0,
   onCreateEvent,
   onUpdateEvent,
   onDeleteEvent,
@@ -234,9 +225,11 @@ export function SchoolCalendarSection({
   const [listSearch, setListSearch] = useState('');
   const [listTermFilter, setListTermFilter] = useState<string>('ALL');
 
+  const [formModalOpen, setFormModalOpen] = useState(false);
   const [editingEvent, setEditingEvent] = useState<SchoolCalendarEvent | null>(null);
-  const [returnTab, setReturnTab] = useState<'schedule' | 'events'>('schedule');
-  const [form, setForm] = useState<EventFormState>(() => {
+  const [inspectedEvent, setInspectedEvent] = useState<SchoolCalendarEvent | null>(null);
+  const [dayModalDate, setDayModalDate] = useState<string | null>(null);
+  const [form, setForm] = useState<EventFormValues>(() => {
     const matchingTerm = terms.find((t) => t.start_date <= selectedDate && t.end_date >= selectedDate);
     const defaultYearId =
       matchingTerm?.academic_year_id ?? years.find((y) => y.is_current)?.id ?? years[0]?.id ?? '';
@@ -358,13 +351,12 @@ export function SchoolCalendarSection({
       .slice(0, 6);
   }, [filteredEvents, monthKey]);
 
-  const openCreateWorkspace = (dateIso?: string, fromTab?: 'schedule' | 'events') => {
+  const openCreateModal = (dateIso?: string) => {
     const targetDate = dateIso || selectedDate || todayIso;
     const matchingTerm = terms.find((t) => t.start_date <= targetDate && t.end_date >= targetDate);
     const defaultYearId =
       matchingTerm?.academic_year_id ?? years.find((y) => y.is_current)?.id ?? years[0]?.id ?? '';
     setEditingEvent(null);
-    setReturnTab(fromTab ?? (activeTab === 'events' ? 'events' : 'schedule'));
     setForm({
       ...EMPTY_FORM,
       start_date: targetDate,
@@ -372,12 +364,11 @@ export function SchoolCalendarSection({
       academic_year_id: defaultYearId,
       academic_term_id: matchingTerm?.id ?? '',
     });
-    setActiveTab('create');
+    setFormModalOpen(true);
   };
 
-  const openEditWorkspace = (ev: SchoolCalendarEvent, fromTab?: 'schedule' | 'events') => {
+  const openEditModal = (ev: SchoolCalendarEvent) => {
     setEditingEvent(ev);
-    setReturnTab(fromTab ?? (activeTab === 'events' ? 'events' : 'schedule'));
     setForm({
       title: ev.title,
       event_type: ev.event_type,
@@ -389,13 +380,14 @@ export function SchoolCalendarSection({
       description: ev.description ?? '',
       is_all_day: ev.is_all_day,
     });
-    setActiveTab('create');
+    setFormModalOpen(true);
   };
 
-  const cancelCreateOrEdit = () => {
-    setEditingEvent(null);
-    setActiveTab(returnTab);
-  };
+  useEffect(() => {
+    if (createModalTrigger <= 0 || !canManage) return;
+    openCreateModal(selectedDate);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [createModalTrigger]);
 
   const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -442,7 +434,7 @@ export function SchoolCalendarSection({
       });
       onMonthChange(form.start_date.slice(0, 7));
       onSelectDate(form.start_date);
-      setActiveTab(returnTab);
+      setFormModalOpen(false);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Unable to save calendar event.');
     } finally {
@@ -456,6 +448,9 @@ export function SchoolCalendarSection({
     try {
       await onDeleteEvent(deleteTarget.id);
       toast.success('Event removed from calendar.');
+      if (inspectedEvent?.id === deleteTarget.id) {
+        setInspectedEvent(null);
+      }
       setDeleteTarget(null);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Unable to delete calendar event.');
@@ -464,13 +459,22 @@ export function SchoolCalendarSection({
     }
   };
 
-  const previewMeta = EVENT_TYPE_META[form.event_type] ?? EVENT_TYPE_META.EVENT;
-  const previewDayCount = getInclusiveDayCount(form.start_date, form.end_date);
-  const previewTerm = form.academic_term_id
-    ? termById.get(form.academic_term_id) ?? null
-    : form.start_date
-      ? terms.find((t) => t.start_date <= form.start_date && t.end_date >= form.start_date) ?? null
-      : null;
+  const dayModalEvents = useMemo(() => {
+    if (!dayModalDate) return [];
+    return filteredEvents.filter(
+      (ev) => ev.start_date <= dayModalDate && (ev.end_date || ev.start_date) >= dayModalDate
+    );
+  }, [dayModalDate, filteredEvents]);
+
+  const dayModalTerm = useMemo(() => {
+    if (!dayModalDate) return null;
+    return terms.find((t) => t.start_date <= dayModalDate && t.end_date >= dayModalDate) ?? null;
+  }, [dayModalDate, terms]);
+
+  const dayModalTermMarkers = useMemo(() => {
+    if (!dayModalDate) return [];
+    return termMarkersByDate.get(dayModalDate) ?? [];
+  }, [dayModalDate, termMarkersByDate]);
 
   return (
     <Card className="paper-surface">
@@ -511,60 +515,37 @@ export function SchoolCalendarSection({
               <ListFilter className="h-3.5 w-3.5" />
               All events ({events.length})
             </button>
-            {canManage ? (
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeTab === 'create'}
-                onClick={() => {
-                  if (activeTab !== 'create') {
-                    openCreateWorkspace(selectedDate);
-                  }
-                }}
-                className={cn(
-                  'inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors',
-                  activeTab === 'create'
-                    ? 'bg-forest text-on-forest'
-                    : 'text-muted-foreground hover:bg-surface hover:text-foreground'
-                )}
-              >
-                <CalendarPlus className="h-3.5 w-3.5" />
-                {editingEvent ? `Edit: ${editingEvent.title}` : 'Create event'}
-              </button>
-            ) : null}
           </div>
 
-          {activeTab !== 'create' ? (
-            <div className="flex flex-wrap items-center gap-2">
-              {activeTab === 'schedule' &&
-                termShortcuts.map((term) => (
-                  <button
-                    key={term.id}
-                    type="button"
-                    onClick={() => {
-                      onMonthChange(term.start_date.slice(0, 7));
-                      onSelectDate(term.start_date);
-                    }}
-                    className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg border border-border bg-soft/60 px-2.5 text-xs font-medium text-deep transition-colors hover:bg-soft"
-                  >
-                    <span>{term.name}</span>
-                    <span className="text-muted-foreground tabular-nums">
-                      · {formatShortTermDate(term.start_date)}
-                    </span>
-                  </button>
-                ))}
-              {canManage ? (
-                <Button
-                  size="sm"
-                  onClick={() => openCreateWorkspace(selectedDate)}
-                  className="whitespace-nowrap"
+          <div className="flex flex-wrap items-center gap-2">
+            {activeTab === 'schedule' &&
+              termShortcuts.map((term) => (
+                <button
+                  key={term.id}
+                  type="button"
+                  onClick={() => {
+                    onMonthChange(term.start_date.slice(0, 7));
+                    onSelectDate(term.start_date);
+                  }}
+                  className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg border border-border bg-soft/60 px-2.5 text-xs font-medium text-deep transition-colors hover:bg-soft"
                 >
-                  <Plus className="h-4 w-4" />
-                  Add event
-                </Button>
-              ) : null}
-            </div>
-          ) : null}
+                  <span>{term.name}</span>
+                  <span className="text-muted-foreground tabular-nums">
+                    · {formatShortTermDate(term.start_date)}
+                  </span>
+                </button>
+              ))}
+            {canManage ? (
+              <Button
+                size="sm"
+                onClick={() => openCreateModal(selectedDate)}
+                className="whitespace-nowrap"
+              >
+                <Plus className="h-4 w-4" />
+                Add event
+              </Button>
+            ) : null}
+          </div>
         </div>
 
         {activeTab === 'schedule' ? (
@@ -640,7 +621,7 @@ export function SchoolCalendarSection({
               })}
             </div>
           </div>
-        ) : activeTab === 'events' ? (
+        ) : (
           <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
             <div className="flex flex-wrap items-center gap-2">
               <div className="relative">
@@ -704,16 +685,6 @@ export function SchoolCalendarSection({
               })}
             </div>
           </div>
-        ) : (
-          <SectionHeading
-            title={editingEvent ? `Edit event · ${editingEvent.title}` : 'Create school event'}
-            description="Publish assemblies, gazetted holidays, mid-term breaks, or examination periods onto the monthly schedule."
-            actions={
-              <Button type="button" variant="outline" size="sm" onClick={cancelCreateOrEdit}>
-                Back to {returnTab === 'events' ? 'events list' : 'monthly schedule'}
-              </Button>
-            }
-          />
         )}
       </CardHeader>
 
@@ -737,14 +708,13 @@ export function SchoolCalendarSection({
                 const isToday = cell.iso === todayIso;
 
                 return (
-                  <button
+                  <div
                     key={cell.iso}
-                    type="button"
+                    role="gridcell"
+                    aria-selected={isSelected}
                     onClick={() => onSelectDate(cell.iso)}
-                    aria-label={`${formatDate(cell.iso)}${dayEvents.length ? `, ${dayEvents.length} events` : ''}`}
-                    aria-pressed={isSelected}
                     className={cn(
-                      'group flex min-h-[84px] flex-col items-stretch justify-between rounded-lg border p-1.5 text-left transition-colors focus-visible:ring-2 focus-visible:ring-forest focus-visible:outline-none',
+                      'group flex min-h-[84px] cursor-pointer flex-col items-stretch justify-between rounded-lg border p-1.5 text-left transition-colors',
                       cell.inCurrentMonth
                         ? 'border-border/80 bg-surface hover:border-forest/50'
                         : 'border-border/40 bg-soft/30 text-muted-foreground/70 hover:bg-soft/50',
@@ -752,18 +722,25 @@ export function SchoolCalendarSection({
                     )}
                   >
                     <div className="flex items-center justify-between">
-                      <span
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onSelectDate(cell.iso);
+                        }}
+                        aria-label={`${formatDate(cell.iso)}${dayEvents.length ? `, ${dayEvents.length} events` : ''}`}
+                        aria-pressed={isSelected}
                         className={cn(
-                          'inline-flex h-6 w-6 items-center justify-center rounded-md text-xs font-semibold tabular-nums',
+                          'inline-flex h-6 w-6 items-center justify-center rounded-md text-xs font-semibold tabular-nums focus-visible:ring-2 focus-visible:ring-forest focus-visible:outline-none',
                           isToday
                             ? 'bg-forest text-on-forest'
                             : cell.inCurrentMonth
-                              ? 'text-foreground'
-                              : 'text-muted-foreground'
+                              ? 'text-foreground hover:bg-soft'
+                              : 'text-muted-foreground hover:bg-soft'
                         )}
                       >
                         {cell.dayNumber}
-                      </span>
+                      </button>
                       {termMarkers.length > 0 ? (
                         <span
                           title={termMarkers.join(' · ')}
@@ -784,24 +761,38 @@ export function SchoolCalendarSection({
                       {dayEvents.slice(0, 2).map((ev) => {
                         const meta = EVENT_TYPE_META[ev.event_type] ?? EVENT_TYPE_META.EVENT;
                         return (
-                          <div
+                          <button
                             key={ev.id}
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onSelectDate(cell.iso);
+                              setInspectedEvent(ev);
+                            }}
                             className={cn(
-                              'truncate rounded px-1 py-0.5 text-[10px] font-medium',
+                              'block w-full truncate rounded px-1 py-0.5 text-left text-[10px] font-medium transition-opacity hover:opacity-85 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-forest',
                               meta.chipClass
                             )}
                           >
                             {ev.title}
-                          </div>
+                          </button>
                         );
                       })}
                       {dayEvents.length > 2 ? (
-                        <div className="px-1 text-[10px] font-medium text-muted-foreground tabular-nums">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onSelectDate(cell.iso);
+                            setDayModalDate(cell.iso);
+                          }}
+                          className="px-1 text-left text-[10px] font-semibold text-forest tabular-nums hover:underline focus-visible:outline-none"
+                        >
                           +{dayEvents.length - 2} more
-                        </div>
+                        </button>
                       ) : null}
                     </div>
-                  </button>
+                  </div>
                 );
               })}
             </div>
@@ -821,18 +812,32 @@ export function SchoolCalendarSection({
                   {selectedDayTerm ? `Within ${selectedDayTerm.name}` : 'Outside active teaching term'}
                 </p>
               </div>
-              {canManage ? (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="shrink-0 whitespace-nowrap"
-                  onClick={() => openCreateWorkspace(selectedDate, 'schedule')}
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  Add
-                </Button>
-              ) : null}
+              <div className="flex shrink-0 items-center gap-1">
+                {selectedDayEvents.length > 0 ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="h-8 w-8"
+                    aria-label="Expand day schedule"
+                    onClick={() => setDayModalDate(selectedDate)}
+                  >
+                    <Expand className="h-3.5 w-3.5" />
+                  </Button>
+                ) : null}
+                {canManage ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="shrink-0 whitespace-nowrap"
+                    onClick={() => openCreateModal(selectedDate)}
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    Add
+                  </Button>
+                ) : null}
+              </div>
             </div>
 
             <div className="space-y-2.5">
@@ -863,7 +868,13 @@ export function SchoolCalendarSection({
                             <span className={cn('h-1.5 w-1.5 rounded-full', meta.dotClass)} />
                             {meta.shortLabel}
                           </span>
-                          <h5 className="mt-1 text-sm font-semibold text-foreground">{ev.title}</h5>
+                          <button
+                            type="button"
+                            onClick={() => setInspectedEvent(ev)}
+                            className="mt-1 block text-left text-sm font-semibold text-foreground transition-colors hover:text-forest"
+                          >
+                            {ev.title}
+                          </button>
                         </div>
                         {canManage ? (
                           <div className="flex shrink-0 items-center gap-1">
@@ -873,7 +884,7 @@ export function SchoolCalendarSection({
                               size="icon"
                               className="h-7 w-7"
                               aria-label={`Edit ${ev.title}`}
-                              onClick={() => openEditWorkspace(ev, 'schedule')}
+                              onClick={() => openEditModal(ev)}
                             >
                               <Pencil className="h-3.5 w-3.5" />
                             </Button>
@@ -946,7 +957,7 @@ export function SchoolCalendarSection({
             </div>
           </aside>
         </CardContent>
-      ) : activeTab === 'events' ? (
+      ) : (
         <CardContent className="p-0">
           {registerEvents.length === 0 ? (
             <div className="p-6">
@@ -977,7 +988,7 @@ export function SchoolCalendarSection({
                       <Button
                         type="button"
                         size="sm"
-                        onClick={() => openCreateWorkspace(selectedDate, 'events')}
+                        onClick={() => openCreateModal(selectedDate)}
                       >
                         <Plus className="h-4 w-4" />
                         Create event
@@ -1010,11 +1021,7 @@ export function SchoolCalendarSection({
                         <td className="px-5 py-3">
                           <button
                             type="button"
-                            onClick={() => {
-                              onMonthChange(ev.start_date.slice(0, 7));
-                              onSelectDate(ev.start_date);
-                              setActiveTab('schedule');
-                            }}
+                            onClick={() => setInspectedEvent(ev)}
                             className="text-left font-medium text-foreground hover:text-forest"
                           >
                             {ev.title}
@@ -1062,7 +1069,7 @@ export function SchoolCalendarSection({
                                   type="button"
                                   variant="ghost"
                                   size="sm"
-                                  onClick={() => openEditWorkspace(ev, 'events')}
+                                  onClick={() => openEditModal(ev)}
                                 >
                                   <Pencil className="h-4 w-4" />
                                   Edit
@@ -1084,13 +1091,9 @@ export function SchoolCalendarSection({
                                 type="button"
                                 variant="ghost"
                                 size="sm"
-                                onClick={() => {
-                                  onMonthChange(ev.start_date.slice(0, 7));
-                                  onSelectDate(ev.start_date);
-                                  setActiveTab('schedule');
-                                }}
+                                onClick={() => setInspectedEvent(ev)}
                               >
-                                View day
+                                View details
                               </Button>
                             )}
                           </div>
@@ -1103,244 +1106,68 @@ export function SchoolCalendarSection({
             </div>
           )}
         </CardContent>
-      ) : (
-        <CardContent
-          role="region"
-          aria-label="Calendar event workspace"
-          className="grid grid-cols-1 gap-6 p-5 lg:grid-cols-[minmax(0,1fr)_320px]"
-        >
-          <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
-            <FloatingInput
-              id="cal-event-title"
-              label="Event title"
-              value={form.title}
-              onChange={(e) => setForm((prev) => ({ ...prev, title: e.target.value }))}
-            />
-
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-              <div className="space-y-1.5">
-                <Label htmlFor="cal-event-type">Event type</Label>
-                <Select
-                  value={form.event_type}
-                  onValueChange={(value) =>
-                    setForm((prev) => ({ ...prev, event_type: value as SchoolCalendarEventType }))
-                  }
-                >
-                  <SelectTrigger id="cal-event-type" className="px-3">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="EVENT">School event</SelectItem>
-                    <SelectItem value="HOLIDAY">Gazetted holiday</SelectItem>
-                    <SelectItem value="MID_TERM_BREAK">Mid-term break</SelectItem>
-                    <SelectItem value="EXAM">Examination</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-
-              <div className="space-y-1.5">
-                <Label htmlFor="cal-event-year">Academic year</Label>
-                <Select
-                  value={form.academic_year_id || 'none'}
-                  onValueChange={(value) =>
-                    setForm((prev) => ({
-                      ...prev,
-                      academic_year_id: value === 'none' ? '' : value,
-                    }))
-                  }
-                >
-                  <SelectTrigger id="cal-event-year" className="px-3">
-                    <SelectValue placeholder="Optional" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="none">Unassigned year</SelectItem>
-                    {years.map((year) => (
-                      <SelectItem key={year.id} value={year.id}>
-                        {year.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-
-              <div className="space-y-1.5">
-                <Label htmlFor="cal-event-term">Linked term (optional)</Label>
-                <Select
-                  value={form.academic_term_id || 'none'}
-                  onValueChange={(value) => {
-                    const nextTermId = value === 'none' ? '' : value;
-                    const pickedTerm = nextTermId ? termById.get(nextTermId) : null;
-                    setForm((prev) => ({
-                      ...prev,
-                      academic_term_id: nextTermId,
-                      academic_year_id: pickedTerm?.academic_year_id ?? prev.academic_year_id,
-                    }));
-                  }}
-                >
-                  <SelectTrigger id="cal-event-term" className="px-3">
-                    <SelectValue placeholder="No specific term" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="none">No specific term</SelectItem>
-                    {terms.map((term) => {
-                      const yrName = yearById.get(term.academic_year_id)?.name;
-                      return (
-                        <SelectItem key={term.id} value={term.id}>
-                          {yrName ? `${term.name} (${yrName})` : term.name}
-                        </SelectItem>
-                      );
-                    })}
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-              <DatePicker
-                label="Start date"
-                value={form.start_date}
-                onChange={(value) =>
-                  setForm((prev) => ({
-                    ...prev,
-                    start_date: value,
-                    end_date: prev.end_date && prev.end_date < value ? value : prev.end_date || value,
-                  }))
-                }
-                compact
-                floatingLabel
-              />
-              <DatePicker
-                label="End date"
-                value={form.end_date}
-                minDate={form.start_date || undefined}
-                onChange={(value) => setForm((prev) => ({ ...prev, end_date: value }))}
-                compact
-                floatingLabel
-                calendarAlignment="right"
-              />
-            </div>
-
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-              <FloatingInput
-                id="cal-event-location"
-                label="Location or venue (optional)"
-                value={form.location}
-                onChange={(e) => setForm((prev) => ({ ...prev, location: e.target.value }))}
-              />
-
-              <label
-                htmlFor="cal-event-all-day"
-                className="flex cursor-pointer items-center justify-between rounded-lg border border-border bg-soft/35 px-3.5 py-2.5 text-sm"
-              >
-                <div>
-                  <span className="font-medium text-foreground">Full-day calendar block</span>
-                  <p className="text-xs text-muted-foreground">Marks the full school day</p>
-                </div>
-                <input
-                  id="cal-event-all-day"
-                  type="checkbox"
-                  checked={form.is_all_day}
-                  onChange={(e) =>
-                    setForm((prev) => ({ ...prev, is_all_day: e.target.checked }))
-                  }
-                  className="h-4 w-4 accent-forest"
-                />
-              </label>
-            </div>
-
-            <div className="space-y-1.5">
-              <Label htmlFor="cal-event-description">Notes (optional)</Label>
-              <Textarea
-                id="cal-event-description"
-                rows={3}
-                value={form.description}
-                onChange={(e) => setForm((prev) => ({ ...prev, description: e.target.value }))}
-                placeholder="Audience details, schedule times, or preparation instructions..."
-              />
-            </div>
-
-            <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border/70 pt-4">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={cancelCreateOrEdit}
-                disabled={saving}
-              >
-                Cancel
-              </Button>
-              <Button type="submit" size="sm" disabled={saving}>
-                {saving ? 'Saving…' : editingEvent ? 'Save event' : 'Create event'}
-              </Button>
-            </div>
-          </form>
-
-          {/* ---------------------------- live preview card ---------------------------- */}
-          <aside className="flex flex-col gap-4 rounded-xl border border-border/80 bg-soft/35 p-4">
-            <div className="border-b border-border/70 pb-3">
-              <p className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">
-                Schedule preview
-              </p>
-              <h4 className="mt-1 text-sm font-semibold text-foreground">
-                How this appears on the monthly grid
-              </h4>
-            </div>
-
-            <div className="space-y-2.5 rounded-lg border border-border bg-surface p-3.5">
-              <div className="flex items-center justify-between gap-2">
-                <span
-                  className={cn(
-                    'inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium',
-                    previewMeta.badgeClass
-                  )}
-                >
-                  <span className={cn('h-1.5 w-1.5 rounded-full', previewMeta.dotClass)} />
-                  {previewMeta.shortLabel}
-                </span>
-                {previewDayCount ? (
-                  <span className="text-xs text-muted-foreground tabular-nums">
-                    {previewDayCount} day{previewDayCount === 1 ? '' : 's'}
-                  </span>
-                ) : null}
-              </div>
-
-              <p className="text-sm font-semibold text-foreground">
-                {form.title.trim() || 'Untitled event'}
-              </p>
-
-              <div className="space-y-1 text-xs text-muted-foreground">
-                <p className="flex items-center gap-1.5 tabular-nums">
-                  <Clock className="h-3.5 w-3.5 shrink-0" />
-                  {form.start_date
-                    ? !form.end_date || form.start_date === form.end_date
-                      ? formatDate(form.start_date)
-                      : `${formatDate(form.start_date)} — ${formatDate(form.end_date)}`
-                    : 'Choose start date'}
-                </p>
-                {form.location.trim() ? (
-                  <p className="flex items-center gap-1.5">
-                    <MapPin className="h-3.5 w-3.5 shrink-0" />
-                    {form.location.trim()}
-                  </p>
-                ) : null}
-              </div>
-
-              {form.description.trim() ? (
-                <p className="border-t border-border/60 pt-2 text-xs leading-5 text-muted-foreground">
-                  {form.description.trim()}
-                </p>
-              ) : null}
-            </div>
-
-            <div className="space-y-2 rounded-lg border border-border/70 bg-surface/70 p-3 text-xs">
-              <p className="font-semibold text-foreground">
-                {previewTerm ? `Aligned to ${previewTerm.name}` : 'No term matched'}
-              </p>
-              <p className="leading-5 text-muted-foreground">{previewMeta.guidance}</p>
-            </div>
-          </aside>
-        </CardContent>
       )}
+
+      <SchoolEventFormModal
+        open={formModalOpen}
+        onOpenChange={(open) => {
+          setFormModalOpen(open);
+          if (!open) {
+            setEditingEvent(null);
+          }
+        }}
+        editingEvent={editingEvent}
+        years={years}
+        terms={terms}
+        yearById={yearById}
+        termById={termById}
+        form={form}
+        onChange={setForm}
+        saving={saving}
+        onSubmit={(e) => void handleSubmit(e)}
+      />
+
+      <SchoolEventDetailModal
+        event={inspectedEvent}
+        open={inspectedEvent !== null}
+        onOpenChange={(open) => {
+          if (!open) setInspectedEvent(null);
+        }}
+        year={
+          inspectedEvent?.academic_year_id
+            ? yearById.get(inspectedEvent.academic_year_id) ?? null
+            : null
+        }
+        term={
+          inspectedEvent?.academic_term_id
+            ? termById.get(inspectedEvent.academic_term_id) ?? null
+            : null
+        }
+        canManage={canManage}
+        onJumpToDate={(isoDate) => {
+          onMonthChange(isoDate.slice(0, 7));
+          onSelectDate(isoDate);
+          setActiveTab('schedule');
+        }}
+        onEdit={(ev) => openEditModal(ev)}
+        onDelete={(ev) => setDeleteTarget(ev)}
+      />
+
+      <DayScheduleModal
+        open={dayModalDate !== null}
+        onOpenChange={(open) => {
+          if (!open) setDayModalDate(null);
+        }}
+        dateIso={dayModalDate ?? selectedDate}
+        events={dayModalEvents}
+        termMarkers={dayModalTermMarkers}
+        term={dayModalTerm}
+        canManage={canManage}
+        onInspectEvent={(ev) => setInspectedEvent(ev)}
+        onAddEventForDate={(isoDate) => openCreateModal(isoDate)}
+        onEditEvent={(ev) => openEditModal(ev)}
+        onDeleteEvent={(ev) => setDeleteTarget(ev)}
+      />
 
       {deleteTarget ? (
         <ConfirmationDialog

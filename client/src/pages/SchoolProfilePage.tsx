@@ -1659,52 +1659,73 @@ export function SchoolProfilePage() {
             </p>
           ) : (
             <>
-              <div className="w-full max-w-full overflow-x-auto">
-                <table className="w-full min-w-[780px] border-collapse text-left text-sm">
+              <div className="w-full overflow-x-auto">
+                <table className="w-full border-collapse text-left text-sm">
                   <thead>
-                    <tr className="border-b border-border/60 bg-soft/45 text-xs uppercase tracking-[0.12em] text-muted-foreground">
-                      <th className="px-6 py-3 font-medium">Campus</th>
-                      <th className="px-4 py-3 font-medium">County / Sub county</th>
-                      <th className="px-4 py-3 font-medium">Ward / Area</th>
-                      <th className="px-4 py-3 font-medium">Nearest landmark</th>
-                      <th className="px-4 py-3 font-medium">Coordinates</th>
-                      <th className="px-6 py-3 font-medium">Branch admin</th>
+                    <tr className="border-b border-border/60 bg-soft/45 font-medium uppercase tracking-[0.12em] text-xs text-muted-foreground">
+                      <th className="px-4 py-3.5">LOCATION</th>
+                      <th className="px-3 py-3.5">COUNTY</th>
+                      <th className="px-3 py-3.5">SUB COUNTY</th>
+                      <th className="px-3 py-3.5">WARD</th>
+                      <th className="px-3 py-3.5">NEAREST LANDMARK</th>
+                      <th className="px-3 py-3.5">ADMIN NAME</th>
+                      <th className="px-4 py-3.5">ADMIN CONTACT AND EMAIL</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border/60">
                     {locationsPagination.pageItems.map((loc) => (
                       <tr key={loc.id} className="transition-colors hover:bg-soft/35">
-                        <td className="px-6 py-3.5">
-                          <p className="font-semibold text-foreground">{loc.name}</p>
-                          <p className="mt-0.5 text-xs text-muted-foreground tabular-nums">
-                            {loc.code} · {loc.currency}
-                            {loc.isActive ? '' : ' · Inactive'}
-                          </p>
+                        <td className="px-4 py-3.5">
+                          <div className="flex items-center gap-2.5">
+                            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-mint/50 text-forest">
+                              <Building2 className="h-4 w-4" aria-hidden="true" />
+                            </span>
+                            <div>
+                              <p className="font-semibold text-foreground">{loc.name}</p>
+                              <p className="text-xs text-muted-foreground">
+                                <span className="font-mono">{loc.code}</span>
+                                {loc.isActive ? '' : ' · Inactive'}
+                              </p>
+                            </div>
+                          </div>
                         </td>
-                        <td className="px-4 py-3.5 text-xs text-foreground">
-                          {[loc.county, loc.subCounty].filter(Boolean).join(', ') || '—'}
-                        </td>
-                        <td className="px-4 py-3.5 text-xs text-foreground">
-                          {[loc.ward, loc.area].filter(Boolean).join(', ') || '—'}
-                        </td>
-                        <td className="px-4 py-3.5 text-xs text-foreground">
-                          {loc.nearestLandmark || '—'}
-                        </td>
-                        <td className="px-4 py-3.5 font-mono text-xs tabular-nums text-muted-foreground">
-                          {loc.latitude || loc.longitude
-                            ? `${loc.latitude || '—'}, ${loc.longitude || '—'}`
-                            : '—'}
-                        </td>
-                        <td className="px-6 py-3.5 text-xs">
+                        <td className="px-3 py-3.5 text-foreground">{loc.county || '—'}</td>
+                        <td className="px-3 py-3.5 text-foreground">{loc.subCounty || '—'}</td>
+                        <td className="px-3 py-3.5 text-foreground">{loc.ward || '—'}</td>
+                        <td className="px-3 py-3.5 text-foreground">{loc.nearestLandmark || '—'}</td>
+                        <td className="px-3 py-3.5">
                           {loc.branchAdminName ? (
                             <div>
                               <p className="font-semibold text-foreground">{loc.branchAdminName}</p>
-                              <p className="mt-0.5 text-muted-foreground">
-                                {formatBranchAdminTitle(loc.branchAdminTitle)
-                                  ? `${formatBranchAdminTitle(loc.branchAdminTitle)} · `
-                                  : ''}
-                                {loc.branchAdminEmail || loc.branchAdminMobile}
+                              <p className="text-muted-foreground">
+                                {formatBranchAdminTitle(loc.branchAdminTitle) || 'Principal'}
                               </p>
+                            </div>
+                          ) : (
+                            '—'
+                          )}
+                        </td>
+                        <td className="px-4 py-3.5">
+                          {loc.branchAdminMobile || loc.branchAdminEmail ? (
+                            <div className="space-y-0.5">
+                              {loc.branchAdminMobile ? (
+                                <p className="font-medium text-foreground tabular-nums">
+                                  {loc.branchAdminMobile}
+                                </p>
+                              ) : null}
+                              {loc.branchAdminAlternativeMobile ? (
+                                <p className="text-muted-foreground tabular-nums">
+                                  Alt: {loc.branchAdminAlternativeMobile}
+                                </p>
+                              ) : null}
+                              {loc.branchAdminEmail ? (
+                                <a
+                                  href={`mailto:${loc.branchAdminEmail}`}
+                                  className="text-primary hover:underline"
+                                >
+                                  {loc.branchAdminEmail}
+                                </a>
+                              ) : null}
                             </div>
                           ) : (
                             '—'
@@ -1715,14 +1736,16 @@ export function SchoolProfilePage() {
                   </tbody>
                 </table>
               </div>
-              <TablePagination
-                page={locationsPagination.page}
-                pageSize={locationsPagination.pageSize}
-                totalItems={locationsPagination.totalItems}
-                onPageChange={locationsPagination.setPage}
-                onPageSizeChange={locationsPagination.setPageSize}
-                itemLabel="branches"
-              />
+              <div className="border-t border-border/60 px-6 py-3">
+                <TablePagination
+                  page={locationsPagination.page}
+                  pageSize={locationsPagination.pageSize}
+                  totalItems={locationsPagination.totalItems}
+                  onPageChange={locationsPagination.setPage}
+                  onPageSizeChange={locationsPagination.setPageSize}
+                  itemLabel="branches"
+                />
+              </div>
             </>
           )}
         </CardContent>

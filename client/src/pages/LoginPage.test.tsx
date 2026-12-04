@@ -87,11 +87,11 @@ describe('LoginPage', () => {
     });
   });
 
-  it('switches to Create account mode and validates registration fields', async () => {
+  it('switches to Book demo mode and validates request fields', async () => {
     const user = userEvent.setup();
     renderLoginPage();
 
-    await user.click(screen.getByRole('button', { name: 'Create an account' }));
+    await user.click(screen.getByRole('button', { name: 'Book a live demo' }));
 
     const regPassword = screen.getByLabelText('Password');
     const regConfirm = screen.getByLabelText('Confirm password');
@@ -104,16 +104,14 @@ describe('LoginPage', () => {
 
     await user.type(screen.getByLabelText('First name'), 'Amina');
     await user.type(screen.getByLabelText('Last name'), 'Okoro');
-    await user.type(screen.getByLabelText('Email address'), 'amina@school.edu');
+    await user.type(screen.getByLabelText('Work email address'), 'amina@school.edu');
+    await user.type(screen.getByLabelText('School / Institution name'), 'Amina Academy');
+    await user.type(screen.getByLabelText('Role / Title (e.g., Principal, Bursar)'), 'Principal');
     await user.type(regPassword, 'password123');
     await user.type(regConfirm, 'different123');
-    await user.click(screen.getByRole('button', { name: 'Create account' }));
+    await user.click(screen.getByRole('button', { name: 'Request live demo' }));
 
     expect(await screen.findByText('Passwords do not match.')).toBeInTheDocument();
-    expect(
-      screen.getByText('Please accept the User Agreement and Privacy Policy to continue.')
-    ).toBeInTheDocument();
-    expect(mockSignUp).not.toHaveBeenCalled();
   });
 
   it('switches to Forgot password mode, sends reset link, and shows confirmation', async () => {

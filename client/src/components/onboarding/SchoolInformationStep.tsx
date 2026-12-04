@@ -57,6 +57,10 @@ interface SchoolInformationStepProps {
   setSchoolCodeError: Dispatch<SetStateAction<string>>;
   slugEdited: boolean;
   setSlugEdited: Dispatch<SetStateAction<boolean>>;
+  demoRequest?: {
+    referenceCode?: string;
+    schoolName: string;
+  } | null;
 }
 
 export function SchoolInformationStep({
@@ -76,8 +80,10 @@ export function SchoolInformationStep({
   setSchoolCodeError,
   slugEdited,
   setSlugEdited,
+  demoRequest,
 }: SchoolInformationStepProps) {
   const [logoError, setLogoError] = useState('');
+  const isSchoolNameLocked = Boolean(demoRequest?.schoolName?.trim());
   const values = useWatch({ control });
   const watchedSchoolName = values.schoolName ?? '';
 
@@ -214,6 +220,22 @@ export function SchoolInformationStep({
         </div>
       </div>
 
+      {isSchoolNameLocked && demoRequest ? (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-forest/25 bg-mint/35 px-4 py-3 text-xs text-deep"
+        >
+          <span>
+            Onboarding approved demo request
+            {demoRequest.referenceCode ? (
+              <span className="ml-1 font-mono font-semibold">{demoRequest.referenceCode}</span>
+            ) : null}{' '}
+            for <span className="font-semibold">{demoRequest.schoolName}</span>.
+          </span>
+          <span className="font-medium text-forest">School name verified</span>
+        </div>
+      ) : null}
+
       <div className="grid gap-4 sm:grid-cols-[minmax(0,2fr)_minmax(12rem,1fr)]">
         <FormInput
           id="onboard-school-name"
@@ -221,6 +243,12 @@ export function SchoolInformationStep({
           icon={School}
           autoComplete="organization"
           placeholder="e.g. Savannah Crest Academy"
+          readOnly={isSchoolNameLocked}
+          hint={
+            isSchoolNameLocked
+              ? 'Prefilled and locked from the approved demo request.'
+              : undefined
+          }
           error={errors.schoolName?.message}
           success={fieldSuccess('schoolName')}
           registration={schoolNameRegistration}

@@ -19,6 +19,7 @@ import {
 import { toast } from 'sonner';
 import { EmptyState, LoadingBlock } from '@/components/common/EmptyState';
 import { ExportButton } from '@/components/common/ExportButton';
+import { PendingApprovalGuardNotice } from '@/components/common/PendingApprovalBanner';
 import { StatusBadge, INVOICE_STATUS_TONE } from '@/components/common/StatusBadge';
 import { TablePagination } from '@/components/common/TablePagination';
 import { FinanceCycleHeader } from '@/components/finance/FinanceCycleHeader';
@@ -90,6 +91,7 @@ import {
   isPastDue,
   outstanding,
 } from '@/lib/format';
+import { getTenantApprovalGate } from '@/lib/school-approvals';
 import { cn } from '@/lib/utils';
 import type {
   AcademicTerm,
@@ -238,6 +240,9 @@ export default function InvoicesPage() {
     () => extractFeePlansState(tenant),
     [tenant]
   );
+  const approvalGate = useMemo(() => getTenantApprovalGate(tenant), [tenant]);
+  const issuingBlocked = !approvalGate.canPerform('ISSUE_REAL_INVOICES');
+  const paymentsBlocked = !approvalGate.canPerform('COLLECT_PAYMENTS');
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -546,6 +551,9 @@ export default function InvoicesPage() {
 
   async function openCreateTab() {
     const nextBlank = blankForm(defaultBranchId, defaultCurrency);
+    if (issuingBlocked) {
+      nextBlank.status = 'DRAFT';
+    }
     setForm(nextBlank);
     const hasPlans = activePlans.length > 0;
     setAmountMode(hasPlans ? 'plan' : 'custom');
@@ -618,6 +626,13 @@ export default function InvoicesPage() {
       toast.error('Workspace is not ready yet. Please try again.');
       return;
     }
+    if (issuingBlocked && form.status !== 'DRAFT') {
+      toast.error(
+        approvalGate.blockReason('ISSUE_REAL_INVOICES') ??
+          'Only Draft invoices can be saved while school verification is pending.'
+      );
+      return;
+    }
     const amount = Number(form.total_amount);
     if (!form.branch_id || !form.student_id) {
       toast.error('Select a branch and a student for this invoice.');
@@ -680,6 +695,13 @@ export default function InvoicesPage() {
   async function handlePayment(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!liveDetailTarget) return;
+    if (paymentsBlocked) {
+      toast.error(
+        approvalGate.blockReason('COLLECT_PAYMENTS') ??
+          'Collecting payments is disabled while school verification is pending.'
+      );
+      return;
+    }
     const amount = Number(paymentAmount);
     const balance = balanceOf(liveDetailTarget);
     if (!Number.isFinite(amount) || amount <= 0) {
@@ -883,6 +905,8 @@ export default function InvoicesPage() {
           </div>
         }
       />
+
+      <PendingApprovalGuardNotice action="ISSUE_REAL_INVOICES" />
 
       {loading ? (
         <LoadingBlock label="Loading invoices" />
@@ -1160,7 +1184,9 @@ export default function InvoicesPage() {
                       </SelectTrigger>
                       <SelectContent>
                         <SelectItem value="DRAFT">Draft</SelectItem>
-                        <SelectItem value="ISSUED">Issued</SelectItem>
+                        <SelectItem value="ISSUED" disabled={issuingBlocked}>
+                          Issued{issuingBlocked ? ' (Held until approval)' : ''}
+                        </SelectItem>
                       </SelectContent>
                     </Select>
                   </div>
@@ -1245,6 +1271,13 @@ export default function InvoicesPage() {
           onCancel={() => setPrimaryTab('ledger')}
           onGenerate={async (payload) => {
             if (!tenant) return;
+            if (issuingBlocked && payload.status !== 'DRAFT') {
+              toast.error(
+                approvalGate.blockReason('ISSUE_REAL_INVOICES') ??
+                  'Bulk issuing live invoices is disabled until your school is approved. Choose Draft mode instead.'
+              );
+              return;
+            }
             const result = await bulkGenerateTermInvoices({
               tenant,
               plan: payload.plan,
@@ -1583,6 +1616,7 @@ export default function InvoicesPage() {
                         variant="outline"
                         size="sm"
                         disabled={
+                          paymentsBlocked ||
                           liveDetailTarget.status === 'VOID' ||
                           liveDetailTarget.status === 'PAID' ||
                           balanceOf(liveDetailTarget) <= 0
@@ -1596,6 +1630,7 @@ export default function InvoicesPage() {
                         size="sm"
                         className="bg-forest text-on-forest hover:bg-forest-dark"
                         disabled={
+                          paymentsBlocked ||
                           liveDetailTarget.status === 'VOID' ||
                           liveDetailTarget.status === 'PAID' ||
                           balanceOf(liveDetailTarget) <= 0

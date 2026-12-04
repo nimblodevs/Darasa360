@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useForm, useWatch, type FieldPath, type Resolver } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { ArrowLeft, ArrowRight, LoaderCircle } from 'lucide-react';
 import { toast } from 'sonner';
+import { DocumentPreviewDialog } from '@/components/common/DocumentPreviewDialog';
 import { EmptyState } from '@/components/common/EmptyState';
 import { OnboardingSidebar } from '@/components/onboarding/OnboardingSidebar';
 import { OnboardingSuccess } from '@/components/onboarding/OnboardingSuccess';
@@ -15,8 +16,15 @@ import { SchoolReviewStep } from '@/components/onboarding/SchoolReviewStep';
 import { Button } from '@/components/ui/button';
 import { useWorkspace } from '@/contexts/WorkspaceContext';
 import { onboardSchool } from '@/lib/api';
+import { getDemoRequestById } from '@/lib/demo-requests';
 import { createSchoolApproval } from '@/lib/school-approvals';
-import { splitFullName, type SchoolDocumentRecord } from '@/lib/school-profile';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import {
+  generateSchoolCode,
+  slugifySchoolName,
+  splitFullName,
+  type SchoolDocumentRecord,
+} from '@/lib/school-profile';
 import {
   defaultOnboardingValues,
   STEP_FIELDS,
@@ -54,17 +62,84 @@ const STEPS = [
   },
 ] as const;
 
+interface DemoPrefillLocationState {
+  demoRequest?: {
+    id?: string;
+    referenceCode?: string;
+    schoolName?: string;
+    adminName?: string;
+    adminEmail?: string;
+  };
+  returnStep?: number;
+}
+
 export function SchoolOnboardingPage() {
   const { isPlatformAdmin, refresh } = useWorkspace();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const locationState = (location.state as DemoPrefillLocationState | null) ?? null;
+  const stateDemoRequest = locationState?.demoRequest;
+  const demoRequestId = searchParams.get('demoRequestId') || stateDemoRequest?.id || '';
 
-  const [step, setStep] = useState(0);
-  const stepRef = useRef(0);
-  const [schoolCode, setSchoolCode] = useState('');
+  const demoPrefill = useMemo(() => {
+    const stored = demoRequestId ? getDemoRequestById(demoRequestId) : null;
+    const schoolName = (stored?.school_name || stateDemoRequest?.schoolName || '').trim();
+    const adminName = (
+      stored ? `${stored.first_name} ${stored.last_name}`.trim() : stateDemoRequest?.adminName || ''
+    ).trim();
+    const adminEmail = (stored?.email || stateDemoRequest?.adminEmail || '').trim();
+    const referenceCode = stored?.reference_code || stateDemoRequest?.referenceCode;
+
+    if (!schoolName && !adminName && !adminEmail) {
+      return null;
+    }
+
+    return {
+      id: stored?.id || demoRequestId || undefined,
+      referenceCode,
+      schoolName,
+      adminName,
+      adminEmail,
+    };
+  }, [demoRequestId, stateDemoRequest]);
+
+  const initialOnboardingValues: OnboardingFormValues = demoPrefill
+    ? {
+        ...defaultOnboardingValues,
+        schoolName: demoPrefill.schoolName || defaultOnboardingValues.schoolName,
+        schoolSlug: demoPrefill.schoolName
+          ? slugifySchoolName(demoPrefill.schoolName)
+          : defaultOnboardingValues.schoolSlug,
+        schoolEmail: demoPrefill.adminEmail || defaultOnboardingValues.schoolEmail,
+        ownerships: defaultOnboardingValues.ownerships.map((owner, idx) =>
+          idx === 0
+            ? {
+                ...owner,
+                schoolAdminName: demoPrefill.adminName || owner.schoolAdminName,
+                schoolAdminEmail: demoPrefill.adminEmail || owner.schoolAdminEmail,
+              }
+            : owner
+        ),
+      }
+    : defaultOnboardingValues;
+
+  const initialStep =
+    typeof locationState?.returnStep === 'number'
+      ? Math.min(Math.max(locationState.returnStep, 0), STEPS.length - 1)
+      : 0;
+
+  const [step, setStep] = useState(initialStep);
+  const stepRef = useRef(initialStep);
+  const [schoolCode, setSchoolCode] = useState(() =>
+    demoPrefill?.schoolName ? generateSchoolCode(demoPrefill.schoolName) : ''
+  );
   const [schoolCodeLoading, setSchoolCodeLoading] = useState(false);
   const [schoolCodeError, setSchoolCodeError] = useState('');
   const [slugEdited, setSlugEdited] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [documents, setDocuments] = useState<Record<string, SchoolDocumentRecord>>({});
+  const [previewDocument, setPreviewDocument] = useState<SchoolDocumentRecord | null>(null);
   const [logoPreview, setLogoPreview] = useState('');
   const [documentStepError, setDocumentStepError] = useState('');
   const [result, setResult] = useState<OnboardSchoolResult | null>(null);
@@ -97,7 +172,7 @@ export function SchoolOnboardingPage() {
     formState: { errors, dirtyFields },
   } = useForm<OnboardingFormValues>({
     resolver: stepResolver,
-    defaultValues: defaultOnboardingValues,
+    defaultValues: initialOnboardingValues,
     mode: 'onChange',
     reValidateMode: 'onChange',
   });
@@ -105,6 +180,34 @@ export function SchoolOnboardingPage() {
   useEffect(() => {
     stepRef.current = step;
   }, [step]);
+
+  const appliedDemoKeyRef = useRef(
+    demoPrefill
+      ? `${demoPrefill.id ?? ''}|${demoPrefill.schoolName}|${demoPrefill.adminEmail}`
+      : ''
+  );
+
+  useEffect(() => {
+    if (!demoPrefill?.schoolName) return;
+    const nextKey = `${demoPrefill.id ?? ''}|${demoPrefill.schoolName}|${demoPrefill.adminEmail}`;
+    if (appliedDemoKeyRef.current === nextKey) return;
+    appliedDemoKeyRef.current = nextKey;
+
+    setValue('schoolName', demoPrefill.schoolName, { shouldDirty: false, shouldValidate: true });
+    setValue('schoolSlug', slugifySchoolName(demoPrefill.schoolName), {
+      shouldDirty: false,
+      shouldValidate: true,
+    });
+    setSchoolCode(generateSchoolCode(demoPrefill.schoolName));
+    setSchoolCodeError('');
+    if (demoPrefill.adminEmail) {
+      setValue('schoolEmail', demoPrefill.adminEmail, { shouldDirty: false });
+      setValue('ownerships.0.schoolAdminEmail', demoPrefill.adminEmail, { shouldDirty: false });
+    }
+    if (demoPrefill.adminName) {
+      setValue('ownerships.0.schoolAdminName', demoPrefill.adminName, { shouldDirty: false });
+    }
+  }, [demoPrefill, setValue]);
 
   const syncStep = (nextStep: number) => {
     const clamped = Math.min(Math.max(nextStep, 0), STEPS.length - 1);
@@ -131,6 +234,7 @@ export function SchoolOnboardingPage() {
           onReset={() => {
             setResult(null);
             setDocuments({});
+            setPreviewDocument(null);
             setLogoPreview('');
             setSchoolCode('');
             setSchoolCodeError('');
@@ -138,6 +242,9 @@ export function SchoolOnboardingPage() {
             setDocumentStepError('');
             reset(defaultOnboardingValues);
             syncStep(0);
+            if (demoRequestId || locationState?.demoRequest) {
+              navigate('/onboard', { replace: true, state: null });
+            }
           }}
         />
       </div>
@@ -252,11 +359,14 @@ export function SchoolOnboardingPage() {
             },
           ];
 
+      const effectiveSchoolName =
+        demoPrefill?.schoolName?.trim() || submittedValues.schoolName.trim();
+
       const complianceDocs = Object.values(documents).filter((doc) => doc.key !== 'schoolLogo');
 
       const created = await onboardSchool({
         school: {
-          name: submittedValues.schoolName.trim(),
+          name: effectiveSchoolName,
           slug: submittedValues.schoolSlug.trim(),
           domain: submittedValues.domain.trim() || null,
           status: 'SUSPENDED',
@@ -372,6 +482,14 @@ export function SchoolOnboardingPage() {
                 setSchoolCodeError={setSchoolCodeError}
                 slugEdited={slugEdited}
                 setSlugEdited={setSlugEdited}
+                demoRequest={
+                  demoPrefill?.schoolName
+                    ? {
+                        referenceCode: demoPrefill.referenceCode,
+                        schoolName: demoPrefill.schoolName,
+                      }
+                    : null
+                }
               />
             ) : null}
 
@@ -391,6 +509,7 @@ export function SchoolOnboardingPage() {
                 documents={documents}
                 setDocuments={setDocuments}
                 requiredError={documentStepError}
+                onPreviewDocument={setPreviewDocument}
               />
             ) : null}
 
@@ -414,6 +533,7 @@ export function SchoolOnboardingPage() {
                 control={control}
                 onEditSection={syncStep}
                 schoolCode={schoolCode}
+                onPreviewDocument={setPreviewDocument}
               />
             ) : null}
           </div>
@@ -458,6 +578,12 @@ export function SchoolOnboardingPage() {
           </div>
         </form>
       </div>
+
+      <DocumentPreviewDialog
+        open={Boolean(previewDocument)}
+        document={previewDocument}
+        onClose={() => setPreviewDocument(null)}
+      />
     </section>
   );
 }

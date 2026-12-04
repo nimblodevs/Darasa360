@@ -18,6 +18,7 @@ import {
 import type { LucideIcon } from 'lucide-react';
 import { toast } from 'sonner';
 import { PageHeader } from '@/components/common/PageHeader';
+import { PendingApprovalGuardNotice } from '@/components/common/PendingApprovalBanner';
 import { ExportButton } from '@/components/common/ExportButton';
 import type { ExportColumn } from '@/lib/export';
 import { EmptyState, LoadingBlock } from '@/components/common/EmptyState';
@@ -55,6 +56,7 @@ import {
 import { ConfirmationDialog } from '@/components/ui/confirmation-dialog';
 import { createStudent, deleteStudent, fetchStudents, logAudit, updateStudent } from '@/lib/api';
 import { formatDate, STUDENT_STATUS_LABEL } from '@/lib/format';
+import { getTenantApprovalGate } from '@/lib/school-approvals';
 import { ALL_BRANCHES, inScope, useWorkspace } from '@/contexts/WorkspaceContext';
 import type { Student, StudentStatus } from '@/types/types';
 
@@ -127,6 +129,8 @@ export default function StudentsPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { tenant, currentBranchId, scopedBranches, branchName } = useWorkspace();
+  const approvalGate = useMemo(() => getTenantApprovalGate(tenant), [tenant]);
+  const studentImportBlocked = !approvalGate.canPerform('IMPORT_REAL_STUDENTS');
 
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | StudentStatus>('all');
@@ -269,6 +273,12 @@ export default function StudentsPage() {
         });
         return 'updated' as const;
       }
+      if (!editing && studentImportBlocked) {
+        throw new Error(
+          approvalGate.blockReason('IMPORT_REAL_STUDENTS') ??
+            'Adding or importing real students is disabled until school verification is approved.'
+        );
+      }
       const id = crypto.randomUUID();
       await createStudent({ id, ...payload });
       await logAudit({
@@ -339,13 +349,15 @@ export default function StudentsPage() {
               rows={filteredStudents}
               disabled={loading}
             />
-            <Button size="sm" onClick={openCreate}>
+            <Button size="sm" onClick={openCreate} disabled={studentImportBlocked}>
               <Plus className="h-4 w-4" />
               New student
             </Button>
           </>
         }
       />
+
+      <PendingApprovalGuardNotice action="IMPORT_REAL_STUDENTS" />
 
       {loading ? (
         <LoadingBlock label="Loading student records" />
@@ -437,7 +449,7 @@ export default function StudentsPage() {
               title="No students match these filters"
               description="Adjust the search or branch scope, or add a new student record to the register."
               action={
-                <Button size="sm" variant="outline" onClick={openCreate}>
+                <Button size="sm" variant="outline" onClick={openCreate} disabled={studentImportBlocked}>
                   <Plus className="h-4 w-4" />
                   New student
                 </Button>

@@ -951,7 +951,12 @@ export interface GuardianReconcileReport {
   missing_primary_communication: Array<{ student_id: string; admission_number: string; student_name: string }>;
 }
 
-export type DemoRequestStatus = 'PENDING' | 'UNDER_REVIEW' | 'APPROVED' | 'REJECTED';
+export type DemoRequestStatus =
+  | 'PENDING'
+  | 'DEMO_SCHEDULED'
+  | 'CONTACTED'
+  | 'APPROVED'
+  | 'REJECTED';
 
 export interface DemoRequest {
   id: string;
@@ -964,20 +969,209 @@ export interface DemoRequest {
   status: DemoRequestStatus;
   assigned_specialist: string | null;
   review_notes: string | null;
+  contacted_notes?: string | null;
   rejection_reason: string | null;
   scheduled_for: string | null;
+  contacted_at?: string | null;
+  resubmission_requested?: boolean;
+  return_reason?: string | null;
   reviewed_by: string | null;
   reviewed_at: string | null;
+  invite_id?: string | null;
+  sales_owner?: string | null;
+  converted_at?: string | null;
+  converted_school_id?: string | null;
   created_at: string;
   updated_at: string;
 }
 
-export type SchoolApprovalStatus =
-  | 'PENDING_APPROVAL'
+export type CanonicalSchoolApprovalStatus =
+  | 'INVITED'
+  | 'REGISTERED'
   | 'UNDER_REVIEW'
-  | 'CHANGES_REQUESTED'
+  | 'INFO_REQUESTED'
+  | 'RESUBMITTED'
+  | 'RETURNED'
   | 'APPROVED'
-  | 'REJECTED';
+  | 'PROVISIONED'
+  | 'ACTIVE'
+  | 'REJECTED'
+  | 'EXPIRED'
+  | 'SUSPENDED';
+
+export type SchoolApprovalStatus =
+  | CanonicalSchoolApprovalStatus
+  | 'PENDING_APPROVAL'
+  | 'CHANGES_REQUESTED';
+
+export type ReviewerRole = 'PLATFORM_REVIEWER' | 'PLATFORM_ADMIN';
+
+export type SchoolDocumentType =
+  | 'SCHOOL_REGISTRATION_CERT'
+  | 'REGISTRANT_AUTHORIZATION'
+  | 'FIRE_SAFETY_CERT'
+  | 'MINISTRY_LICENCE'
+  | 'OTHER';
+
+export type SchoolDocumentStatus = 'PENDING' | 'VERIFIED' | 'REJECTED';
+
+export interface SchoolDocumentVerification {
+  id: string;
+  approvalId: string;
+  type: SchoolDocumentType;
+  label: string;
+  fileName: string;
+  fileUrl: string;
+  mimeType?: string;
+  size?: number;
+  status: SchoolDocumentStatus;
+  verifiedBy: string | null;
+  verifiedAt: string | null;
+  rejectionNote?: string | null;
+}
+
+export type ApprovalEventAction =
+  | 'INVITED'
+  | 'REGISTERED'
+  | 'STATUS_CHANGE'
+  | 'DOC_VERIFIED'
+  | 'DOC_REJECTED'
+  | 'DOC_VIEWED'
+  | 'CHECKLIST_UPDATED'
+  | 'INFO_REQUESTED'
+  | 'RESUBMITTED'
+  | 'RETURNED'
+  | 'APPROVED'
+  | 'PROVISIONED'
+  | 'PROVISIONING_RETRY'
+  | 'REJECTED'
+  | 'EXPIRED'
+  | 'SUSPENDED'
+  | 'ADMIN_OVERRIDE'
+  | 'REMINDER_SENT';
+
+export interface ApprovalEvent {
+  id: string;
+  approvalId: string;
+  fromStatus: SchoolApprovalStatus | null;
+  toStatus: SchoolApprovalStatus | null;
+  actor: string;
+  actorRole: ReviewerRole | 'SCHOOL_APPLICANT' | 'SYSTEM';
+  action: ApprovalEventAction;
+  note: string;
+  at: string;
+}
+
+export interface TermsAcceptance {
+  id: string;
+  schoolId: string;
+  userId: string;
+  acceptedByName: string;
+  termsVersion: string;
+  dpaVersion: string;
+  acceptedAt: string;
+  ip: string;
+}
+
+export interface RegistrationInviteReminder {
+  dayMilestone: 3 | 7;
+  channel: ApprovalCommunicationChannel;
+  sentAt: string;
+}
+
+export interface RegistrationInvite {
+  id: string;
+  token: string;
+  tokenHash: string;
+  demoRequestId: string;
+  schoolName: string;
+  recipientName: string;
+  recipientEmail: string;
+  recipientPhone?: string | null;
+  salesOwner: string;
+  createdAt: string;
+  expiresAt: string;
+  usedAt: string | null;
+  expiredAt?: string | null;
+  remindersSent: RegistrationInviteReminder[];
+}
+
+export interface ReviewerChecklistState {
+  identityVerified: boolean;
+  moeNumber: string;
+  schoolLevel: string;
+  physicalAddress: string;
+  documentsVerified: boolean;
+  duplicatesChecked: boolean;
+  emailOtpVerified: boolean;
+  phoneOtpVerified: boolean;
+  highRiskPhoneCallCompleted: boolean;
+  consistencyVerified: boolean;
+  termsDpaVerified: boolean;
+}
+
+export type ProvisioningStepKey =
+  | 'MARK_TRIAL_ACTIVE'
+  | 'CREATE_PRIMARY_ADMIN'
+  | 'SEED_DEFAULTS'
+  | 'ENABLE_PLAN_MODULES'
+  | 'LIFT_RESTRICTIONS'
+  | 'SEND_WELCOME_CHECKLIST'
+  | 'CONVERT_DEMO_REQUEST';
+
+export type ProvisioningStepStatus = 'PENDING' | 'COMPLETED' | 'FAILED';
+
+export interface ProvisioningStep {
+  key: ProvisioningStepKey;
+  label: string;
+  description: string;
+  status: ProvisioningStepStatus;
+  updatedAt: string | null;
+  error: string | null;
+}
+
+export interface ProvisioningJob {
+  id: string;
+  approvalId: string;
+  schoolId: string;
+  status: 'NOT_STARTED' | 'RUNNING' | 'COMPLETED' | 'PARTIAL_FAILURE';
+  attempts: number;
+  lastRunAt: string | null;
+  steps: ProvisioningStep[];
+}
+
+export type ApprovalCommunicationChannel = 'EMAIL' | 'SMS' | 'WHATSAPP';
+
+export interface ApprovalCommunicationEntry {
+  id: string;
+  approvalId: string;
+  channel: ApprovalCommunicationChannel;
+  template: string;
+  recipient: string;
+  summary: string;
+  sentAt: string;
+}
+
+export type SchoolPlanModuleKey =
+  | 'CORE_ACADEMICS'
+  | 'FINANCE_WALLETS'
+  | 'BOARDING'
+  | 'TRANSPORT'
+  | 'LIBRARY';
+
+export interface DuplicateMatch {
+  matchId: string;
+  schoolName: string;
+  county: string;
+  reasons: string[];
+}
+
+export type RestrictedOperationalAction =
+  | 'SEND_PARENT_MESSAGES'
+  | 'COLLECT_PAYMENTS'
+  | 'ISSUE_REAL_INVOICES'
+  | 'IMPORT_REAL_STUDENTS'
+  | 'CREATE_PARENT_LOGINS';
 
 export interface SchoolApprovalRecord {
   id: string;
@@ -1003,6 +1197,39 @@ export interface SchoolApprovalRecord {
   submitted_at: string;
   reviewed_at: string | null;
   updated_at: string;
+  demo_request_id?: string | null;
+  invite_id?: string | null;
+  sales_owner?: string | null;
+  reviewer_id?: string | null;
+  reviewer_role?: ReviewerRole | null;
+  decision?: 'APPROVE' | 'REQUEST_INFO' | 'REJECT' | 'RETURN' | 'SUSPEND' | 'EXPIRE' | null;
+  reason?: string | null;
+  decided_at?: string | null;
+  invited_at?: string | null;
+  registered_at?: string | null;
+  under_review_at?: string | null;
+  info_requested_at?: string | null;
+  resubmitted_at?: string | null;
+  provisioned_at?: string | null;
+  activated_at?: string | null;
+  first_activity_at?: string | null;
+  sla_paused_at?: string | null;
+  sla_paused_ms?: number;
+  info_reply_due_at?: string | null;
+  trial_starts_at?: string | null;
+  trial_ends_at?: string | null;
+  can_reapply?: boolean;
+  moe_registration_no?: string | null;
+  school_level?: string | null;
+  physical_address?: string | null;
+  selected_modules?: SchoolPlanModuleKey[];
+  email_verified?: boolean;
+  phone_verified?: boolean;
+  documents?: SchoolDocumentVerification[];
+  terms_acceptance?: TermsAcceptance | null;
+  checklist?: ReviewerChecklistState;
+  provisioning_job?: ProvisioningJob | null;
+  onboarding_checklist_completed?: string[];
 }
 
 /* ------------------------------------------------------------------ */

@@ -199,7 +199,7 @@ describe('CalendarPage', () => {
     expect(mocks.setCurrentTerm).toHaveBeenCalledWith('term-2');
   });
 
-  it('pre-selects the academic year in the inline Create workspace when adding a term from a year row', async () => {
+  it('pre-selects the academic year in the Teaching Term modal when adding a term from a year row', async () => {
     const user = userEvent.setup();
     renderPage();
 
@@ -209,29 +209,62 @@ describe('CalendarPage', () => {
     const year2025Row = within(tables[0]).getAllByRole('row')[2];
     await user.click(within(year2025Row).getByRole('button', { name: 'Add term' }));
 
-    const workspace = screen.getByRole('region', { name: 'Academic calendar create workspace' });
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('New teaching term')).toBeInTheDocument();
     expect(
-      within(workspace).getByText(new RegExp(`Year window: ${formatDate('2025-09-01')}`))
+      within(dialog).getByText(new RegExp(`Year window: ${formatDate('2025-09-01')}`))
     ).toBeInTheDocument();
 
-    await user.type(within(workspace).getByLabelText('Name'), 'Spring Term');
+    await user.type(within(dialog).getByLabelText('Name'), 'Spring Term');
 
-    await user.click(within(workspace).getByRole('button', { name: /Start date/i }));
+    await user.click(within(dialog).getByRole('button', { name: /Start date/i }));
     const startCal = screen.getByRole('dialog', { name: 'Start date calendar' });
     await user.click(within(startCal).getByRole('button', { name: /\b10,/ }));
 
-    await user.click(within(workspace).getByRole('button', { name: /End date/i }));
+    await user.click(within(dialog).getByRole('button', { name: /End date/i }));
     const endCal = screen.getByRole('dialog', { name: 'End date calendar' });
     await user.click(within(endCal).getByRole('button', { name: /\b20,/ }));
 
-    await user.click(within(workspace).getByRole('button', { name: 'Create term' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Create term' }));
 
     expect(mocks.createAcademicTerm).toHaveBeenCalledWith(
       expect.objectContaining({
         tenant_id: 'ten-1',
         academic_year_id: 'yr-2025',
         name: 'Spring Term',
+      })
+    );
+  });
+
+  it('creates an academic year through the Academic Year modal', async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    expect(await screen.findByText('Calendar & terms')).toBeInTheDocument();
+
+    const newYearButtons = screen.getAllByRole('button', { name: 'New academic year' });
+    await user.click(newYearButtons[0]);
+
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('New academic year')).toBeInTheDocument();
+
+    await user.type(within(dialog).getByLabelText('Name'), '2027/2028');
+
+    await user.click(within(dialog).getByRole('button', { name: /Start date/i }));
+    const startCal = screen.getByRole('dialog', { name: 'Start date calendar' });
+    await user.click(within(startCal).getByRole('button', { name: /\b10,/ }));
+
+    await user.click(within(dialog).getByRole('button', { name: /End date/i }));
+    const endCal = screen.getByRole('dialog', { name: 'End date calendar' });
+    await user.click(within(endCal).getByRole('button', { name: /\b20,/ }));
+
+    await user.click(within(dialog).getByRole('button', { name: 'Create year' }));
+
+    expect(mocks.createAcademicYear).toHaveBeenCalledWith(
+      expect.objectContaining({
+        tenant_id: 'ten-1',
+        name: '2027/2028',
+        is_current: false,
       })
     );
   });
@@ -250,7 +283,7 @@ describe('CalendarPage', () => {
     expect(mocks.deleteAcademicYear).not.toHaveBeenCalled();
   });
 
-  it('switches cleanly between Academic years, Terms, and inline Create tabs', async () => {
+  it('switches cleanly between Academic years and Terms tabs', async () => {
     const user = userEvent.setup();
     renderPage();
 
@@ -263,10 +296,5 @@ describe('CalendarPage', () => {
     await user.click(screen.getByRole('tab', { name: 'Terms (2)' }));
     expect(screen.getAllByRole('table')).toHaveLength(1);
     expect(screen.getByText('Term 1')).toBeInTheDocument();
-
-    await user.click(screen.getByRole('tab', { name: 'Create' }));
-    expect(
-      screen.getByRole('region', { name: 'Academic calendar create workspace' })
-    ).toBeInTheDocument();
   });
 });

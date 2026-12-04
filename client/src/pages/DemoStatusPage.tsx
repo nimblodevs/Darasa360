@@ -30,6 +30,7 @@ import {
   listDemoRequests,
 } from '@/lib/demo-requests';
 import { formatDateTime } from '@/lib/format';
+import { listRegistrationInvites } from '@/lib/school-approvals';
 
 export default function DemoStatusPage() {
   const { user } = useAuth();
@@ -47,6 +48,12 @@ export default function DemoStatusPage() {
     (state?.requestId ? getDemoRequestById(state.requestId) : null) ??
     (state?.email ? findDemoRequestByEmail(state.email) : null) ??
     (!state ? listDemoRequests()[0] ?? null : null);
+
+  const activeInvite = matchedRequest
+    ? listRegistrationInvites().find(
+        (inv) => inv.demoRequestId === matchedRequest.id && !inv.usedAt && !inv.expiredAt
+      ) ?? null
+    : null;
 
   const requestStatus = matchedRequest?.status ?? 'PENDING';
   const demoDetails = {
@@ -142,7 +149,15 @@ export default function DemoStatusPage() {
                 <p className="mt-1 text-sm sm:text-base text-muted-foreground">
                   {requestStatus === 'APPROVED' ? (
                     <>
-                      Your demo request for <strong className="text-ink font-medium">{demoDetails.schoolName}</strong> has been approved and scheduled.
+                      Your demo request for <strong className="text-ink font-medium">{demoDetails.schoolName}</strong> has been approved and cleared for onboarding.
+                    </>
+                  ) : requestStatus === 'CONTACTED' ? (
+                    <>
+                      Our specialist has contacted your team regarding <strong className="text-ink font-medium">{demoDetails.schoolName}</strong> and is finalizing next steps.
+                    </>
+                  ) : requestStatus === 'DEMO_SCHEDULED' ? (
+                    <>
+                      Your live walkthrough for <strong className="text-ink font-medium">{demoDetails.schoolName}</strong> has been scheduled.
                     </>
                   ) : requestStatus === 'REJECTED' ? (
                     <>
@@ -150,16 +165,35 @@ export default function DemoStatusPage() {
                     </>
                   ) : (
                     <>
-                      Your demo request for <strong className="text-ink font-medium">{demoDetails.schoolName}</strong> has been received and assigned.
+                      Your demo request for <strong className="text-ink font-medium">{demoDetails.schoolName}</strong> has been received and is pending review.
                     </>
                   )}
                 </p>
               </div>
 
               <div className="flex flex-col sm:flex-row gap-3">
+                {requestStatus === 'APPROVED' ? (
+                  <Button asChild className="bg-forest text-on-forest hover:bg-forest-dark gap-2">
+                    <Link
+                      to={
+                        activeInvite
+                          ? `/register?token=${encodeURIComponent(activeInvite.token)}`
+                          : '/register'
+                      }
+                    >
+                      <ShieldCheck className="h-4 w-4" />
+                      Complete school registration
+                    </Link>
+                  </Button>
+                ) : null}
                 <Button
                   onClick={() => toast.success(`Specialist notification sent! ${demoDetails.specialistAssigned.split(' (')[0]} will reach out soon.`)}
-                  className="bg-forest text-on-forest hover:bg-forest-dark gap-2"
+                  variant={requestStatus === 'APPROVED' ? 'outline' : 'default'}
+                  className={
+                    requestStatus === 'APPROVED'
+                      ? 'border-line gap-2'
+                      : 'bg-forest text-on-forest hover:bg-forest-dark gap-2'
+                  }
                 >
                   <MessageSquare className="h-4 w-4" />
                   Contact Specialist
@@ -174,6 +208,15 @@ export default function DemoStatusPage() {
                 </Button>
               </div>
             </div>
+
+            {activeInvite && requestStatus === 'APPROVED' ? (
+              <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-4 text-xs text-foreground">
+                <p className="font-semibold">Single-use school registration invite ready</p>
+                <p className="mt-1 text-muted-foreground">
+                  Token <span className="font-mono font-semibold text-foreground">{activeInvite.token}</span> · Expires {formatDateTime(activeInvite.expiresAt)}. Complete registration within 7 days to unlock pending-approval setup.
+                </p>
+              </div>
+            ) : null}
 
             {demoDetails.rejectionReason ? (
               <div className="rounded-xl border border-error-border bg-error-soft p-4 text-sm text-error">
@@ -194,12 +237,14 @@ export default function DemoStatusPage() {
                   <span>Step 1</span>
                   <CheckCircle className="h-4 w-4 text-forest" />
                 </div>
-                <p className="text-xs font-medium text-ink">Request Submitted</p>
+                <p className="text-xs font-medium text-ink">Pending review</p>
                 <p className="text-[11px] text-muted-foreground">{demoDetails.requestDate}</p>
               </div>
 
               <div
                 className={`space-y-1.5 p-3 rounded-xl border ${
+                  requestStatus === 'DEMO_SCHEDULED' ||
+                  requestStatus === 'CONTACTED' ||
                   requestStatus === 'APPROVED'
                     ? 'bg-mint-soft/60 border-mint-strong/40'
                     : 'bg-surface border-line shadow-xs'
@@ -207,21 +252,56 @@ export default function DemoStatusPage() {
               >
                 <div className="flex items-center justify-between text-xs font-semibold text-forest">
                   <span>Step 2</span>
-                  {requestStatus === 'APPROVED' ? (
+                  {requestStatus === 'DEMO_SCHEDULED' ||
+                  requestStatus === 'CONTACTED' ||
+                  requestStatus === 'APPROVED' ? (
                     <CheckCircle className="h-4 w-4 text-forest" />
                   ) : (
-                    <Clock className="h-4 w-4 text-forest animate-pulse" />
+                    <Clock className="h-4 w-4 text-forest" />
                   )}
                 </div>
-                <p className="text-xs font-medium text-ink">Super Admin Review</p>
+                <p className="text-xs font-medium text-ink">Demo scheduled</p>
                 <p className="text-[11px] text-muted-foreground">
                   {requestStatus === 'PENDING'
-                    ? 'Queued for review'
-                    : requestStatus === 'UNDER_REVIEW'
-                      ? 'In progress'
-                      : requestStatus === 'APPROVED'
-                        ? 'Completed'
-                        : 'Declined'}
+                    ? 'Awaiting booking'
+                    : requestStatus === 'REJECTED'
+                      ? 'Closed'
+                      : demoDetails.estimatedContact}
+                </p>
+              </div>
+
+              <div
+                className={`space-y-1.5 p-3 rounded-xl border ${
+                  requestStatus === 'CONTACTED' || requestStatus === 'APPROVED'
+                    ? 'bg-mint-soft/60 border-mint-strong/40'
+                    : requestStatus === 'DEMO_SCHEDULED'
+                      ? 'bg-surface border-line shadow-xs'
+                      : 'bg-surface border-line opacity-75'
+                }`}
+              >
+                <div className="flex items-center justify-between text-xs font-semibold text-muted-foreground">
+                  <span
+                    className={
+                      requestStatus === 'CONTACTED' || requestStatus === 'APPROVED'
+                        ? 'text-forest'
+                        : ''
+                    }
+                  >
+                    Step 3
+                  </span>
+                  {requestStatus === 'CONTACTED' || requestStatus === 'APPROVED' ? (
+                    <CheckCircle className="h-4 w-4 text-forest" />
+                  ) : (
+                    <span className="h-2 w-2 rounded-full bg-line-strong" />
+                  )}
+                </div>
+                <p className="text-xs font-medium text-ink">Contacted</p>
+                <p className="text-[11px] text-muted-foreground">
+                  {matchedRequest?.contacted_at
+                    ? formatDateTime(matchedRequest.contacted_at)
+                    : requestStatus === 'CONTACTED' || requestStatus === 'APPROVED'
+                      ? 'Follow-up completed'
+                      : 'After walkthrough'}
                 </p>
               </div>
 
@@ -229,30 +309,31 @@ export default function DemoStatusPage() {
                 className={`space-y-1.5 p-3 rounded-xl border ${
                   requestStatus === 'APPROVED'
                     ? 'bg-mint-soft/60 border-mint-strong/40'
-                    : 'bg-surface border-line opacity-75'
+                    : requestStatus === 'REJECTED'
+                      ? 'bg-error-soft/50 border-error-border'
+                      : 'bg-surface border-line opacity-75'
                 }`}
               >
                 <div className="flex items-center justify-between text-xs font-semibold text-muted-foreground">
-                  <span className={requestStatus === 'APPROVED' ? 'text-forest' : ''}>Step 3</span>
+                  <span className={requestStatus === 'APPROVED' ? 'text-forest' : ''}>
+                    Step 4
+                  </span>
                   {requestStatus === 'APPROVED' ? (
                     <CheckCircle className="h-4 w-4 text-forest" />
                   ) : (
                     <span className="h-2 w-2 rounded-full bg-line-strong" />
                   )}
                 </div>
-                <p className="text-xs font-medium text-ink">Walkthrough Approved</p>
-                <p className="text-[11px] text-muted-foreground">
-                  {requestStatus === 'APPROVED' ? demoDetails.estimatedContact : 'Pending approval'}
+                <p className="text-xs font-medium text-ink">
+                  {requestStatus === 'REJECTED' ? 'Declined' : 'Approved'}
                 </p>
-              </div>
-
-              <div className="space-y-1.5 p-3 rounded-xl bg-surface border border-line opacity-75">
-                <div className="flex items-center justify-between text-xs font-semibold text-muted-foreground">
-                  <span>Step 4</span>
-                  <span className="h-2 w-2 rounded-full bg-line-strong" />
-                </div>
-                <p className="text-xs font-medium text-ink">Sandbox Access</p>
-                <p className="text-[11px] text-muted-foreground">Ready after walkthrough</p>
+                <p className="text-[11px] text-muted-foreground">
+                  {requestStatus === 'APPROVED'
+                    ? 'Cleared for onboarding'
+                    : requestStatus === 'REJECTED'
+                      ? 'See feedback above'
+                      : 'Final review decision'}
+                </p>
               </div>
             </div>
           </div>

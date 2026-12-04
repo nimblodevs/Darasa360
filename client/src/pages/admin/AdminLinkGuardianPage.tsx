@@ -5,6 +5,7 @@ import { AlertTriangle, ArrowLeft, Check, Search, UserPlus } from 'lucide-react'
 import { toast } from 'sonner';
 import { EmptyState, LoadingBlock } from '@/components/common/EmptyState';
 import { PageHeader } from '@/components/common/PageHeader';
+import { PendingApprovalGuardNotice } from '@/components/common/PendingApprovalBanner';
 import { WalletAccessDenied } from '@/components/wallets/WalletAccessDenied';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -34,6 +35,7 @@ import { RELATIONSHIP_LABEL } from '@/lib/format';
 import { getParErrorMessage } from '@/lib/par-errors';
 import { parKeys } from '@/lib/par-keys';
 import { hasParPermission } from '@/lib/par-permissions';
+import { getTenantApprovalGate } from '@/lib/school-approvals';
 import { cn } from '@/lib/utils';
 import type {
   AdminParentListItem,
@@ -64,6 +66,8 @@ export default function AdminLinkGuardianPage() {
         'PAR_LINK'
       );
   const missingTenantContext = isPlatformAdmin && !tenant;
+  const approvalGate = useMemo(() => getTenantApprovalGate(tenant), [tenant]);
+  const parentLoginsBlocked = !approvalGate.canPerform('CREATE_PARENT_LOGINS');
 
   const [mode, setMode] = useState<'existing' | 'new'>('existing');
   const [searchInput, setSearchInput] = useState('');
@@ -122,6 +126,12 @@ export default function AdminLinkGuardianPage() {
 
   const linkMutation = useMutation({
     mutationFn: async () => {
+      if (parentLoginsBlocked) {
+        throw new Error(
+          approvalGate.blockReason('CREATE_PARENT_LOGINS') ??
+            'Creating or linking parent portal logins is disabled until school approval.'
+        );
+      }
       let targetParentId = selectedParent?.id;
       if (mode === 'new') {
         const created = await createGuardianProfile({
@@ -248,6 +258,8 @@ export default function AdminLinkGuardianPage() {
           description="Select an existing parent directory profile or create a new parent, assign primary roles, and configure portal visibility."
         />
       </div>
+
+      <PendingApprovalGuardNotice action="CREATE_PARENT_LOGINS" />
 
       {formError ? (
         <Alert variant="destructive">
@@ -540,7 +552,7 @@ export default function AdminLinkGuardianPage() {
               <Button asChild type="button" variant="outline">
                 <Link to={`/admin/students/${studentId}/guardians`}>Cancel</Link>
               </Button>
-              <Button type="submit" disabled={!canSubmit || linkMutation.isPending}>
+              <Button type="submit" disabled={!canSubmit || linkMutation.isPending || parentLoginsBlocked}>
                 <UserPlus className="h-4 w-4" />
                 {linkMutation.isPending ? 'Linking…' : 'Link guardian'}
               </Button>

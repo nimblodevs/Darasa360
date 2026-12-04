@@ -40,9 +40,10 @@ export default function SchoolEventsPage() {
   const [monthKey, setMonthKey] = useState<string>(() => initialDate.slice(0, 7));
   const [selectedDate, setSelectedDate] = useState<string>(initialDate);
 
+  const [createModalTrigger, setCreateModalTrigger] = useState(0);
+
   const tabParam = searchParams.get('tab');
-  const activeTab: CalendarSectionTab =
-    tabParam === 'events' ? 'events' : tabParam === 'create' ? 'create' : 'schedule';
+  const activeTab: CalendarSectionTab = tabParam === 'events' ? 'events' : 'schedule';
 
   const setActiveTab = (next: CalendarSectionTab) => {
     const nextParams = new URLSearchParams(searchParams);
@@ -85,6 +86,14 @@ export default function SchoolEventsPage() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    if (loading || tabParam !== 'create' || !canManageCalendar) return;
+    setCreateModalTrigger((n) => n + 1);
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.delete('tab');
+    setSearchParams(nextParams, { replace: true });
+  }, [loading, tabParam, canManageCalendar, searchParams, setSearchParams]);
 
   const currentTerm = useMemo(() => terms.find((term) => term.is_current) ?? null, [terms]);
 
@@ -138,8 +147,8 @@ export default function SchoolEventsPage() {
                 Academic calendar
               </Link>
             </Button>
-            {canManageCalendar && activeTab !== 'create' ? (
-              <Button size="sm" onClick={() => setActiveTab('create')}>
+            {canManageCalendar ? (
+              <Button size="sm" onClick={() => setCreateModalTrigger((n) => n + 1)}>
                 <CalendarPlus className="h-4 w-4" />
                 Create event
               </Button>
@@ -215,6 +224,7 @@ export default function SchoolEventsPage() {
         onSelectDate={setSelectedDate}
         activeTab={activeTab}
         onTabChange={setActiveTab}
+        createModalTrigger={createModalTrigger}
         onCreateEvent={async (payload) => {
           if (typeof api.createSchoolCalendarEvent !== 'function') return;
           const created = await api.createSchoolCalendarEvent({

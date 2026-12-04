@@ -75,6 +75,7 @@ interface SchoolReviewStepProps {
   control: Control<OnboardingFormValues>;
   onEditSection: (stepIndex: number) => void;
   schoolCode: string;
+  onPreviewDocument?: (doc: SchoolDocumentRecord) => void;
 }
 
 export function SchoolReviewStep({
@@ -84,6 +85,7 @@ export function SchoolReviewStep({
   control,
   onEditSection,
   schoolCode,
+  onPreviewDocument,
 }: SchoolReviewStepProps) {
   const location = useLocation();
   const isMultiBranch = values.schoolType === 'multi-branch';
@@ -189,20 +191,35 @@ export function SchoolReviewStep({
                       </span>
                     </span>
                     {doc.url ? (
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        className="h-7 shrink-0 px-2.5 text-xs whitespace-nowrap"
-                        asChild
-                      >
-                        <Link
-                          to="/documents/preview"
-                          state={{ document: doc, backgroundLocation: location }}
+                      onPreviewDocument ? (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="h-7 shrink-0 px-2.5 text-xs whitespace-nowrap"
+                          aria-label={`Preview ${slot.label}`}
+                          onClick={() => onPreviewDocument(doc)}
                         >
                           <Eye className="size-3.5" />
                           Preview
-                        </Link>
-                      </Button>
+                        </Button>
+                      ) : (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="h-7 shrink-0 px-2.5 text-xs whitespace-nowrap"
+                          asChild
+                        >
+                          <Link
+                            to="/documents/preview"
+                            state={{ document: doc, backgroundLocation: location }}
+                            aria-label={`Preview ${slot.label}`}
+                          >
+                            <Eye className="size-3.5" />
+                            Preview
+                          </Link>
+                        </Button>
+                      )
                     ) : null}
                   </>
                 ) : (

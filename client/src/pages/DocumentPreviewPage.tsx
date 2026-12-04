@@ -10,6 +10,8 @@ export type { PreviewableDocument };
 export interface DocumentPreviewLocationState {
   document?: PreviewableDocument;
   backgroundLocation?: Location;
+  returnTo?: string;
+  returnState?: unknown;
 }
 
 export function DocumentPreviewPage() {
@@ -20,10 +22,12 @@ export function DocumentPreviewPage() {
   const closePreview = useCallback(() => {
     if (state?.backgroundLocation) {
       navigate(-1);
+    } else if (state?.returnTo) {
+      navigate(state.returnTo, { replace: true, state: state.returnState });
     } else {
       navigate('/', { replace: true });
     }
-  }, [navigate, state?.backgroundLocation]);
+  }, [navigate, state]);
 
   return <DocumentPreviewDialog document={state?.document} onClose={closePreview} />;
 }

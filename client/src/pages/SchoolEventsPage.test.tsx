@@ -141,30 +141,111 @@ describe('SchoolEventsPage', () => {
     expect(screen.getAllByText('End of Term Exams').length).toBeGreaterThanOrEqual(1);
   });
 
-  it('creates an event via the separated inline Create event workspace without a modal dialog', async () => {
+  it('creates an event via the SchoolEventFormModal with live preview', async () => {
     const user = userEvent.setup();
     renderPage();
 
     expect(await screen.findByText('Schedule & events')).toBeInTheDocument();
 
-    await user.click(screen.getByRole('tab', { name: 'Create event' }));
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Create event' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('Create school event')).toBeInTheDocument();
 
-    const workspace = screen.getByRole('region', { name: 'Calendar event workspace' });
-    await user.type(within(workspace).getByLabelText('Event title'), 'Founders Assembly');
-    await user.type(within(workspace).getByLabelText('Location or venue (optional)'), 'Main Hall');
-    await user.click(within(workspace).getByRole('button', { name: 'Create event' }));
+    await user.type(within(dialog).getByLabelText('Event title'), 'Founders Assembly');
+    await user.click(within(dialog).getByRole('radio', { name: 'Holiday' }));
+    await user.type(
+      within(dialog).getByLabelText('Location or venue (optional)'),
+      'Main Hall'
+    );
+    expect(within(dialog).getByText('Live schedule preview')).toBeInTheDocument();
+
+    await user.click(within(dialog).getByRole('button', { name: 'Create event' }));
 
     expect(mocks.createSchoolCalendarEvent).toHaveBeenCalledWith(
       expect.objectContaining({
         title: 'Founders Assembly',
-        event_type: 'EVENT',
+        event_type: 'HOLIDAY',
         location: 'Main Hall',
         tenant_id: 'ten-1',
         branch_id: 'br-1',
       })
     );
     expect(mocks.logAudit).toHaveBeenCalled();
+  });
+
+  it('opens SchoolEventDetailModal when clicking an event and DayScheduleModal when expanding a busy day', async () => {
+    const user = userEvent.setup();
+    mocks.fetchSchoolCalendarEvents.mockResolvedValueOnce([
+      {
+        id: 'evt-1',
+        tenant_id: 'ten-1',
+        branch_id: 'br-1',
+        academic_year_id: 'yr-2026',
+        academic_term_id: 'term-1',
+        title: 'Annual Sports Day',
+        event_type: 'EVENT',
+        start_date: todayIso,
+        end_date: todayIso,
+        is_all_day: true,
+        location: 'Main Field',
+        description: 'Inter-house athletics meet.',
+        created_by: null,
+        created_at: '2026-12-01T00:00:00Z',
+        updated_at: '2026-12-01T00:00:00Z',
+      },
+      {
+        id: 'evt-2',
+        tenant_id: 'ten-1',
+        branch_id: 'br-1',
+        academic_year_id: 'yr-2026',
+        academic_term_id: 'term-1',
+        title: 'End of Term Exams',
+        event_type: 'EXAM',
+        start_date: todayIso,
+        end_date: todayIso,
+        is_all_day: true,
+        location: 'Examination Hall',
+        description: 'Summative term papers.',
+        created_by: null,
+        created_at: '2026-12-01T00:00:00Z',
+        updated_at: '2026-12-01T00:00:00Z',
+      },
+      {
+        id: 'evt-3',
+        tenant_id: 'ten-1',
+        branch_id: 'br-1',
+        academic_year_id: 'yr-2026',
+        academic_term_id: 'term-1',
+        title: 'Parent Teacher Evening',
+        event_type: 'MID_TERM_BREAK',
+        start_date: todayIso,
+        end_date: todayIso,
+        is_all_day: true,
+        location: 'Assembly Hall',
+        description: 'Termly progress review.',
+        created_by: null,
+        created_at: '2026-12-01T00:00:00Z',
+        updated_at: '2026-12-01T00:00:00Z',
+      },
+    ]);
+
+    renderPage();
+
+    expect(await screen.findByText('Schedule & events')).toBeInTheDocument();
+
+    // Open DayScheduleModal from the +1 more overflow button
+    await user.click(screen.getByRole('button', { name: '+1 more' }));
+    const dayDialog = await screen.findByRole('dialog');
+    expect(within(dayDialog).getByText('Parent Teacher Evening')).toBeInTheDocument();
+
+    // Click an event inside DayScheduleModal to open SchoolEventDetailModal
+    await user.click(
+      within(dayDialog).getAllByRole('button', { name: /Parent Teacher Evening/i })[0]
+    );
+    const detailDialog = await screen.findByRole('dialog');
+    expect(within(detailDialog).getByText('Assembly Hall')).toBeInTheDocument();
+    expect(within(detailDialog).getByText('Termly progress review.')).toBeInTheDocument();
+    expect(within(detailDialog).getByRole('button', { name: 'Edit event' })).toBeInTheDocument();
   });
 
   it('lists all events in the All events tab and filters by search query', async () => {

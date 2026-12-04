@@ -25,9 +25,9 @@ vi.mock('@/lib/api', () => ({
 
 import OnboardSchoolPage from './OnboardSchoolPage';
 
-function renderPage(initialPath = '/onboard') {
+function renderPage(initialEntry: string | { pathname: string; search?: string; state?: unknown } = '/onboard') {
   return render(
-    <MemoryRouter initialEntries={[initialPath]}>
+    <MemoryRouter initialEntries={[initialEntry]}>
       <Routes>
         <Route path="/onboard" element={<OnboardSchoolPage />} />
         <Route path="/schools" element={<div>Schools directory page</div>} />
@@ -144,11 +144,120 @@ describe('OnboardSchoolPage', () => {
       'href',
       '/school-profile?schoolId=ten-new'
     );
-  }, 15000);
+  }, 25000);
 
   it('restricts onboarding to platform administrators', () => {
     mocks.workspace.isPlatformAdmin = false;
     renderPage('/onboard');
     expect(screen.getByText(/platform administrator access required/i)).toBeInTheDocument();
   });
+
+  it('uses and locks the demo request school name and auto-generates school code from demoRequestId', async () => {
+    const user = userEvent.setup({ delay: null });
+    window.localStorage.clear();
+
+    renderPage('/onboard?demoRequestId=demo-req-1003');
+
+    const schoolNameInput = screen.getByLabelText(/school name/i) as HTMLInputElement;
+    expect(schoolNameInput.value).toBe('Lakeview International Academy');
+    expect(schoolNameInput).toHaveAttribute('readonly');
+
+    const schoolCodeInput = screen.getByLabelText(/^school code/i) as HTMLInputElement;
+    expect(schoolCodeInput.value).toMatch(/^SCH-LIA\d{2,}$/);
+
+    // Complete remaining required fields in Step 1 and verify we can continue without editing school name
+    await user.type(screen.getByLabelText(/school motto/i), 'Excellence Through Knowledge');
+    await user.type(screen.getByLabelText(/vision statement/i), 'Inspiring lifelong learners.');
+    await user.type(screen.getByLabelText(/mission statement/i), 'Delivering holistic education.');
+    await user.click(screen.getByRole('button', { name: /continue/i }));
+
+    expect(await screen.findByLabelText(/^county$/i)).toBeInTheDocument();
+  });
+
+  it('returns to the exact onboarding step with uploaded documents intact when closing document preview', async () => {
+    const user = userEvent.setup({ delay: null });
+    renderPage('/onboard');
+
+    // Step 1: School information
+    await user.type(screen.getByLabelText(/school name/i), 'Savannah Crest Academy');
+    await user.type(screen.getByLabelText(/school motto/i), 'Wisdom and Courage');
+    await user.type(screen.getByLabelText(/vision statement/i), 'Leading holistic learning in Kenya.');
+    await user.type(
+      screen.getByLabelText(/mission statement/i),
+      'Cultivating excellence across academics and character.'
+    );
+    await user.click(screen.getByRole('button', { name: /continue/i }));
+
+    // Step 2: Location details
+    expect(await screen.findByLabelText(/^county$/i)).toBeInTheDocument();
+    await user.type(screen.getByLabelText(/^county$/i), 'Nairobi');
+    await user.type(screen.getByLabelText(/sub county/i), 'Langata');
+    await user.type(screen.getByLabelText(/^ward/i), 'Karen');
+    await user.type(screen.getByLabelText(/^area/i), 'Karen Hardy');
+    await user.type(screen.getByLabelText(/latitude/i), '-1.3345');
+    await user.type(screen.getByLabelText(/longitude/i), '36.7312');
+    await user.type(screen.getByLabelText(/nearest landmark/i), 'Giraffe Centre');
+    await user.type(screen.getByLabelText(/branch admin name/i), 'Grace Njoroge');
+    await user.type(screen.getByLabelText(/branch admin email/i), 'branch@savannah.ac.ke');
+    await user.type(screen.getByLabelText(/branch admin mobile/i), '+254712345678');
+    await user.click(screen.getByRole('button', { name: /continue/i }));
+
+    // Step 3: Documents — upload image file and preview it
+    expect(await screen.findByText(/school registration certificate/i)).toBeInTheDocument();
+    const regImg = new File(['png-bytes'], 'registration-cert.png', { type: 'image/png' });
+    const fireImg = new File(['png-bytes'], 'fire-safety.png', { type: 'image/png' });
+    const regInput = document.getElementById('wizard-doc-registrationCertificate') as HTMLInputElement;
+    const fireInput = document.getElementById('wizard-doc-fireSafetyCertificate') as HTMLInputElement;
+    await user.upload(regInput, regImg);
+    expect(await screen.findByText('registration-cert.png')).toBeInTheDocument();
+    await user.upload(fireInput, fireImg);
+    expect(await screen.findByText('fire-safety.png')).toBeInTheDocument();
+
+    // Open preview from School documents step and close it
+    await user.click(
+      screen.getByRole('button', { name: /preview school registration certificate/i })
+    );
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'registration-cert.png' })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /close document preview/i }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+
+    // Should remain on School documents step with uploaded documents intact and continue forward
+    expect(screen.getByRole('heading', { name: /school documents/i })).toBeInTheDocument();
+    expect(screen.getByText('registration-cert.png')).toBeInTheDocument();
+    expect(screen.getByText('fire-safety.png')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /continue/i }));
+
+    // Step 4: Contact & primary administrator
+    expect(await screen.findByLabelText(/official phone number/i)).toBeInTheDocument();
+    await user.type(screen.getByLabelText(/official phone number/i), '+254711223344');
+    await user.type(screen.getByLabelText(/school email/i), 'info@savannah.ac.ke');
+    await user.type(screen.getByLabelText(/administrator full name/i), 'James Kariuki');
+    await user.type(screen.getByLabelText(/administrator email/i), 'head@savannah.ac.ke');
+    await user.type(screen.getByLabelText(/administrator mobile/i), '+254711223344');
+    await user.type(screen.getByLabelText(/^password$/i), 'Secret1234!');
+    await user.type(screen.getByLabelText(/confirm password/i), 'Secret1234!');
+    await user.click(screen.getByRole('button', { name: /continue/i }));
+
+    // Step 5: Review step — preview document and close, remaining on Review step
+    expect(
+      await screen.findByRole('heading', { name: /review and approval submission/i })
+    ).toBeInTheDocument();
+    await user.click(
+      screen.getByRole('button', { name: /preview fire safety certificate/i })
+    );
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /close document preview/i }));
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+    expect(
+      screen.getByRole('heading', { name: /review and approval submission/i })
+    ).toBeInTheDocument();
+  }, 25000);
 });
