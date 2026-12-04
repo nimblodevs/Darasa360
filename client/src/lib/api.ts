@@ -11,6 +11,20 @@ import type {
   ActivityTerm,
   AcademicTerm,
   AcademicYear,
+  DarajaB2CCommandId,
+  DarajaB2CPayout,
+  DarajaB2CPurposeCategory,
+  DarajaC2BResponseType,
+  DarajaC2BTransaction,
+  DarajaConfigResponse,
+  DarajaMobileValidationResult,
+  DarajaPaymentPurpose,
+  DarajaShortcodeType,
+  DarajaStkPushResponse,
+  DarajaStkQueryResponse,
+  DarajaStkRequest,
+  DarajaTransactionOp,
+  DarajaTreasuryState,
   BoardingBed,
   BoardingBedAllocation,
   BoardingBedRecordStatus,
@@ -28,8 +42,17 @@ import type {
   BoardingType,
   AuditEntryInput,
   AuditLog,
+  BillingInterval,
   Branch,
   BranchCurriculum,
+  BrilioAudienceResolutionResponse,
+  BrilioAudienceSource,
+  BrilioContactGroup,
+  BrilioSendBulkResponse,
+  BrilioSendPath,
+  BrilioSmsConfigResponse,
+  BrilioSmsStateResponse,
+  BrilioSmsType,
   Classroom,
   CostCentre,
   Curriculum,
@@ -55,6 +78,18 @@ import type {
   GuardianVisibilityFlags,
   Invoice,
   InvoiceStatus,
+  JengaConfigResponse,
+  JengaPaymentPurpose,
+  JengaPaymentRequest,
+  JengaPesaLinkPurposeCategory,
+  JengaPesaLinkTransfer,
+  JengaPushType,
+  JengaReconciliationItem,
+  JengaReconciliationRun,
+  JengaReconciliationRunDetail,
+  JengaStkPushResponse,
+  JengaTelco,
+  JengaTransactionQueryResult,
   JournalEntry,
   JournalLine,
   ManagedUserInput,
@@ -69,11 +104,18 @@ import type {
   SettleAllocationInput,
   SettleInvoicesResult,
   SettleableInvoice,
+  StripeCheckoutSessionResponse,
+  StripeConnectAccountSessionResponse,
+  StripeConnectedAccount,
+  StripePaymentOrder,
+  StripePaymentPurpose,
   Student,
   StudentGuardianLink,
   StudentGuardiansResponse,
   Subject,
+  SubscriptionTier,
   Tenant,
+  TenantSubscription,
   UserBranchRole,
   WalletOverview,
   WalletReasonCode,
@@ -81,7 +123,7 @@ import type {
   WalletTransaction,
   WalletTransactionType,
 } from '@/types/types';
-import { supabase } from '@/lib/supabase';
+import { isSupabaseMock, supabase } from '@/lib/supabase';
 import { functionErrorMessage } from '@/lib/function-error';
 import { extractParErrorCode, PAR_ERROR_COPY, ParApiError } from '@/lib/par-errors';
 import {
@@ -858,7 +900,7 @@ export async function fetchActivityAttendance(
 export async function fetchActivityEvents(activityId: string): Promise<ActivityEvent[]> {
   const { data, error } = await supabase
     .from('activity_events')
-    .select('id, tenant_id, branch_id, activity_id, title, type, event_date, venue, opponent_host, level, result, notes')
+    .select('id, tenant_id, branch_id, activity_id, title, type, event_date, venue, opponent_host, level, result, notes, fee_amount, currency')
     .eq('activity_id', activityId)
     .order('event_date', { ascending: true })
     .limit(LIST_LIMIT);
@@ -872,7 +914,7 @@ export async function createActivityEvent(
   const { data, error } = await supabase
     .from('activity_events')
     .insert(payload)
-    .select('id, tenant_id, branch_id, activity_id, title, type, event_date, venue, opponent_host, level, result, notes')
+    .select('id, tenant_id, branch_id, activity_id, title, type, event_date, venue, opponent_host, level, result, notes, fee_amount, currency')
     .single();
   if (error) fail(describeError(error));
   return data as ActivityEvent;
@@ -897,7 +939,7 @@ export async function createActivityEventParticipant(
   const { data, error } = await supabase
     .from('activity_event_participants')
     .insert(payload)
-    .select('id, tenant_id, branch_id, activity_id, event_id, student_id, role, guardian_consent')
+    .select('id, tenant_id, branch_id, activity_id, event_id, student_id, role, guardian_consent, fee_paid, payment_order_id')
     .single();
   if (error) fail(describeError(error));
   return data as ActivityEventParticipant;
@@ -908,7 +950,7 @@ export async function fetchActivityEventParticipants(
 ): Promise<ActivityEventParticipant[]> {
   const { data, error } = await supabase
     .from('activity_event_participants')
-    .select('id, tenant_id, branch_id, activity_id, event_id, student_id, role, guardian_consent')
+    .select('id, tenant_id, branch_id, activity_id, event_id, student_id, role, guardian_consent, fee_paid, payment_order_id')
     .eq('event_id', eventId)
     .order('student_id', { ascending: true })
     .limit(LIST_LIMIT);
@@ -1849,4 +1891,616 @@ export async function reconcileGuardians(): Promise<GuardianReconcileReport> {
   const { data, error } = await supabase.rpc('reconcile_guardians');
   if (error) throwParError(error);
   return data as GuardianReconcileReport;
+}
+
+/* ------------------------------------------------------------------ */
+/* Stripe Payments, Connect v2 & Tenant SaaS Subscriptions             */
+/* ------------------------------------------------------------------ */
+
+async function invokeEdge<T>(fnName: string, body: Record<string, unknown>): Promise<T> {
+  const { data, error } = await supabase.functions.invoke(fnName, { body });
+  if (error) {
+    const detail = await functionErrorMessage(error);
+    throw new Error(detail || `Request to ${fnName} failed.`);
+  }
+  const maybeError = (data as { error?: string } | null)?.error;
+  if (maybeError) {
+    throw new Error(maybeError);
+  }
+  return data as T;
+}
+
+export async function fetchStripeConnectedAccount(
+  tenantId: string
+): Promise<StripeConnectedAccount | null> {
+  const { data, error } = await supabase
+    .from('stripe_connected_accounts')
+    .select('*')
+    .eq('tenant_id', tenantId)
+    .maybeSingle();
+  if (error) fail(describeError(error));
+  return (data as StripeConnectedAccount | null) ?? null;
+}
+
+export async function provisionStripeConnectedAccount(
+  tenantId: string,
+  country = 'US'
+): Promise<StripeConnectedAccount> {
+  const res = await invokeEdge<{ account: StripeConnectedAccount }>('stripe-connect', {
+    action: 'provision',
+    tenantId,
+    country,
+  });
+  return res.account;
+}
+
+export async function syncStripeConnectedAccount(
+  tenantId: string
+): Promise<StripeConnectedAccount> {
+  const res = await invokeEdge<{ account: StripeConnectedAccount }>('stripe-connect', {
+    action: 'sync',
+    tenantId,
+  });
+  return res.account;
+}
+
+export async function createStripeConnectAccountSession(
+  tenantId: string
+): Promise<StripeConnectAccountSessionResponse> {
+  return invokeEdge<StripeConnectAccountSessionResponse>('stripe-connect', {
+    action: 'account_session',
+    tenantId,
+  });
+}
+
+export async function fetchTenantSubscription(
+  tenantId: string
+): Promise<TenantSubscription | null> {
+  const { data, error } = await supabase
+    .from('tenant_subscriptions')
+    .select('*')
+    .eq('tenant_id', tenantId)
+    .maybeSingle();
+  if (error) fail(describeError(error));
+  return (data as TenantSubscription | null) ?? null;
+}
+
+export async function fetchStripePaymentOrders(
+  tenantId: string
+): Promise<StripePaymentOrder[]> {
+  const { data, error } = await supabase
+    .from('stripe_payment_orders')
+    .select('*')
+    .eq('tenant_id', tenantId)
+    .order('created_at', { ascending: false })
+    .limit(100);
+  if (error) fail(describeError(error));
+  return rows(data as StripePaymentOrder[]);
+}
+
+export async function createStripeCheckoutSession(payload: {
+  purpose: StripePaymentPurpose;
+  tenantId: string;
+  invoiceId?: string;
+  amountCents?: number;
+  guardianId?: string;
+  participantId?: string;
+  loanId?: string;
+  tier?: SubscriptionTier;
+  billingInterval?: BillingInterval;
+  returnUrl?: string;
+  idempotencyKey?: string;
+}): Promise<StripeCheckoutSessionResponse> {
+  return invokeEdge<StripeCheckoutSessionResponse>('stripe-checkout', {
+    action: 'create',
+    ...payload,
+  });
+}
+
+export async function fetchStripePaymentOrderStatus(
+  paymentOrderId: string
+): Promise<StripePaymentOrder> {
+  const res = await invokeEdge<{ order: StripePaymentOrder }>('stripe-checkout', {
+    action: 'status',
+    paymentOrderId,
+  });
+  return res.order;
+}
+
+export async function confirmMockStripePaymentOrder(
+  paymentOrderId: string,
+  paymentMethodType: 'link' | 'card' = 'link'
+): Promise<StripePaymentOrder> {
+  if (!isSupabaseMock) {
+    throw new Error('Mock confirmation is only available in local demo mode.');
+  }
+  const { data, error } = await supabase.rpc('mock_fulfill_stripe_payment_order', {
+    p_payment_order_id: paymentOrderId,
+    p_payment_method_type: paymentMethodType,
+  });
+  if (error) fail(describeError(error));
+  return data as StripePaymentOrder;
+}
+
+export async function createStripePortalSession(
+  tenantId: string,
+  returnUrl?: string
+): Promise<{ url: string; mockMode?: boolean }> {
+  return invokeEdge<{ url: string; mockMode?: boolean }>('stripe-portal', {
+    tenantId,
+    returnUrl,
+  });
+}
+
+export async function refundStripePaymentOrder(
+  tenantId: string,
+  paymentOrderId: string,
+  amountCents?: number
+): Promise<void> {
+  await invokeEdge('stripe-connect', {
+    action: 'refund',
+    tenantId,
+    paymentOrderId,
+    amountCents,
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/* Jenga API v3 M-Pesa STK / USSD Push                                */
+/* ------------------------------------------------------------------ */
+
+export async function fetchJengaMerchantConfig(tenantId: string): Promise<JengaConfigResponse> {
+  return invokeEdge<JengaConfigResponse>('jenga-stk-push', {
+    action: 'config_get',
+    tenantId,
+  });
+}
+
+export async function saveJengaMerchantConfig(payload: {
+  tenantId: string;
+  accountNumber: string;
+  accountName: string;
+  countryCode?: string;
+  defaultTelco: JengaTelco;
+  isEnabled: boolean;
+}): Promise<JengaConfigResponse> {
+  return invokeEdge<JengaConfigResponse>('jenga-stk-push', {
+    action: 'config_save',
+    ...payload,
+  });
+}
+
+export async function fetchJengaPaymentRequests(
+  tenantId: string
+): Promise<JengaPaymentRequest[]> {
+  const { data, error } = await supabase
+    .from('jenga_payment_requests')
+    .select('*')
+    .eq('tenant_id', tenantId)
+    .order('created_at', { ascending: false })
+    .limit(100);
+  if (error) fail(describeError(error));
+  return rows(data as JengaPaymentRequest[]);
+}
+
+export async function initiateJengaStkPush(payload: {
+  purpose: JengaPaymentPurpose;
+  tenantId: string;
+  mobileNumber: string;
+  telco?: JengaTelco;
+  pushType?: JengaPushType;
+  invoiceId?: string;
+  amountCents?: number;
+  guardianId?: string;
+  participantId?: string;
+  loanId?: string;
+  idempotencyKey?: string;
+}): Promise<JengaStkPushResponse> {
+  return invokeEdge<JengaStkPushResponse>('jenga-stk-push', {
+    action: 'initiate',
+    ...payload,
+  });
+}
+
+export async function fetchJengaPaymentStatus(
+  paymentRequestId: string
+): Promise<JengaPaymentRequest> {
+  const res = await invokeEdge<{ paymentRequest: JengaPaymentRequest }>('jenga-stk-push', {
+    action: 'status',
+    paymentRequestId,
+  });
+  return res.paymentRequest;
+}
+
+export async function confirmMockJengaPayment(
+  paymentRequestId: string,
+  outcome: 'SUCCEEDED' | 'CANCELED' | 'FAILED' = 'SUCCEEDED'
+): Promise<JengaPaymentRequest> {
+  if (!isSupabaseMock) {
+    throw new Error('Mock Jenga confirmation is only available in local demo mode.');
+  }
+  const { data, error } = await supabase.rpc('mock_fulfill_jenga_payment_request', {
+    p_payment_request_id: paymentRequestId,
+    p_outcome: outcome,
+  });
+  if (error) fail(describeError(error));
+  return data as JengaPaymentRequest;
+}
+
+/* ------------------------------------------------------------------ */
+/* Jenga API v3 PesaLink, EOD Statement Reconciliation & Tx Query     */
+/* ------------------------------------------------------------------ */
+
+export async function fetchJengaPesaLinkTransfers(
+  tenantId: string
+): Promise<JengaPesaLinkTransfer[]> {
+  const res = await invokeEdge<{ transfers: JengaPesaLinkTransfer[] }>('jenga-pesalink', {
+    action: 'list',
+    tenantId,
+  });
+  return res.transfers ?? [];
+}
+
+export async function sendJengaPesaLinkToBank(payload: {
+  tenantId: string;
+  branchId?: string | null;
+  destinationName: string;
+  destinationBankCode: string;
+  destinationAccountNumber: string;
+  destinationCountryCode?: string;
+  amountCents: number;
+  currencyCode?: string;
+  description: string;
+  purposeCategory?: JengaPesaLinkPurposeCategory;
+  idempotencyKey?: string;
+}): Promise<JengaPesaLinkTransfer> {
+  const res = await invokeEdge<{ transfer: JengaPesaLinkTransfer }>('jenga-pesalink', {
+    action: 'send_bank',
+    ...payload,
+  });
+  return res.transfer;
+}
+
+export async function sendJengaPesaLinkToMobile(payload: {
+  tenantId: string;
+  branchId?: string | null;
+  destinationName: string;
+  destinationBankCode: string;
+  destinationMobileNumber: string;
+  destinationCountryCode?: string;
+  amountCents: number;
+  currencyCode?: string;
+  description: string;
+  purposeCategory?: JengaPesaLinkPurposeCategory;
+  idempotencyKey?: string;
+}): Promise<JengaPesaLinkTransfer> {
+  const res = await invokeEdge<{ transfer: JengaPesaLinkTransfer }>('jenga-pesalink', {
+    action: 'send_mobile',
+    ...payload,
+  });
+  return res.transfer;
+}
+
+export async function fetchJengaReconciliationRuns(
+  tenantId: string
+): Promise<JengaReconciliationRun[]> {
+  const res = await invokeEdge<{ runs: JengaReconciliationRun[] }>('jenga-reconciliation', {
+    action: 'list_runs',
+    tenantId,
+  });
+  return res.runs ?? [];
+}
+
+export async function fetchJengaReconciliationRunDetail(
+  tenantId: string,
+  runId: string
+): Promise<JengaReconciliationRunDetail> {
+  return invokeEdge<JengaReconciliationRunDetail>('jenga-reconciliation', {
+    action: 'get_run',
+    tenantId,
+    runId,
+  });
+}
+
+export async function runJengaEndOfDayReconciliation(payload: {
+  tenantId: string;
+  fromDate: string;
+  toDate: string;
+  limit?: number;
+}): Promise<JengaReconciliationRunDetail> {
+  return invokeEdge<JengaReconciliationRunDetail>('jenga-reconciliation', {
+    action: 'run_eod',
+    ...payload,
+  });
+}
+
+export async function resolveJengaReconciliationItem(payload: {
+  tenantId: string;
+  itemId: string;
+  note: string;
+}): Promise<{ item: JengaReconciliationItem; run: JengaReconciliationRun | null }> {
+  return invokeEdge<{ item: JengaReconciliationItem; run: JengaReconciliationRun | null }>(
+    'jenga-reconciliation',
+    {
+      action: 'resolve_item',
+      ...payload,
+    }
+  );
+}
+
+export async function queryJengaTransactionDetails(
+  tenantId: string,
+  reference: string
+): Promise<JengaTransactionQueryResult> {
+  return invokeEdge<JengaTransactionQueryResult>('jenga-transaction-query', {
+    tenantId,
+    reference,
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/* Safaricom M-Pesa Daraja APIs                                       */
+/* ------------------------------------------------------------------ */
+
+export async function fetchDarajaMerchantConfig(
+  tenantId: string
+): Promise<DarajaConfigResponse> {
+  return invokeEdge<DarajaConfigResponse>('daraja-stk', {
+    action: 'config_get',
+    tenantId,
+  });
+}
+
+export async function saveDarajaMerchantConfig(payload: {
+  tenantId: string;
+  shortcode: string;
+  shortcodeType: DarajaShortcodeType;
+  accountName: string;
+  c2bHakikishaEnabled: boolean;
+  b2cHakikishaEnabled: boolean;
+  c2bResponseType: DarajaC2BResponseType;
+  isEnabled: boolean;
+}): Promise<DarajaConfigResponse> {
+  return invokeEdge<DarajaConfigResponse>('daraja-stk', {
+    action: 'config_save',
+    ...payload,
+  });
+}
+
+export async function initiateDarajaStkPush(payload: {
+  purpose: DarajaPaymentPurpose;
+  tenantId: string;
+  phoneNumber: string;
+  accountReference?: string;
+  invoiceId?: string;
+  amountCents?: number;
+  guardianId?: string;
+  participantId?: string;
+  loanId?: string;
+  idempotencyKey?: string;
+}): Promise<DarajaStkPushResponse> {
+  return invokeEdge<DarajaStkPushResponse>('daraja-stk', {
+    action: 'initiate',
+    ...payload,
+  });
+}
+
+export async function fetchDarajaStkStatus(
+  stkRequestId: string
+): Promise<DarajaStkRequest> {
+  const res = await invokeEdge<{ stkRequest: DarajaStkRequest }>('daraja-stk', {
+    action: 'status',
+    stkRequestId,
+  });
+  return res.stkRequest;
+}
+
+export async function queryDarajaStkStatus(payload: {
+  stkRequestId?: string;
+  checkoutRequestId?: string;
+}): Promise<DarajaStkQueryResponse> {
+  return invokeEdge<DarajaStkQueryResponse>('daraja-stk', {
+    action: 'stk_query',
+    ...payload,
+  });
+}
+
+export async function confirmMockDarajaStk(
+  stkRequestId: string,
+  outcome: 'SUCCEEDED' | 'CANCELED' | 'FAILED' = 'SUCCEEDED'
+): Promise<DarajaStkRequest> {
+  const { data, error } = await supabase.rpc('mock_fulfill_daraja_stk_request', {
+    p_stk_request_id: stkRequestId,
+    p_outcome: outcome,
+  });
+  if (error) {
+    throw new Error(error.message);
+  }
+  return data as DarajaStkRequest;
+}
+
+export async function fetchDarajaTreasuryState(
+  tenantId: string
+): Promise<DarajaTreasuryState> {
+  return invokeEdge<DarajaTreasuryState>('daraja-treasury', {
+    action: 'list_state',
+    tenantId,
+  });
+}
+
+export async function registerDarajaC2BUrls(
+  tenantId: string
+): Promise<DarajaConfigResponse> {
+  return invokeEdge<DarajaConfigResponse>('daraja-treasury', {
+    action: 'register_c2b_urls',
+    tenantId,
+  });
+}
+
+export async function simulateDarajaC2BPayment(payload: {
+  tenantId: string;
+  phoneNumber: string;
+  billRefNumber: string;
+  amount: number;
+  payerName?: string;
+}): Promise<{
+  validationResultCode: string;
+  validationResultDesc: string;
+  c2bTransaction: DarajaC2BTransaction;
+}> {
+  const { data, error } = await supabase.rpc('mock_simulate_daraja_c2b', {
+    p_tenant_id: payload.tenantId,
+    p_phone_number: payload.phoneNumber,
+    p_bill_ref_number: payload.billRefNumber,
+    p_amount: payload.amount,
+    p_payer_name: payload.payerName ?? 'Grace Wanjiku',
+  });
+  if (error) {
+    throw new Error(error.message);
+  }
+  return data as {
+    validationResultCode: string;
+    validationResultDesc: string;
+    c2bTransaction: DarajaC2BTransaction;
+  };
+}
+
+export async function runDarajaB2CHakikisha(payload: {
+  tenantId: string;
+  phoneNumber: string;
+  remarks?: string;
+}): Promise<{ operation: DarajaTransactionOp }> {
+  return invokeEdge<{ operation: DarajaTransactionOp }>('daraja-treasury', {
+    action: 'b2c_hakikisha',
+    ...payload,
+  });
+}
+
+export async function sendDarajaB2CPayout(payload: {
+  tenantId: string;
+  phoneNumber: string;
+  recipientName: string;
+  commandId: DarajaB2CCommandId;
+  amountCents: number;
+  remarks: string;
+  occasion?: string;
+  purposeCategory?: DarajaB2CPurposeCategory;
+  branchId?: string | null;
+  hakikishaVerified?: boolean;
+  hakikishaCustomerName?: string | null;
+  idempotencyKey?: string;
+}): Promise<{ payout: DarajaB2CPayout }> {
+  return invokeEdge<{ payout: DarajaB2CPayout }>('daraja-treasury', {
+    action: 'send_b2c',
+    ...payload,
+  });
+}
+
+export async function queryDarajaTransactionStatus(payload: {
+  tenantId: string;
+  transactionId: string;
+  remarks?: string;
+  occasion?: string;
+}): Promise<{ operation: DarajaTransactionOp }> {
+  return invokeEdge<{ operation: DarajaTransactionOp }>('daraja-treasury', {
+    action: 'tx_status',
+    ...payload,
+  });
+}
+
+export async function requestDarajaReversal(payload: {
+  tenantId: string;
+  transactionId: string;
+  amount: number;
+  remarks?: string;
+  occasion?: string;
+}): Promise<{ operation: DarajaTransactionOp }> {
+  return invokeEdge<{ operation: DarajaTransactionOp }>('daraja-treasury', {
+    action: 'reverse_tx',
+    ...payload,
+  });
+}
+
+export async function validateDarajaMobileNumber(payload: {
+  tenantId: string;
+  phoneNumber: string;
+  nationalId?: string;
+}): Promise<DarajaMobileValidationResult> {
+  return invokeEdge<DarajaMobileValidationResult>('daraja-treasury', {
+    action: 'validate_mobile',
+    ...payload,
+  });
+}
+
+export async function fetchBrilioSmsConfig(tenantId: string): Promise<BrilioSmsConfigResponse> {
+  return invokeEdge<BrilioSmsConfigResponse>('brilio-sms', {
+    action: 'config_get',
+    tenantId,
+  });
+}
+
+export async function saveBrilioSmsConfig(payload: {
+  tenantId: string;
+  senderId: string;
+  defaultSmsType: BrilioSmsType;
+  savedContactGroups: BrilioContactGroup[];
+  isEnabled: boolean;
+}): Promise<BrilioSmsConfigResponse> {
+  return invokeEdge<BrilioSmsConfigResponse>('brilio-sms', {
+    action: 'config_save',
+    ...payload,
+  });
+}
+
+export async function fetchBrilioSmsState(tenantId: string): Promise<BrilioSmsStateResponse> {
+  return invokeEdge<BrilioSmsStateResponse>('brilio-sms', {
+    action: 'list_state',
+    tenantId,
+  });
+}
+
+export async function resolveBrilioSmsAudience(payload: {
+  tenantId: string;
+  audienceSource: BrilioAudienceSource;
+  branchId?: string | null;
+  classroomId?: string | null;
+  gradeLevelId?: string | null;
+}): Promise<BrilioAudienceResolutionResponse> {
+  return invokeEdge<BrilioAudienceResolutionResponse>('brilio-sms', {
+    action: 'resolve_audience',
+    ...payload,
+  });
+}
+
+export async function sendBrilioBulkSms(payload: {
+  tenantId: string;
+  branchId?: string | null;
+  campaignName?: string;
+  audienceSource: BrilioAudienceSource;
+  sendPath: BrilioSendPath;
+  smsType: BrilioSmsType;
+  senderId?: string;
+  message: string;
+  recipients?: Array<
+    | string
+    | {
+        phoneNumber: string;
+        recipientName?: string | null;
+        guardianId?: string | null;
+        studentId?: string | null;
+      }
+  >;
+  classroomId?: string | null;
+  gradeLevelId?: string | null;
+  contactGroupId?: string;
+  csvContent?: string;
+  csvFileName?: string;
+  schedule?: boolean;
+  date?: string;
+  sendTime?: string;
+}): Promise<BrilioSendBulkResponse> {
+  return invokeEdge<BrilioSendBulkResponse>('brilio-sms', {
+    action: 'send_bulk',
+    ...payload,
+  });
 }

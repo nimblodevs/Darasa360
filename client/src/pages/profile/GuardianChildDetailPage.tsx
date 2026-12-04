@@ -1,10 +1,11 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Award, CalendarCheck, CreditCard, ShieldAlert, Wallet } from 'lucide-react';
 import { EmptyState, LoadingBlock } from '@/components/common/EmptyState';
 import { INVOICE_STATUS_TONE, StatusBadge, STUDENT_STATUS_TONE } from '@/components/common/StatusBadge';
 import { TablePagination } from '@/components/common/TablePagination';
+import { StripeCheckoutDialog } from '@/components/payments/StripeCheckoutDialog';
 import { usePagination } from '@/hooks/use-pagination';
 import { WalletAccessDenied } from '@/components/wallets/WalletAccessDenied';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -19,6 +20,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { useAuth } from '@/contexts/AuthContext';
 import { useWorkspace } from '@/contexts/WorkspaceContext';
 import { fetchMyChildDetail } from '@/lib/api';
 import {
@@ -32,10 +34,19 @@ import {
 import { getParErrorMessage } from '@/lib/par-errors';
 import { parKeys } from '@/lib/par-keys';
 import { hasParPermission } from '@/lib/par-permissions';
+import type { Invoice } from '@/types/types';
+
+type ChildInvoice = Pick<
+  Invoice,
+  'id' | 'invoice_number' | 'total_amount' | 'paid_amount' | 'currency' | 'status' | 'due_date' | 'created_at'
+>;
 
 export default function GuardianChildDetailPage() {
   const { studentId = '' } = useParams<{ studentId: string }>();
-  const { guardian, isPlatformAdmin, isAdmin, can, canPar } = useWorkspace();
+  const queryClient = useQueryClient();
+  const { profile } = useAuth();
+  const { tenant, guardian, isPlatformAdmin, isAdmin, can, canPar } = useWorkspace();
+  const [payingInvoice, setPayingInvoice] = useState<ChildInvoice | null>(null);
 
   const canReadOwn = canPar
     ? canPar('PAR_READ_OWN')
@@ -323,35 +334,56 @@ export default function GuardianChildDetailPage() {
                         <TableHead className="text-right">Outstanding</TableHead>
                         <TableHead>Due date</TableHead>
                         <TableHead>Status</TableHead>
+                        {link.is_financial_guardian ? (
+                          <TableHead className="text-right">Action</TableHead>
+                        ) : null}
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {invoicesPagination.pageItems.map((inv) => (
-                        <TableRow key={inv.id}>
-                          <TableCell className="font-medium">{inv.invoice_number}</TableCell>
-                          <TableCell className="tabular text-right">
-                            {formatCurrency(inv.total_amount, inv.currency)}
-                          </TableCell>
-                          <TableCell className="tabular text-right text-muted-foreground">
-                            {formatCurrency(inv.paid_amount, inv.currency)}
-                          </TableCell>
-                          <TableCell className="tabular text-right font-semibold">
-                            {formatCurrency(
-                              outstanding(inv.total_amount, inv.paid_amount),
-                              inv.currency
-                            )}
-                          </TableCell>
-                          <TableCell className="text-muted-foreground">
-                            {formatDate(inv.due_date)}
-                          </TableCell>
-                          <TableCell>
-                            <StatusBadge
-                              label={INVOICE_STATUS_LABEL[inv.status]}
-                              tone={INVOICE_STATUS_TONE[inv.status]}
-                            />
-                          </TableCell>
-                        </TableRow>
-                      ))}
+                      {invoicesPagination.pageItems.map((inv) => {
+                        const invBalance = outstanding(inv.total_amount, inv.paid_amount);
+                        const canPayOnline =
+                          inv.status !== 'VOID' && inv.status !== 'PAID' && invBalance > 0;
+                        return (
+                          <TableRow key={inv.id}>
+                            <TableCell className="font-medium">{inv.invoice_number}</TableCell>
+                            <TableCell className="tabular text-right">
+                              {formatCurrency(inv.total_amount, inv.currency)}
+                            </TableCell>
+                            <TableCell className="tabular text-right text-muted-foreground">
+                              {formatCurrency(inv.paid_amount, inv.currency)}
+                            </TableCell>
+                            <TableCell className="tabular text-right font-semibold">
+                              {formatCurrency(invBalance, inv.currency)}
+                            </TableCell>
+                            <TableCell className="text-muted-foreground">
+                              {formatDate(inv.due_date)}
+                            </TableCell>
+                            <TableCell>
+                              <StatusBadge
+                                label={INVOICE_STATUS_LABEL[inv.status]}
+                                tone={INVOICE_STATUS_TONE[inv.status]}
+                              />
+                            </TableCell>
+                            {link.is_financial_guardian ? (
+                              <TableCell className="text-right">
+                                {canPayOnline ? (
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={() => setPayingInvoice(inv)}
+                                  >
+                                    <CreditCard className="h-3.5 w-3.5" />
+                                    Pay online
+                                  </Button>
+                                ) : (
+                                  <span className="text-xs text-muted-foreground">Settled</span>
+                                )}
+                              </TableCell>
+                            ) : null}
+                          </TableRow>
+                        );
+                      })}
                     </TableBody>
                   </Table>
                 </div>
@@ -368,6 +400,28 @@ export default function GuardianChildDetailPage() {
             )}
           </CardContent>
         </Card>
+      ) : null}
+
+      {payingInvoice && tenant ? (
+        <StripeCheckoutDialog
+          open={Boolean(payingInvoice)}
+          onOpenChange={(open) => {
+            if (!open) setPayingInvoice(null);
+          }}
+          tenantId={tenant.id}
+          purpose="INVOICE"
+          invoiceId={payingInvoice.id}
+          amountCents={Math.round(
+            outstanding(payingInvoice.total_amount, payingInvoice.paid_amount) * 100
+          )}
+          email={profile?.email ?? undefined}
+          title={`Pay ${payingInvoice.invoice_number}`}
+          description={`Tuition payment for ${fullName} via Link or card.`}
+          onSuccess={() => {
+            void queryClient.invalidateQueries({ queryKey: ['wallet'] });
+            void refetch();
+          }}
+        />
       ) : null}
     </div>
   );

@@ -88,6 +88,7 @@ interface RawLoanRow {
   return_condition: LibraryReturnCondition | null;
   fine_amount: number | string;
   fine_paid: boolean;
+  fine_payment_order_id?: string | null;
   notes: string | null;
   issued_by: string | null;
   created_at?: string;
@@ -155,6 +156,7 @@ function hydrateLoan(
     estimatedFine,
     fineAmount: Number(row.fine_amount ?? 0),
     finePaid: Boolean(row.fine_paid),
+    finePaymentOrderId: row.fine_payment_order_id ?? null,
     notes: row.notes,
     createdAt: row.created_at,
   };

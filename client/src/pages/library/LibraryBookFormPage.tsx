@@ -53,6 +53,11 @@ function sanitizeAccessionPrefix(rawPrefix: string): string {
   return cleaned || 'LIB';
 }
 
+function errorText(error: unknown, fallback: string): string {
+  if (error instanceof Error) return error.message;
+  return fallback;
+}
+
 function getBookFormErrors(values: BookFormValues, isEditing: boolean): Partial<Record<BookFormField, string>> {
   const errors: Partial<Record<BookFormField, string>> = {};
   if (!values.title.trim()) {
@@ -303,8 +308,8 @@ export default function LibraryBookFormPage() {
       keepOpen: boolean;
     }) =>
       isEditing && bookId
-        ? updateLibraryBook(bookId, payload)
-        : createLibraryBook(payload, { schoolId, branchId }),
+        ? updateLibraryBook(bookId, payload, { schoolId })
+        : createLibraryBook(payload, { schoolId }),
     onSuccess: async (_saved, variables) => {
       toast.success(isEditing ? 'Book details updated.' : 'Book added to library catalog.');
       await queryClient.invalidateQueries({ queryKey: ['library'] });
@@ -344,6 +349,7 @@ export default function LibraryBookFormPage() {
       shelfLocation: values.shelfLocation.trim() || undefined,
       dailyFineAmount: Number(values.dailyFineAmount || 0),
       description: values.description.trim() || undefined,
+      branchId: branchId !== 'all' ? branchId : undefined,
       ...(isEditing
         ? {}
         : {

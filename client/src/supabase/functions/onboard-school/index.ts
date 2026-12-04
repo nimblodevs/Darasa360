@@ -22,6 +22,7 @@ const ALL_MODULES = [
   'timetable',
   'invoices',
   'finance',
+  'communications',
   'boarding',
   'audit',
 ];

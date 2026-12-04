@@ -8,6 +8,7 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
+  CreditCard,
   Download,
   FolderPlus,
   Layers,
@@ -25,6 +26,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { PageHeader } from '@/components/common/PageHeader';
+import { StripeCheckoutDialog } from '@/components/payments/StripeCheckoutDialog';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { DatePicker } from '@/components/ui/date-picker';
@@ -757,6 +759,7 @@ export default function LibraryPage() {
   const [inspectingBookId, setInspectingBookId] = useState<string | null>(null);
   const [returningLoan, setReturningLoan] = useState<LibraryLoan | null>(null);
   const [renewingLoan, setRenewingLoan] = useState<LibraryLoan | null>(null);
+  const [payingFineLoan, setPayingFineLoan] = useState<{ loan: LibraryLoan; amountMajor: number } | null>(null);
   const [isExportingCsv, setIsExportingCsv] = useState(false);
 
   const [newCategoryName, setNewCategoryName] = useState('');
@@ -1679,7 +1682,7 @@ export default function LibraryPage() {
                       <th className="py-2.5 px-4">Due date</th>
                       <th className="py-2.5 px-4">Status</th>
                       <th className="py-2.5 px-4 text-right">Fine</th>
-                      {canManageLibrary ? <th className="py-2.5 pl-4 text-right">Actions</th> : null}
+                      <th className="py-2.5 pl-4 text-right">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border/60">
@@ -1749,10 +1752,20 @@ export default function LibraryPage() {
                               <span className="text-muted-foreground">—</span>
                             )}
                           </td>
-                          {canManageLibrary ? (
-                            <td className="py-3.5 pl-4 text-right align-middle">
-                              <div className="inline-flex items-center justify-end gap-1.5">
-                                {isOpen ? (
+                          <td className="py-3.5 pl-4 text-right align-middle">
+                            <div className="inline-flex items-center justify-end gap-1.5">
+                              {fineValue > 0 && !loan.finePaid ? (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => setPayingFineLoan({ loan, amountMajor: fineValue })}
+                                >
+                                  <CreditCard className="size-3" />
+                                  Pay fine
+                                </Button>
+                              ) : null}
+                              {canManageLibrary ? (
+                                isOpen ? (
                                   <>
                                     <Button
                                       variant="outline"
@@ -1770,18 +1783,22 @@ export default function LibraryPage() {
                                 ) : loan.fineAmount > 0 && !loan.finePaid ? (
                                   <Button
                                     size="sm"
-                                    variant="outline"
+                                    variant="ghost"
                                     disabled={markFinePaidMutation.isPending}
                                     onClick={() => markFinePaidMutation.mutate(loan.id)}
                                   >
-                                    Mark fine paid
+                                    Mark paid
                                   </Button>
                                 ) : (
                                   <span className="text-xs text-muted-foreground">Closed</span>
-                                )}
-                              </div>
-                            </td>
-                          ) : null}
+                                )
+                              ) : fineValue <= 0 || loan.finePaid ? (
+                                <span className="text-xs text-muted-foreground">
+                                  {loan.finePaid ? 'Settled' : '—'}
+                                </span>
+                              ) : null}
+                            </div>
+                          </td>
                         </tr>
                       );
                     })}
@@ -1985,6 +2002,25 @@ export default function LibraryPage() {
           loan={renewingLoan}
           todayIso={todayIso}
           onClose={() => setRenewingLoan(null)}
+        />
+      ) : null}
+
+      {payingFineLoan && schoolId ? (
+        <StripeCheckoutDialog
+          open={Boolean(payingFineLoan)}
+          onOpenChange={(open) => {
+            if (!open) setPayingFineLoan(null);
+          }}
+          tenantId={schoolId}
+          purpose="LIBRARY_FINE"
+          loanId={payingFineLoan.loan.id}
+          amountCents={Math.round(payingFineLoan.amountMajor * 100)}
+          email={profile?.email ?? undefined}
+          title="Pay overdue library fine"
+          description={`${payingFineLoan.loan.bookTitle} (${payingFineLoan.loan.accessionNumber}) · Borrower ${payingFineLoan.loan.borrowerName}`}
+          onSuccess={() => {
+            void queryClient.invalidateQueries({ queryKey: libraryQueryKeys.all });
+          }}
         />
       ) : null}
     </div>

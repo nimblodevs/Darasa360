@@ -11,6 +11,10 @@
     "preview": "npm run preview --workspace=client"
   },
   "dependencies": {
+    "@stripe/connect-js": "^3.5.1",
+    "@stripe/react-connect-js": "^3.5.2",
+    "@stripe/react-stripe-js": "^8.0.0",
+    "@stripe/stripe-js": "^10.5.0",
     "pdfjs-dist": "^6.5.438"
   }
 }

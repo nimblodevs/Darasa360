@@ -13,16 +13,27 @@ const mockApi = vi.hoisted(() => ({
 }));
 
 vi.mock('@/lib/api', () => ({
+  createActivityEvent: vi.fn(),
+  createActivityEventParticipant: vi.fn(),
   createActivityMembership: vi.fn(),
   createActivityTerm: vi.fn(),
+  deleteActivityEventParticipant: vi.fn(),
   deleteActivityTerm: vi.fn(),
   fetchActivity: mockApi.fetchActivity,
+  fetchActivityEventParticipants: vi.fn().mockResolvedValue([]),
+  fetchActivityEvents: vi.fn().mockResolvedValue([]),
   fetchActivityMemberships: mockApi.fetchActivityMemberships,
   fetchActivityStudents: mockApi.fetchActivityStudents,
   fetchActivityTerms: mockApi.fetchActivityTerms,
   fetchAvailableActivityTerms: mockApi.fetchAvailableActivityTerms,
   logAudit: vi.fn(),
   updateActivityMembership: vi.fn(),
+}));
+
+vi.mock('@/contexts/AuthContext', () => ({
+  useAuth: () => ({
+    profile: { id: 'profile-1', email: 'staff@cedargrove.edu' },
+  }),
 }));
 
 vi.mock('@/contexts/WorkspaceContext', () => ({

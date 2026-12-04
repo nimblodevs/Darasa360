@@ -1,27 +1,45 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
-import { ArrowRight, History, Info } from 'lucide-react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { ArrowRight, CreditCard, History, Info } from 'lucide-react';
 import { toast } from 'sonner';
 import { EmptyState, LoadingBlock } from '@/components/common/EmptyState';
 import { PageHeader } from '@/components/common/PageHeader';
+import { StripeCheckoutDialog } from '@/components/payments/StripeCheckoutDialog';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { TransactionRow } from '@/components/wallets/TransactionRow';
 import { WalletAccessDenied } from '@/components/wallets/WalletAccessDenied';
 import { WalletBalanceCard } from '@/components/wallets/WalletBalanceCard';
 import { WalletPaymentDialog } from '@/components/wallets/WalletPaymentDialog';
+import { useAuth } from '@/contexts/AuthContext';
 import { useWorkspace } from '@/contexts/WorkspaceContext';
 import { fetchMyWalletOverview } from '@/lib/api';
+import { formatCurrency } from '@/lib/format';
 import { getWalletErrorMessage } from '@/lib/wallet-errors';
 import { walletKeys } from '@/lib/wallet-keys';
 
 export default function WalletPage() {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
+  const { profile } = useAuth();
   const { guardian, canWallet, isPlatformAdmin } = useWorkspace();
   const [selectedPaymentId, setSelectedPaymentId] = useState<string | null>(null);
+  const [topUpAmountDialogOpen, setTopUpAmountDialogOpen] = useState(false);
+  const [topUpMajorInput, setTopUpMajorInput] = useState('2500');
+  const [checkoutTopUpCents, setCheckoutTopUpCents] = useState<number | null>(null);
   const [noBalanceNotice] = useState(() => searchParams.get('toast') === 'no-balance');
 
   const canReadOwn = canWallet('WALLET_READ_OWN');
@@ -166,12 +184,18 @@ export default function WalletPage() {
         title="My wallet"
         description={`Prepaid school fee account for ${walletGuardian.first_name} ${walletGuardian.last_name}.`}
         actions={
-          <Button asChild variant="outline" size="sm">
-            <Link to="/wallet/transactions">
-              <History className="h-4 w-4" />
-              All transactions
-            </Link>
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button size="sm" onClick={() => setTopUpAmountDialogOpen(true)}>
+              <CreditCard className="h-4 w-4" />
+              Top up wallet
+            </Button>
+            <Button asChild variant="outline" size="sm">
+              <Link to="/wallet/transactions">
+                <History className="h-4 w-4" />
+                All transactions
+              </Link>
+            </Button>
+          </div>
         }
       />
 
@@ -180,7 +204,7 @@ export default function WalletPage() {
           <Info className="h-4 w-4" />
           <AlertTitle>No balance available</AlertTitle>
           <AlertDescription>
-            Add funds via the school bursar before settling invoices from your wallet.
+            Add funds online via Stripe &amp; Link or through the school bursar before settling invoices from your wallet.
           </AlertDescription>
         </Alert>
       ) : null}
@@ -190,6 +214,8 @@ export default function WalletPage() {
         updatedAt={wallet.updated_at}
         lowBalanceThresholdCents={wallet.low_balance_threshold_cents}
         showSettleCta={canSettleOwn}
+        showTopUpCta
+        onTopUpClick={() => setTopUpAmountDialogOpen(true)}
         onSettleClick={() => navigate('/wallet/settle')}
         onRefreshClick={() => void refetch()}
         isRefreshing={isFetching}
@@ -242,6 +268,86 @@ export default function WalletPage() {
         paymentId={selectedPaymentId}
         onClose={() => setSelectedPaymentId(null)}
       />
+
+      <Dialog open={topUpAmountDialogOpen} onOpenChange={setTopUpAmountDialogOpen}>
+        <DialogContent className="max-w-[calc(100%-2rem)] sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Top up family wallet</DialogTitle>
+            <DialogDescription>
+              Choose or enter an amount in {wallet.currency} to credit your prepaid fee wallet via Link or card.
+            </DialogDescription>
+          </DialogHeader>
+          <form
+            className="space-y-4"
+            onSubmit={(event) => {
+              event.preventDefault();
+              const major = Number(topUpMajorInput);
+              if (!Number.isFinite(major) || major < 1) {
+                toast.error('Enter an amount of at least 1.');
+                return;
+              }
+              setTopUpAmountDialogOpen(false);
+              setCheckoutTopUpCents(Math.round(major * 100));
+            }}
+          >
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              {[1000, 2500, 5000, 10000].map((preset) => (
+                <Button
+                  key={preset}
+                  type="button"
+                  size="sm"
+                  variant={Number(topUpMajorInput) === preset ? 'default' : 'outline'}
+                  onClick={() => setTopUpMajorInput(String(preset))}
+                >
+                  {formatCurrency(preset, wallet.currency)}
+                </Button>
+              ))}
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="wallet-topup-amount">Amount ({wallet.currency})</Label>
+              <Input
+                id="wallet-topup-amount"
+                type="number"
+                min={1}
+                step="0.01"
+                inputMode="decimal"
+                value={topUpMajorInput}
+                onChange={(event) => setTopUpMajorInput(event.target.value)}
+                required
+              />
+            </div>
+            <DialogFooter className="gap-2">
+              <Button type="button" variant="outline" size="sm" onClick={() => setTopUpAmountDialogOpen(false)}>
+                Cancel
+              </Button>
+              <Button type="submit" size="sm">
+                <CreditCard className="h-4 w-4" />
+                Continue to checkout
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {checkoutTopUpCents && checkoutTopUpCents > 0 ? (
+        <StripeCheckoutDialog
+          open={Boolean(checkoutTopUpCents)}
+          onOpenChange={(open) => {
+            if (!open) setCheckoutTopUpCents(null);
+          }}
+          tenantId={wallet.tenant_id}
+          purpose="WALLET_TOPUP"
+          guardianId={wallet.guardian_id}
+          amountCents={checkoutTopUpCents}
+          email={profile?.email ?? undefined}
+          title="Wallet top-up"
+          description={`Prepaid credit of ${formatCurrency(checkoutTopUpCents / 100, wallet.currency)} for ${walletGuardian.first_name} ${walletGuardian.last_name}.`}
+          onSuccess={() => {
+            void queryClient.invalidateQueries({ queryKey: ['wallet'] });
+            void refetch();
+          }}
+        />
+      ) : null}
     </div>
   );
 }

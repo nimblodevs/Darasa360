@@ -184,6 +184,7 @@ function createInitialDb(): Record<string, Row[]> {
           'timetable',
           'invoices',
           'finance',
+          'communications',
           'boarding',
           'audit',
         ],
@@ -560,8 +561,38 @@ function createInitialDb(): Record<string, Row[]> {
     ],
     activity_sessions: [],
     activity_session_attendance: [],
-    activity_events: [],
-    activity_event_participants: [],
+    activity_events: [
+      {
+        id: uid('84000001', 1),
+        tenant_id: DEMO_TENANT_ID,
+        branch_id: DEMO_BRANCH_1_ID,
+        activity_id: DEMO_ACTIVITY_1_ID,
+        title: 'Nairobi Regional Robotics & STEM Expo Trip',
+        type: 'TRIP',
+        event_date: '2026-12-18',
+        venue: 'Strathmore Innovation Centre',
+        opponent_host: 'Nairobi Schools STEM League',
+        level: 'COUNTY',
+        result: 'Upcoming',
+        notes: 'Includes charter bus transport and showcase entry pass.',
+        fee_amount: 2500,
+        currency: 'KES',
+      },
+    ],
+    activity_event_participants: [
+      {
+        id: uid('85000001', 1),
+        tenant_id: DEMO_TENANT_ID,
+        branch_id: DEMO_BRANCH_1_ID,
+        activity_id: DEMO_ACTIVITY_1_ID,
+        event_id: uid('84000001', 1),
+        student_id: DEMO_STUDENT_1_ID,
+        role: 'Team Lead',
+        guardian_consent: true,
+        fee_paid: false,
+        payment_order_id: null,
+      },
+    ],
     activity_achievements: [],
     boarding_settings: [
       {
@@ -870,6 +901,18 @@ function createInitialDb(): Record<string, Row[]> {
         is_active: true,
         created_at: NOW,
       },
+      {
+        id: uid('f2000001', 9),
+        tenant_id: DEMO_TENANT_ID,
+        code: '1025',
+        name: 'Stripe Clearing',
+        account_type: 'ASSET',
+        parent_id: null,
+        is_postable: true,
+        normal_balance: 'DEBIT',
+        is_active: true,
+        created_at: NOW,
+      },
     ],
     cost_centres: [
       {
@@ -895,6 +938,7 @@ function createInitialDb(): Record<string, Row[]> {
       { tenant_id: DEMO_TENANT_ID, mapping_key: 'FEE_CASH', account_id: uid('f2000001', 1), created_at: NOW },
       { tenant_id: DEMO_TENANT_ID, mapping_key: 'FEE_BANK', account_id: uid('f2000001', 2), created_at: NOW },
       { tenant_id: DEMO_TENANT_ID, mapping_key: 'FEE_MPESA', account_id: uid('f2000001', 3), created_at: NOW },
+      { tenant_id: DEMO_TENANT_ID, mapping_key: 'FEE_STRIPE', account_id: uid('f2000001', 9), created_at: NOW },
       { tenant_id: DEMO_TENANT_ID, mapping_key: 'FEE_UNSPECIFIED', account_id: uid('f2000001', 4), created_at: NOW },
       { tenant_id: DEMO_TENANT_ID, mapping_key: 'FEE_RECEIVABLE', account_id: uid('f2000001', 5), created_at: NOW },
       { tenant_id: DEMO_TENANT_ID, mapping_key: 'FEE_INCOME', account_id: uid('f2000001', 7), created_at: NOW },
@@ -1487,12 +1531,108 @@ function createInitialDb(): Record<string, Row[]> {
         return_condition: null,
         fine_amount: 0,
         fine_paid: false,
+        fine_payment_order_id: null,
         notes: 'Literature essay reading',
         issued_by: DEMO_ADMIN_ID,
         created_at: NOW,
         updated_at: NOW,
       },
     ],
+    stripe_connected_accounts: [
+      {
+        tenant_id: DEMO_TENANT_ID,
+        stripe_account_id: 'acct_mock_acacia_01',
+        onboarding_status: 'ACTIVE',
+        transfers_capability_status: 'active',
+        requirements_status: 'none',
+        payouts_enabled: true,
+        details_submitted: true,
+        platform_fee_bps: 150,
+        default_currency: 'KES',
+        country: 'US',
+        last_synced_at: NOW,
+        created_at: NOW,
+        updated_at: NOW,
+      },
+    ],
+    tenant_subscriptions: [
+      {
+        id: uid('f9000001', 1),
+        tenant_id: DEMO_TENANT_ID,
+        tier: 'MULTI_BRANCH_GROWTH',
+        billing_interval: 'month',
+        status: 'ACTIVE',
+        stripe_customer_account_id: 'acct_mock_acacia_01',
+        stripe_subscription_id: 'sub_mock_acacia_01',
+        stripe_price_id: 'price_mock_growth_month',
+        current_period_start: NOW,
+        current_period_end: new Date(Date.now() + 26 * 86_400_000).toISOString(),
+        cancel_at_period_end: false,
+        created_at: NOW,
+        updated_at: NOW,
+      },
+    ],
+    stripe_payment_orders: [],
+    jenga_merchant_configs: [
+      {
+        tenant_id: DEMO_TENANT_ID,
+        account_number: '0170194290581',
+        account_name: 'Acacia Ridge Academy',
+        country_code: 'KE',
+        default_telco: 'Safaricom',
+        is_enabled: true,
+        created_at: NOW,
+        updated_at: NOW,
+      },
+    ],
+    jenga_payment_requests: [],
+    jenga_pesalink_transfers: [],
+    jenga_reconciliation_runs: [],
+    jenga_reconciliation_items: [],
+    daraja_merchant_configs: [
+      {
+        tenant_id: DEMO_TENANT_ID,
+        shortcode: '174379',
+        shortcode_type: 'PAYBILL',
+        account_name: 'Acacia Ridge Academy',
+        c2b_hakikisha_enabled: true,
+        b2c_hakikisha_enabled: true,
+        c2b_response_type: 'Completed',
+        c2b_registered_at: NOW,
+        is_enabled: true,
+        created_at: NOW,
+        updated_at: NOW,
+      },
+    ],
+    daraja_stk_requests: [],
+    daraja_c2b_transactions: [],
+    daraja_b2c_payouts: [],
+    daraja_transaction_ops: [],
+    brilio_sms_configs: [
+      {
+        id: uid('97000001', 1),
+        tenant_id: DEMO_TENANT_ID,
+        sender_id: 'ACACIA',
+        default_sms_type: 'transactional',
+        saved_contact_groups: [
+          {
+            id: 'grp_parents_all',
+            name: 'Acacia All Parents',
+            description: 'Synced Brilio dashboard group for general school notices',
+          },
+          {
+            id: 'grp_pta_board',
+            name: 'PTA Committee',
+            description: 'Executive PTA representatives across campuses',
+          },
+        ],
+        is_enabled: true,
+        created_at: NOW,
+        updated_at: NOW,
+      },
+    ],
+    brilio_sms_campaigns: [],
+    brilio_sms_recipients: [],
     timetable_settings: [
       {
         tenant_id: DEMO_TENANT_ID,
@@ -1922,6 +2062,458 @@ export function createMockSupabaseClient(): SupabaseClient {
       if (op === 'delete') {
         const remaining = rows.filter((r) => !filters.every((fn) => fn(r)));
         db[tableName] = remaining;
+        if (fnName === 'brilio-sms') {
+          const action = String(body.action ?? 'list_state');
+          const tenantId = String(body.tenantId ?? activeTenantId ?? DEMO_TENANT_ID);
+
+          const normalizePhone = (raw: string): string | null => {
+            const stripped = raw.trim().replace(/[\s\-()]/g, '');
+            if (/^0[17]\d{8}$/.test(stripped)) return `+254${stripped.slice(1)}`;
+            if (/^[17]\d{8}$/.test(stripped)) return `+254${stripped}`;
+            if (/^254[17]\d{8}$/.test(stripped)) return `+${stripped}`;
+            if (/^\+[1-9]\d{7,14}$/.test(stripped)) return stripped;
+            return null;
+          };
+
+          const resolveMockAudience = (
+            audienceSource: string,
+            branchId: string | null,
+            classroomId: string | null,
+            gradeLevelId: string | null
+          ) => {
+            const students = tableRows('students').filter(
+              (s) =>
+                s.tenant_id === tenantId &&
+                (!branchId || s.branch_id === branchId) &&
+                ['ACTIVE', 'APPLICANT'].includes(String(s.status ?? 'ACTIVE'))
+            );
+            const scopedStudentIds = new Set(students.map((s) => String(s.id)));
+            let matchedStudentIds = scopedStudentIds;
+
+            if (audienceSource === 'CLASSROOM' || audienceSource === 'GRADE_LEVEL') {
+              const matched = new Set<string>();
+              for (const enr of tableRows('enrollments')) {
+                if (enr.tenant_id !== tenantId) continue;
+                const sid = String(enr.student_id ?? '');
+                if (!scopedStudentIds.has(sid)) continue;
+                if (audienceSource === 'CLASSROOM' && classroomId && enr.classroom_id !== classroomId) {
+                  continue;
+                }
+                if (audienceSource === 'GRADE_LEVEL' && gradeLevelId && enr.grade_level_id !== gradeLevelId) {
+                  continue;
+                }
+                matched.add(sid);
+              }
+              matchedStudentIds = matched;
+            } else if (audienceSource === 'OVERDUE_FEES') {
+              const matched = new Set<string>();
+              for (const inv of tableRows('invoices')) {
+                if (inv.tenant_id !== tenantId) continue;
+                if (branchId && inv.branch_id !== branchId) continue;
+                if (!['ISSUED', 'PARTIALLY_PAID', 'OVERDUE'].includes(String(inv.status ?? ''))) {
+                  continue;
+                }
+                const balance = Number(inv.total_amount ?? 0) - Number(inv.paid_amount ?? 0);
+                if (balance > 0 && scopedStudentIds.has(String(inv.student_id ?? ''))) {
+                  matched.add(String(inv.student_id));
+                }
+              }
+              matchedStudentIds = matched;
+            }
+
+            const links = tableRows('guardian_students').filter(
+              (l) =>
+                l.tenant_id === tenantId &&
+                !l.access_revoked_at &&
+                matchedStudentIds.has(String(l.student_id ?? ''))
+            );
+            const guardianIds = new Set(links.map((l) => String(l.guardian_id)));
+            const guardians = tableRows('guardians').filter(
+              (g) =>
+                g.tenant_id === tenantId &&
+                (guardianIds.size > 0
+                  ? guardianIds.has(String(g.id))
+                  : audienceSource === 'ALL_GUARDIANS' && !branchId)
+            );
+
+            const linkByGuardian = new Map<string, string>();
+            for (const link of links) {
+              if (!linkByGuardian.has(String(link.guardian_id)) || link.is_primary_communication) {
+                linkByGuardian.set(String(link.guardian_id), String(link.student_id));
+              }
+            }
+
+            const dedup = new Map<
+              string,
+              {
+                phoneNumber: string;
+                recipientName: string | null;
+                guardianId: string | null;
+                studentId: string | null;
+              }
+            >();
+            let skippedInvalidCount = 0;
+
+            for (const g of guardians) {
+              const phone = normalizePhone(String(g.phone ?? ''));
+              if (!phone) {
+                if (g.phone) skippedInvalidCount += 1;
+                continue;
+              }
+              if (!dedup.has(phone)) {
+                dedup.set(phone, {
+                  phoneNumber: phone,
+                  recipientName: g.full_name ? String(g.full_name) : null,
+                  guardianId: String(g.id),
+                  studentId: linkByGuardian.get(String(g.id)) ?? null,
+                });
+              }
+            }
+
+            return { recipients: Array.from(dedup.values()), skippedInvalidCount };
+          };
+
+          if (action === 'config_get') {
+            const config = tableRows('brilio_sms_configs').find((c) => c.tenant_id === tenantId) ?? null;
+            return {
+              data: { config, liveGatewayConfigured: false, defaultSenderId: 'DARASA360' },
+              error: null,
+            };
+          }
+
+          if (action === 'config_save') {
+            const senderId = String(body.senderId ?? '').trim();
+            if (!/^[A-Za-z0-9_-]{2,11}$/.test(senderId)) {
+              return {
+                data: null,
+                error: {
+                  message:
+                    'INVALID_SENDER_ID: Sender ID must be 2–11 alphanumeric characters (letters, numbers, hyphen, or underscore).',
+                },
+              };
+            }
+            const defaultSmsType =
+              body.defaultSmsType === 'promotional' ? 'promotional' : 'transactional';
+            const savedContactGroups = Array.isArray(body.savedContactGroups)
+              ? body.savedContactGroups
+              : [];
+            const isEnabled = body.isEnabled !== false;
+            const nowIso = new Date().toISOString();
+            let config = tableRows('brilio_sms_configs').find((c) => c.tenant_id === tenantId);
+            if (config) {
+              config.sender_id = senderId;
+              config.default_sms_type = defaultSmsType;
+              config.saved_contact_groups = savedContactGroups;
+              config.is_enabled = isEnabled;
+              config.updated_at = nowIso;
+            } else {
+              config = {
+                id: nextId('97000001'),
+                tenant_id: tenantId,
+                sender_id: senderId,
+                default_sms_type: defaultSmsType,
+                saved_contact_groups: savedContactGroups,
+                is_enabled: isEnabled,
+                created_at: nowIso,
+                updated_at: nowIso,
+              };
+              tableRows('brilio_sms_configs').push(config);
+            }
+            return {
+              data: { config: { ...config }, liveGatewayConfigured: false, defaultSenderId: 'DARASA360' },
+              error: null,
+            };
+          }
+
+          if (action === 'list_state') {
+            const config = tableRows('brilio_sms_configs').find((c) => c.tenant_id === tenantId) ?? null;
+            const campaigns = tableRows('brilio_sms_campaigns')
+              .filter((c) => c.tenant_id === tenantId)
+              .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
+            const recipients = tableRows('brilio_sms_recipients')
+              .filter((r) => r.tenant_id === tenantId)
+              .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
+            return {
+              data: {
+                config,
+                campaigns,
+                recipients,
+                liveGatewayConfigured: false,
+                defaultSenderId: 'DARASA360',
+              },
+              error: null,
+            };
+          }
+
+          if (action === 'resolve_audience') {
+            const resolved = resolveMockAudience(
+              String(body.audienceSource ?? 'ALL_GUARDIANS'),
+              body.branchId && body.branchId !== 'all' ? String(body.branchId) : null,
+              body.classroomId ? String(body.classroomId) : null,
+              body.gradeLevelId ? String(body.gradeLevelId) : null
+            );
+            return {
+              data: {
+                totalRecipients: resolved.recipients.length,
+                skippedInvalidCount: resolved.skippedInvalidCount,
+                recipients: resolved.recipients,
+              },
+              error: null,
+            };
+          }
+
+          if (action === 'send_bulk') {
+            const config = tableRows('brilio_sms_configs').find((c) => c.tenant_id === tenantId);
+            if (config && config.is_enabled === false) {
+              return {
+                data: null,
+                error: { message: 'Brilio Bulk SMS is disabled for this school.' },
+              };
+            }
+            const sendPath = String(body.sendPath ?? 'direct');
+            const smsType = body.smsType === 'promotional' ? 'promotional' : 'transactional';
+            const senderId = String(body.senderId ?? config?.sender_id ?? 'DARASA360').trim();
+            const message = String(body.message ?? '').trim();
+            const schedule = Boolean(body.schedule);
+            const scheduledDate = String(body.date ?? '').trim();
+            const scheduledTime = String(body.sendTime ?? '').trim();
+
+            if (!/^[A-Za-z0-9_-]{2,11}$/.test(senderId)) {
+              return {
+                data: null,
+                error: { message: 'INVALID_SENDER_ID: Sender ID must be 2–11 alphanumeric characters.' },
+              };
+            }
+            if (!message || message.length > 1600) {
+              return {
+                data: null,
+                error: { message: 'INVALID_MESSAGE: Message must be between 1 and 1,600 characters.' },
+              };
+            }
+            if (schedule && (smsType !== 'promotional' || !/^\d{4}-\d{2}-\d{2}$/.test(scheduledDate))) {
+              return {
+                data: null,
+                error: {
+                  message: 'Scheduling requires promotional sms_type and a valid date (YYYY-MM-DD).',
+                },
+              };
+            }
+
+            const nowIso = new Date().toISOString();
+            const campaignId = nextId('97100001');
+            const audienceSource = String(
+              body.audienceSource ??
+                (sendPath === 'group'
+                  ? 'CONTACT_GROUP'
+                  : sendPath === 'file_upload'
+                    ? 'CSV_UPLOAD'
+                    : 'CUSTOM_NUMBERS')
+            );
+            const branchId = body.branchId && body.branchId !== 'all' ? String(body.branchId) : null;
+            const campaignName = body.campaignName ? String(body.campaignName).trim() : null;
+            const segments = message.length <= 160 ? 1 : Math.ceil(message.length / 153);
+
+            const resolvedList: Array<{
+              phoneNumber: string;
+              recipientName: string | null;
+              guardianId: string | null;
+              studentId: string | null;
+            }> = [];
+
+            if (sendPath === 'group') {
+              const groupId = String(body.contactGroupId ?? '').trim();
+              if (!groupId) {
+                return { data: null, error: { message: 'contactGroupId is required for group sends.' } };
+              }
+              const batchId = 4800 + seq;
+              const txId = `brilio_grp_${seq}`;
+              const estRecipients = 25;
+              const costKes = Number((estRecipients * segments * 0.8).toFixed(2));
+              const campaign = {
+                id: campaignId,
+                tenant_id: tenantId,
+                branch_id: branchId,
+                actor_user_id: currentSession?.user.id ?? DEMO_ADMIN_ID,
+                campaign_name: campaignName,
+                audience_source: audienceSource,
+                send_path: 'group',
+                sms_type: smsType,
+                sender_id: senderId,
+                message,
+                contact_group_id: groupId,
+                scheduled: schedule,
+                scheduled_date: schedule ? scheduledDate : null,
+                scheduled_time: schedule && scheduledTime ? scheduledTime : null,
+                total_recipients: estRecipients,
+                batch_count: 1,
+                batch_ids: [batchId],
+                transaction_ids: [txId],
+                cost_kes: costKes,
+                status: schedule ? 'SCHEDULED' : 'SIMULATED',
+                provider_mode: 'SIMULATION',
+                error_message: null,
+                metadata: { mockMode: true },
+                created_at: nowIso,
+                updated_at: nowIso,
+              };
+              tableRows('brilio_sms_campaigns').push(campaign);
+              return {
+                data: {
+                  campaign,
+                  batchIds: [batchId],
+                  transactionIds: [txId],
+                  totalRecipients: estRecipients,
+                  costKes: costKes.toFixed(2),
+                },
+                error: null,
+              };
+            }
+
+            if (sendPath === 'file_upload') {
+              const csvContent = String(body.csvContent ?? '').trim();
+              if (!csvContent) {
+                return { data: null, error: { message: 'CSV file content is required for file_upload.' } };
+              }
+              const lines = csvContent
+                .split(/\r?\n/)
+                .map((l) => l.trim())
+                .filter(Boolean);
+              for (const line of lines) {
+                const cols = line.split(',').map((c) => c.trim().replace(/^["']|["']$/g, ''));
+                for (const col of cols) {
+                  const phone = normalizePhone(col);
+                  if (phone) {
+                    resolvedList.push({
+                      phoneNumber: phone,
+                      recipientName: cols.length > 1 && cols[0] !== col ? cols[0] : null,
+                      guardianId: null,
+                      studentId: null,
+                    });
+                    break;
+                  }
+                }
+              }
+              if (resolvedList.length === 0) {
+                return {
+                  data: null,
+                  error: { message: 'No valid phone numbers found in the uploaded CSV.' },
+                };
+              }
+            } else {
+              const rawRecs = Array.isArray(body.recipients) ? body.recipients : [];
+              const dedup = new Map<string, (typeof resolvedList)[number]>();
+              if (rawRecs.length > 0) {
+                for (const entry of rawRecs) {
+                  if (typeof entry === 'string') {
+                    const p = normalizePhone(entry);
+                    if (p && !dedup.has(p)) {
+                      dedup.set(p, { phoneNumber: p, recipientName: null, guardianId: null, studentId: null });
+                    }
+                  } else if (entry && typeof entry === 'object') {
+                    const row = entry as Record<string, unknown>;
+                    const p = normalizePhone(String(row.phoneNumber ?? row.phone ?? ''));
+                    if (p && !dedup.has(p)) {
+                      dedup.set(p, {
+                        phoneNumber: p,
+                        recipientName: row.recipientName ? String(row.recipientName) : null,
+                        guardianId: row.guardianId ? String(row.guardianId) : null,
+                        studentId: row.studentId ? String(row.studentId) : null,
+                      });
+                    }
+                  }
+                }
+                resolvedList.push(...dedup.values());
+              } else {
+                const resolved = resolveMockAudience(
+                  audienceSource,
+                  branchId,
+                  body.classroomId ? String(body.classroomId) : null,
+                  body.gradeLevelId ? String(body.gradeLevelId) : null
+                );
+                resolvedList.push(...resolved.recipients);
+              }
+
+              if (resolvedList.length === 0) {
+                return {
+                  data: null,
+                  error: { message: 'No valid recipient phone numbers were found for this send.' },
+                };
+              }
+            }
+
+            const chunks: Array<typeof resolvedList> = [];
+            for (let i = 0; i < resolvedList.length; i += 50) {
+              chunks.push(resolvedList.slice(i, i + 50));
+            }
+
+            const batchIds: number[] = [];
+            const transactionIds: string[] = [];
+            chunks.forEach((chunk, idx) => {
+              const batchId = 4800 + seq + idx;
+              const txId = `brilio_tx_${seq}_${idx + 1}`;
+              batchIds.push(batchId);
+              transactionIds.push(txId);
+              for (const rec of chunk) {
+                tableRows('brilio_sms_recipients').push({
+                  id: nextId('97200001'),
+                  tenant_id: tenantId,
+                  campaign_id: campaignId,
+                  guardian_id: rec.guardianId,
+                  student_id: rec.studentId,
+                  recipient_name: rec.recipientName,
+                  phone_number: rec.phoneNumber,
+                  batch_index: idx + 1,
+                  brilio_batch_id: batchId,
+                  brilio_transaction_id: txId,
+                  status: schedule ? 'SCHEDULED' : 'SIMULATED',
+                  error_message: null,
+                  created_at: nowIso,
+                });
+              }
+            });
+
+            const costKes = Number((resolvedList.length * segments * 0.8).toFixed(2));
+            const campaign = {
+              id: campaignId,
+              tenant_id: tenantId,
+              branch_id: branchId,
+              actor_user_id: currentSession?.user.id ?? DEMO_ADMIN_ID,
+              campaign_name: campaignName,
+              audience_source: audienceSource,
+              send_path: sendPath,
+              sms_type: smsType,
+              sender_id: senderId,
+              message,
+              contact_group_id: null,
+              scheduled: schedule,
+              scheduled_date: schedule ? scheduledDate : null,
+              scheduled_time: schedule && scheduledTime ? scheduledTime : null,
+              total_recipients: resolvedList.length,
+              batch_count: chunks.length,
+              batch_ids: batchIds,
+              transaction_ids: transactionIds,
+              cost_kes: costKes,
+              status: schedule ? 'SCHEDULED' : 'SIMULATED',
+              provider_mode: 'SIMULATION',
+              error_message: null,
+              metadata: { mockMode: true },
+              created_at: nowIso,
+              updated_at: nowIso,
+            };
+            tableRows('brilio_sms_campaigns').push(campaign);
+
+            return {
+              data: {
+                campaign,
+                batchIds,
+                transactionIds,
+                totalRecipients: resolvedList.length,
+                costKes: costKes.toFixed(2),
+              },
+              error: null,
+            };
+          }
+        }
         return { data: null, error: null };
       }
 
@@ -2349,9 +2941,11 @@ export function createMockSupabaseClient(): SupabaseClient {
                 ? uid('f2000001', 2)
                 : method === 'MPESA'
                   ? uid('f2000001', 3)
-                  : method === 'UNSPECIFIED'
-                    ? uid('f2000001', 4)
-                    : uid('f2000001', 1);
+                  : method === 'STRIPE'
+                    ? uid('f2000001', 9)
+                    : method === 'UNSPECIFIED'
+                      ? uid('f2000001', 4)
+                      : uid('f2000001', 1);
             tableRows('journal_entries').unshift({
               id: journalId,
               tenant_id: DEMO_TENANT_ID,
@@ -3640,6 +4234,763 @@ export function createMockSupabaseClient(): SupabaseClient {
             error: null,
           };
         }
+        case 'mock_fulfill_stripe_payment_order': {
+          const orderId = String(params.p_payment_order_id ?? '');
+          const paymentMethodType = String(params.p_payment_method_type ?? 'link');
+          const order = tableRows('stripe_payment_orders').find((o) => o.id === orderId);
+          if (!order) {
+            return { data: null, error: { message: 'Stripe payment order not found' } };
+          }
+          if (order.status === 'SUCCEEDED') {
+            return { data: order, error: null };
+          }
+          const nowIso = new Date().toISOString();
+          order.status = 'SUCCEEDED';
+          order.fulfilled_at = nowIso;
+          order.updated_at = nowIso;
+          order.payment_method_type = paymentMethodType;
+          order.stripe_payment_intent_id = order.stripe_payment_intent_id ?? `pi_mock_${orderId.slice(0, 8)}`;
+          order.stripe_charge_id = order.stripe_charge_id ?? `ch_mock_${orderId.slice(0, 8)}`;
+
+          const purpose = String(order.purpose);
+          const tenantId = String(order.tenant_id);
+          const amountCents = Number(order.gross_amount_cents ?? 0);
+
+          if (purpose === 'INVOICE') {
+            const inv = tableRows('invoices').find((i) => i.id === order.target_entity_id);
+            if (inv) {
+              const amountMajor = Math.round(amountCents) / 100;
+              const nextPaid = Math.min(Number(inv.total_amount ?? 0), Number(inv.paid_amount ?? 0) + amountMajor);
+              inv.paid_amount = nextPaid;
+              inv.status = nextPaid >= Number(inv.total_amount ?? 0) ? 'PAID' : 'PARTIALLY_PAID';
+              const journalId = nextId('f4000001');
+              const entryCount = tableRows('journal_entries').length + 1;
+              tableRows('journal_entries').unshift({
+                id: journalId,
+                tenant_id: tenantId,
+                branch_id: inv.branch_id ?? DEMO_BRANCH_1_ID,
+                entry_no: `JRN-${String(entryCount).padStart(8, '0')}`,
+                entry_date: nowIso.slice(0, 10),
+                period_id: uid('f1000001', 1),
+                source_type: 'FEE_PAYMENT',
+                source_id: order.id,
+                description: `Stripe online payment for invoice ${String(inv.invoice_number ?? '')}`,
+                status: 'POSTED',
+                reversed_by_entry_id: null,
+                created_by: currentSession?.user.id ?? DEMO_ADMIN_ID,
+                approved_by: null,
+                posted_at: nowIso,
+              });
+              tableRows('journal_lines').push(
+                {
+                  id: nextId('f5000001'),
+                  tenant_id: tenantId,
+                  entry_id: journalId,
+                  account_id: uid('f2000001', 9),
+                  cost_centre_id: null,
+                  debit: amountMajor,
+                  credit: 0,
+                  memo: 'Stripe clearing receipt',
+                  created_at: nowIso,
+                },
+                {
+                  id: nextId('f5000001'),
+                  tenant_id: tenantId,
+                  entry_id: journalId,
+                  account_id: uid('f2000001', 5),
+                  cost_centre_id: null,
+                  debit: 0,
+                  credit: amountMajor,
+                  memo: 'Reduce fees receivable',
+                  created_at: nowIso,
+                }
+              );
+              tableRows('fee_payments').unshift({
+                id: order.id,
+                tenant_id: tenantId,
+                branch_id: inv.branch_id ?? DEMO_BRANCH_1_ID,
+                invoice_id: inv.id,
+                amount: amountMajor,
+                method: 'STRIPE',
+                reference: String(order.stripe_payment_intent_id),
+                paid_at: nowIso,
+                received_by: currentSession?.user.id ?? DEMO_ADMIN_ID,
+                journal_entry_id: journalId,
+                created_at: nowIso,
+              });
+            }
+          } else if (purpose === 'WALLET_TOPUP') {
+            const guardianId = String(order.target_entity_id);
+            let wallet = tableRows('wallets').find(
+              (w) => w.tenant_id === tenantId && w.guardian_id === guardianId
+            );
+            if (!wallet) {
+              wallet = {
+                id: nextId('46000001'),
+                tenant_id: tenantId,
+                guardian_id: guardianId,
+                currency: String(order.currency ?? 'KES'),
+                balance_cents: 0,
+                low_balance_threshold_cents: 500000,
+                last_transaction_at: nowIso,
+                created_at: nowIso,
+                updated_at: nowIso,
+              };
+              tableRows('wallets').push(wallet);
+            }
+            const nextBal = Number(wallet.balance_cents ?? 0) + amountCents;
+            wallet.balance_cents = nextBal;
+            wallet.last_transaction_at = nowIso;
+            wallet.updated_at = nowIso;
+            tableRows('wallet_transactions').unshift({
+              id: nextId('48000001'),
+              tenant_id: tenantId,
+              wallet_id: wallet.id,
+              guardian_id: guardianId,
+              type: 'CREDIT',
+              amount_cents: amountCents,
+              balance_after_cents: nextBal,
+              description: `Online wallet top-up (${paymentMethodType})`,
+              reason_code: 'STRIPE_TOPUP',
+              related_payment_id: null,
+              related_invoice_id: null,
+              actor_id: currentSession?.user.id ?? DEMO_GUARDIAN_USER_ID,
+              idempotency_key: `stripe_order:${String(order.id)}`,
+              created_at: nowIso,
+            });
+          } else if (purpose === 'LIBRARY_FINE') {
+            const loan = tableRows('library_loans').find((l) => l.id === order.target_entity_id);
+            if (loan) {
+              loan.fine_paid = true;
+              loan.fine_payment_order_id = order.id;
+              if (Number(loan.fine_amount ?? 0) <= 0) {
+                loan.fine_amount = Math.round(amountCents) / 100;
+              }
+              loan.updated_at = nowIso;
+            }
+          } else if (purpose === 'ACTIVITY_EVENT') {
+            const part = tableRows('activity_event_participants').find(
+              (p) => p.id === order.target_entity_id
+            );
+            if (part) {
+              part.fee_paid = true;
+              part.payment_order_id = order.id;
+            }
+          } else if (purpose === 'TENANT_SUBSCRIPTION') {
+            const meta = (order.metadata ?? {}) as Row;
+            const tier = String(meta.tier ?? 'CAMPUS_CORE');
+            const interval = String(meta.billing_interval ?? 'month');
+            const sub = tableRows('tenant_subscriptions').find((s) => s.tenant_id === tenantId);
+            const periodEnd = new Date(
+              Date.now() + (interval === 'year' ? 365 : 30) * 86_400_000
+            ).toISOString();
+            if (sub) {
+              sub.tier = tier;
+              sub.billing_interval = interval;
+              sub.status = 'ACTIVE';
+              sub.current_period_start = nowIso;
+              sub.current_period_end = periodEnd;
+              sub.updated_at = nowIso;
+            } else {
+              tableRows('tenant_subscriptions').push({
+                id: nextId('f9000001'),
+                tenant_id: tenantId,
+                tier,
+                billing_interval: interval,
+                status: 'ACTIVE',
+                stripe_customer_account_id: 'acct_mock_acacia_01',
+                stripe_subscription_id: `sub_mock_${orderId.slice(0, 8)}`,
+                stripe_price_id: `price_mock_${tier.toLowerCase()}_${interval}`,
+                current_period_start: nowIso,
+                current_period_end: periodEnd,
+                cancel_at_period_end: false,
+                created_at: nowIso,
+                updated_at: nowIso,
+              });
+            }
+          }
+
+          return { data: { ...order }, error: null };
+        }
+        case 'mock_fulfill_jenga_payment_request': {
+          const requestId = String(params.p_payment_request_id ?? '');
+          const outcome = String(params.p_outcome ?? 'SUCCEEDED');
+          const reqRow = tableRows('jenga_payment_requests').find((r) => r.id === requestId);
+          if (!reqRow) {
+            return { data: null, error: { message: 'Jenga payment request not found' } };
+          }
+          if (reqRow.status === 'SUCCEEDED') {
+            return { data: { ...reqRow }, error: null };
+          }
+          const nowIso = new Date().toISOString();
+          if (outcome === 'CANCELED' || outcome === 'FAILED') {
+            reqRow.status = outcome;
+            reqRow.failure_reason =
+              outcome === 'CANCELED'
+                ? 'M-Pesa prompt was cancelled on the customer handset.'
+                : 'M-Pesa STK transaction failed.';
+            reqRow.updated_at = nowIso;
+            return { data: { ...reqRow }, error: null };
+          }
+
+          reqRow.status = 'SUCCEEDED';
+          reqRow.telco_reference = reqRow.telco_reference ?? `SH${requestId.slice(0, 8).toUpperCase()}`;
+          reqRow.debited_amount = Math.round(Number(reqRow.amount_cents ?? 0)) / 100;
+          reqRow.charge_amount = 0;
+          reqRow.fulfilled_at = nowIso;
+          reqRow.updated_at = nowIso;
+
+          const purpose = String(reqRow.purpose);
+          const tenantId = String(reqRow.tenant_id);
+          const amountCents = Number(reqRow.amount_cents ?? 0);
+
+          if (purpose === 'INVOICE') {
+            const inv = tableRows('invoices').find((i) => i.id === reqRow.target_entity_id);
+            if (inv) {
+              const amountMajor = Math.round(amountCents) / 100;
+              const nextPaid = Math.min(
+                Number(inv.total_amount ?? 0),
+                Number(inv.paid_amount ?? 0) + amountMajor
+              );
+              inv.paid_amount = nextPaid;
+              inv.status = nextPaid >= Number(inv.total_amount ?? 0) ? 'PAID' : 'PARTIALLY_PAID';
+              const journalId = nextId('f4000001');
+              const entryCount = tableRows('journal_entries').length + 1;
+              tableRows('journal_entries').unshift({
+                id: journalId,
+                tenant_id: tenantId,
+                branch_id: inv.branch_id ?? DEMO_BRANCH_1_ID,
+                entry_no: `JRN-${String(entryCount).padStart(8, '0')}`,
+                entry_date: nowIso.slice(0, 10),
+                period_id: uid('f1000001', 1),
+                source_type: 'FEE_PAYMENT',
+                source_id: reqRow.id,
+                description: `Jenga M-Pesa STK payment for invoice ${String(inv.invoice_number ?? '')}`,
+                status: 'POSTED',
+                reversed_by_entry_id: null,
+                created_by: currentSession?.user.id ?? DEMO_ADMIN_ID,
+                approved_by: null,
+                posted_at: nowIso,
+              });
+              tableRows('journal_lines').push(
+                {
+                  id: nextId('f5000001'),
+                  tenant_id: tenantId,
+                  entry_id: journalId,
+                  account_id: uid('f2000001', 3),
+                  cost_centre_id: null,
+                  debit: amountMajor,
+                  credit: 0,
+                  memo: 'M-Pesa clearing receipt (Jenga)',
+                  created_at: nowIso,
+                },
+                {
+                  id: nextId('f5000001'),
+                  tenant_id: tenantId,
+                  entry_id: journalId,
+                  account_id: uid('f2000001', 5),
+                  cost_centre_id: null,
+                  debit: 0,
+                  credit: amountMajor,
+                  memo: 'Reduce fees receivable',
+                  created_at: nowIso,
+                }
+              );
+              tableRows('fee_payments').unshift({
+                id: reqRow.id,
+                tenant_id: tenantId,
+                branch_id: inv.branch_id ?? DEMO_BRANCH_1_ID,
+                invoice_id: inv.id,
+                amount: amountMajor,
+                method: 'MPESA',
+                reference: String(reqRow.telco_reference),
+                paid_at: nowIso,
+                received_by: currentSession?.user.id ?? DEMO_ADMIN_ID,
+                journal_entry_id: journalId,
+                created_at: nowIso,
+              });
+            }
+          } else if (purpose === 'WALLET_TOPUP') {
+            const guardianId = String(reqRow.target_entity_id);
+            let wallet = tableRows('wallets').find(
+              (w) => w.tenant_id === tenantId && w.guardian_id === guardianId
+            );
+            if (!wallet) {
+              wallet = {
+                id: nextId('46000001'),
+                tenant_id: tenantId,
+                guardian_id: guardianId,
+                currency: String(reqRow.currency ?? 'KES'),
+                balance_cents: 0,
+                low_balance_threshold_cents: 500000,
+                last_transaction_at: nowIso,
+                created_at: nowIso,
+                updated_at: nowIso,
+              };
+              tableRows('wallets').push(wallet);
+            }
+            const nextBal = Number(wallet.balance_cents ?? 0) + amountCents;
+            wallet.balance_cents = nextBal;
+            wallet.last_transaction_at = nowIso;
+            wallet.updated_at = nowIso;
+            tableRows('wallet_transactions').unshift({
+              id: nextId('48000001'),
+              tenant_id: tenantId,
+              wallet_id: wallet.id,
+              guardian_id: guardianId,
+              type: 'CREDIT',
+              amount_cents: amountCents,
+              balance_after_cents: nextBal,
+              description: `M-Pesa ${String(reqRow.telco ?? 'Safaricom')} wallet top-up (${String(reqRow.telco_reference)})`,
+              reason_code: 'MPESA_TOPUP',
+              related_payment_id: null,
+              related_invoice_id: null,
+              actor_id: currentSession?.user.id ?? DEMO_GUARDIAN_USER_ID,
+              idempotency_key: `jenga_request:${String(reqRow.id)}`,
+              created_at: nowIso,
+            });
+          } else if (purpose === 'LIBRARY_FINE') {
+            const loan = tableRows('library_loans').find((l) => l.id === reqRow.target_entity_id);
+            if (loan) {
+              loan.fine_paid = true;
+              loan.fine_payment_order_id = reqRow.id;
+              if (Number(loan.fine_amount ?? 0) <= 0) {
+                loan.fine_amount = Math.round(amountCents) / 100;
+              }
+              loan.updated_at = nowIso;
+            }
+          } else if (purpose === 'ACTIVITY_EVENT') {
+            const part = tableRows('activity_event_participants').find(
+              (p) => p.id === reqRow.target_entity_id
+            );
+            if (part) {
+              part.fee_paid = true;
+              part.payment_order_id = reqRow.id;
+            }
+          }
+
+          return { data: { ...reqRow }, error: null };
+        }
+        case 'mock_fulfill_daraja_stk_request': {
+          const stkRequestId = String(params.p_stk_request_id ?? '');
+          const outcome = String(params.p_outcome ?? 'SUCCEEDED');
+          const reqRow = tableRows('daraja_stk_requests').find((r) => r.id === stkRequestId);
+          if (!reqRow) {
+            return { data: null, error: { message: 'Daraja STK request not found' } };
+          }
+          if (reqRow.status === 'SUCCEEDED') {
+            return { data: { ...reqRow }, error: null };
+          }
+          const nowIso = new Date().toISOString();
+          if (outcome === 'CANCELED' || outcome === 'FAILED') {
+            reqRow.status = outcome;
+            reqRow.result_code = outcome === 'CANCELED' ? '1032' : '1';
+            reqRow.result_desc =
+              outcome === 'CANCELED'
+                ? 'Request cancelled by user on M-Pesa PIN prompt.'
+                : 'Insufficient balance on subscriber M-Pesa account.';
+            reqRow.updated_at = nowIso;
+            return { data: { ...reqRow }, error: null };
+          }
+
+          reqRow.status = 'SUCCEEDED';
+          reqRow.result_code = '0';
+          reqRow.result_desc = 'The service request is processed successfully.';
+          reqRow.mpesa_receipt_number =
+            reqRow.mpesa_receipt_number ?? `SJ${stkRequestId.slice(0, 8).toUpperCase()}`;
+          reqRow.fulfilled_at = nowIso;
+          reqRow.updated_at = nowIso;
+
+          const purpose = String(reqRow.purpose);
+          const tenantId = String(reqRow.tenant_id);
+          const amountCents = Number(reqRow.amount_cents ?? 0);
+
+          if (purpose === 'INVOICE') {
+            const inv = tableRows('invoices').find((i) => i.id === reqRow.target_entity_id);
+            if (inv) {
+              const amountMajor = Math.round(amountCents) / 100;
+              const nextPaid = Math.min(
+                Number(inv.total_amount ?? 0),
+                Number(inv.paid_amount ?? 0) + amountMajor
+              );
+              inv.paid_amount = nextPaid;
+              inv.status = nextPaid >= Number(inv.total_amount ?? 0) ? 'PAID' : 'PARTIALLY_PAID';
+              const journalId = nextId('f4000001');
+              const entryCount = tableRows('journal_entries').length + 1;
+              tableRows('journal_entries').unshift({
+                id: journalId,
+                tenant_id: tenantId,
+                branch_id: inv.branch_id ?? DEMO_BRANCH_1_ID,
+                entry_no: `JRN-${String(entryCount).padStart(8, '0')}`,
+                entry_date: nowIso.slice(0, 10),
+                period_id: uid('f1000001', 1),
+                source_type: 'FEE_PAYMENT',
+                source_id: reqRow.id,
+                description: `Safaricom Daraja M-Pesa STK payment for invoice ${String(inv.invoice_number ?? '')}`,
+                status: 'POSTED',
+                reversed_by_entry_id: null,
+                created_by: currentSession?.user.id ?? DEMO_ADMIN_ID,
+                approved_by: null,
+                posted_at: nowIso,
+              });
+              tableRows('journal_lines').push(
+                {
+                  id: nextId('f5000001'),
+                  tenant_id: tenantId,
+                  entry_id: journalId,
+                  account_id: uid('f2000001', 3),
+                  cost_centre_id: null,
+                  debit: amountMajor,
+                  credit: 0,
+                  memo: 'M-Pesa Daraja STK receipt',
+                  created_at: nowIso,
+                },
+                {
+                  id: nextId('f5000001'),
+                  tenant_id: tenantId,
+                  entry_id: journalId,
+                  account_id: uid('f2000001', 5),
+                  cost_centre_id: null,
+                  debit: 0,
+                  credit: amountMajor,
+                  memo: 'Reduce fees receivable',
+                  created_at: nowIso,
+                }
+              );
+              tableRows('fee_payments').unshift({
+                id: reqRow.id,
+                tenant_id: tenantId,
+                branch_id: inv.branch_id ?? DEMO_BRANCH_1_ID,
+                invoice_id: inv.id,
+                amount: amountMajor,
+                method: 'MPESA',
+                reference: String(reqRow.mpesa_receipt_number),
+                paid_at: nowIso,
+                received_by: currentSession?.user.id ?? DEMO_ADMIN_ID,
+                journal_entry_id: journalId,
+                created_at: nowIso,
+              });
+            }
+          } else if (purpose === 'WALLET_TOPUP') {
+            const guardianId = String(reqRow.target_entity_id);
+            let wallet = tableRows('wallets').find(
+              (w) => w.tenant_id === tenantId && w.guardian_id === guardianId
+            );
+            if (!wallet) {
+              wallet = {
+                id: nextId('46000001'),
+                tenant_id: tenantId,
+                guardian_id: guardianId,
+                currency: String(reqRow.currency ?? 'KES'),
+                balance_cents: 0,
+                low_balance_threshold_cents: 500000,
+                last_transaction_at: nowIso,
+                created_at: nowIso,
+                updated_at: nowIso,
+              };
+              tableRows('wallets').push(wallet);
+            }
+            const nextBal = Number(wallet.balance_cents ?? 0) + amountCents;
+            wallet.balance_cents = nextBal;
+            wallet.last_transaction_at = nowIso;
+            wallet.updated_at = nowIso;
+            tableRows('wallet_transactions').unshift({
+              id: nextId('48000001'),
+              tenant_id: tenantId,
+              wallet_id: wallet.id,
+              guardian_id: guardianId,
+              type: 'CREDIT',
+              amount_cents: amountCents,
+              balance_after_cents: nextBal,
+              description: `Safaricom M-Pesa wallet top-up (${String(reqRow.mpesa_receipt_number)})`,
+              reason_code: 'MPESA_TOPUP',
+              related_payment_id: null,
+              related_invoice_id: null,
+              actor_id: currentSession?.user.id ?? DEMO_GUARDIAN_USER_ID,
+              idempotency_key: `daraja_stk:${String(reqRow.id)}`,
+              created_at: nowIso,
+            });
+          } else if (purpose === 'LIBRARY_FINE') {
+            const loan = tableRows('library_loans').find((l) => l.id === reqRow.target_entity_id);
+            if (loan) {
+              loan.fine_paid = true;
+              loan.fine_payment_order_id = reqRow.id;
+              if (Number(loan.fine_amount ?? 0) <= 0) {
+                loan.fine_amount = Math.round(amountCents) / 100;
+              }
+              loan.updated_at = nowIso;
+            }
+          } else if (purpose === 'ACTIVITY_EVENT') {
+            const part = tableRows('activity_event_participants').find(
+              (p) => p.id === reqRow.target_entity_id
+            );
+            if (part) {
+              part.fee_paid = true;
+              part.payment_order_id = reqRow.id;
+            }
+          }
+
+          return { data: { ...reqRow }, error: null };
+        }
+        case 'mock_simulate_daraja_c2b': {
+          const tenantId = String(params.p_tenant_id ?? activeTenantId ?? DEMO_TENANT_ID);
+          const config = tableRows('daraja_merchant_configs').find(
+            (c) => c.tenant_id === tenantId
+          );
+          if (!config || !config.is_enabled) {
+            return {
+              data: null,
+              error: { message: 'Safaricom Daraja merchant config is missing or disabled.' },
+            };
+          }
+          const rawPhone = String(params.p_phone_number ?? '').replace(/[\s\-()+]/g, '');
+          const msisdn = /^254[17]\d{8}$/.test(rawPhone)
+            ? rawPhone
+            : /^0[17]\d{8}$/.test(rawPhone)
+              ? `254${rawPhone.slice(1)}`
+              : /^[17]\d{8}$/.test(rawPhone)
+                ? `254${rawPhone}`
+                : '';
+          if (!msisdn) {
+            return {
+              data: null,
+              error: { message: 'C2B00011: Invalid MSISDN phone number.' },
+            };
+          }
+          const amount = Number(params.p_amount ?? 0);
+          if (!Number.isFinite(amount) || amount <= 0) {
+            return {
+              data: null,
+              error: { message: 'C2B00013: Invalid Amount (must be > 0).' },
+            };
+          }
+          const billRef = String(params.p_bill_ref_number ?? '').trim();
+          const nameParts = String(params.p_payer_name ?? 'Grace Wanjiku').trim().split(/\s+/);
+          const nowIso = new Date().toISOString();
+          const transId = `C2B${String(seq).padStart(7, '0')}`;
+
+          let matchedInv = billRef
+            ? tableRows('invoices').find(
+                (i) =>
+                  i.tenant_id === tenantId &&
+                  String(i.invoice_number).toLowerCase() === billRef.toLowerCase() &&
+                  ['ISSUED', 'PARTIALLY_PAID', 'OVERDUE'].includes(String(i.status))
+              ) ?? null
+            : null;
+
+          const matchedStudent = matchedInv
+            ? tableRows('students').find((s) => s.id === matchedInv!.student_id) ?? null
+            : billRef
+              ? tableRows('students').find(
+                  (s) =>
+                    s.tenant_id === tenantId &&
+                    String(s.admission_number).toLowerCase() === billRef.toLowerCase() &&
+                    s.status === 'ACTIVE'
+                ) ?? null
+              : null;
+
+          if (!matchedInv && matchedStudent) {
+            matchedInv =
+              tableRows('invoices').find(
+                (i) =>
+                  i.tenant_id === tenantId &&
+                  i.student_id === matchedStudent!.id &&
+                  ['ISSUED', 'PARTIALLY_PAID', 'OVERDUE'].includes(String(i.status))
+              ) ?? null;
+          }
+
+          if (config.c2b_hakikisha_enabled && !matchedInv && !matchedStudent) {
+            const rejectedTx: Row = {
+              id: nextId('d2b00001'),
+              tenant_id: tenantId,
+              branch_id: DEMO_BRANCH_1_ID,
+              trans_id: transId,
+              transaction_type: 'Pay Bill',
+              trans_time: nowIso.replace(/\D/g, '').slice(0, 14),
+              trans_amount: amount,
+              shortcode: config.shortcode,
+              bill_ref_number: billRef,
+              msisdn,
+              payer_first_name: nameParts[0] ?? 'Parent',
+              payer_middle_name: null,
+              payer_last_name: nameParts[1] ?? null,
+              validation_status: 'REJECTED',
+              validation_code: 'C2B00012',
+              validation_reason: `Account reference "${billRef || 'blank'}" did not match an active admission number or open invoice.`,
+              matched_student_id: null,
+              matched_invoice_id: null,
+              fee_payment_id: null,
+              journal_entry_id: null,
+              status: 'REJECTED',
+              created_at: nowIso,
+              updated_at: nowIso,
+            };
+            tableRows('daraja_c2b_transactions').unshift(rejectedTx);
+            return {
+              data: {
+                validationResultCode: 'C2B00012',
+                validationResultDesc: 'Invalid Account Number',
+                c2bTransaction: rejectedTx,
+              },
+              error: null,
+            };
+          }
+
+          const c2bId = nextId('d2b00001');
+          const journalId = nextId('f4000001');
+          const entryCount = tableRows('journal_entries').length + 1;
+          let feePaymentId: string | null = null;
+
+          if (matchedInv) {
+            const outstanding = Math.max(
+              0,
+              Number(matchedInv.total_amount ?? 0) - Number(matchedInv.paid_amount ?? 0)
+            );
+            const applyAmt = Math.min(amount, outstanding);
+            if (applyAmt > 0) {
+              feePaymentId = nextId('f6000001');
+              tableRows('journal_entries').unshift({
+                id: journalId,
+                tenant_id: tenantId,
+                branch_id: matchedInv.branch_id ?? DEMO_BRANCH_1_ID,
+                entry_no: `JRN-${String(entryCount).padStart(8, '0')}`,
+                entry_date: nowIso.slice(0, 10),
+                period_id: uid('f1000001', 1),
+                source_type: 'FEE_PAYMENT',
+                source_id: feePaymentId,
+                description: `M-Pesa C2B Paybill receipt ${transId} for ${String(matchedInv.invoice_number)}`,
+                status: 'POSTED',
+                reversed_by_entry_id: null,
+                created_by: currentSession?.user.id ?? DEMO_ADMIN_ID,
+                approved_by: null,
+                posted_at: nowIso,
+              });
+              tableRows('journal_lines').push(
+                {
+                  id: nextId('f5000001'),
+                  tenant_id: tenantId,
+                  entry_id: journalId,
+                  account_id: uid('f2000001', 3),
+                  cost_centre_id: null,
+                  debit: applyAmt,
+                  credit: 0,
+                  memo: 'M-Pesa C2B receipt',
+                  created_at: nowIso,
+                },
+                {
+                  id: nextId('f5000001'),
+                  tenant_id: tenantId,
+                  entry_id: journalId,
+                  account_id: uid('f2000001', 5),
+                  cost_centre_id: null,
+                  debit: 0,
+                  credit: applyAmt,
+                  memo: 'Reduce fees receivable',
+                  created_at: nowIso,
+                }
+              );
+              tableRows('fee_payments').unshift({
+                id: feePaymentId,
+                tenant_id: tenantId,
+                branch_id: matchedInv.branch_id ?? DEMO_BRANCH_1_ID,
+                invoice_id: matchedInv.id,
+                amount: applyAmt,
+                method: 'MPESA',
+                reference: transId,
+                paid_at: nowIso,
+                received_by: currentSession?.user.id ?? DEMO_ADMIN_ID,
+                journal_entry_id: journalId,
+                created_at: nowIso,
+              });
+              const nextPaid = Number(matchedInv.paid_amount ?? 0) + applyAmt;
+              matchedInv.paid_amount = nextPaid;
+              matchedInv.status =
+                nextPaid >= Number(matchedInv.total_amount ?? 0) ? 'PAID' : 'PARTIALLY_PAID';
+            }
+          }
+
+          if (!feePaymentId) {
+            tableRows('journal_entries').unshift({
+              id: journalId,
+              tenant_id: tenantId,
+              branch_id: DEMO_BRANCH_1_ID,
+              entry_no: `JRN-${String(entryCount).padStart(8, '0')}`,
+              entry_date: nowIso.slice(0, 10),
+              period_id: uid('f1000001', 1),
+              source_type: 'FEE_PAYMENT',
+              source_id: c2bId,
+              description: `M-Pesa C2B Paybill receipt ${transId} (${billRef || 'Unreferenced'})`,
+              status: 'POSTED',
+              reversed_by_entry_id: null,
+              created_by: currentSession?.user.id ?? DEMO_ADMIN_ID,
+              approved_by: null,
+              posted_at: nowIso,
+            });
+            tableRows('journal_lines').push(
+              {
+                id: nextId('f5000001'),
+                tenant_id: tenantId,
+                entry_id: journalId,
+                account_id: uid('f2000001', 3),
+                cost_centre_id: null,
+                debit: amount,
+                credit: 0,
+                memo: 'M-Pesa C2B Paybill collection',
+                created_at: nowIso,
+              },
+              {
+                id: nextId('f5000001'),
+                tenant_id: tenantId,
+                entry_id: journalId,
+                account_id: uid('f2000001', 4),
+                cost_centre_id: null,
+                debit: 0,
+                credit: amount,
+                memo: 'Unallocated M-Pesa receipt suspense',
+                created_at: nowIso,
+              }
+            );
+          }
+
+          const confirmedTx: Row = {
+            id: c2bId,
+            tenant_id: tenantId,
+            branch_id: (matchedInv?.branch_id as string | undefined) ?? DEMO_BRANCH_1_ID,
+            trans_id: transId,
+            transaction_type: 'Pay Bill',
+            trans_time: nowIso.replace(/\D/g, '').slice(0, 14),
+            trans_amount: amount,
+            shortcode: config.shortcode,
+            bill_ref_number: billRef,
+            msisdn,
+            payer_first_name: nameParts[0] ?? 'Parent',
+            payer_middle_name: null,
+            payer_last_name: nameParts[1] ?? null,
+            validation_status: config.c2b_hakikisha_enabled ? 'ACCEPTED' : 'NOT_APPLICABLE',
+            validation_code: '0',
+            validation_reason: matchedInv
+              ? `Matched open invoice ${String(matchedInv.invoice_number)}`
+              : matchedStudent
+                ? `Matched student ${String(matchedStudent.admission_number)}`
+                : 'Accepted without Hakikisha validation',
+            matched_student_id: matchedStudent?.id ?? null,
+            matched_invoice_id: matchedInv?.id ?? null,
+            fee_payment_id: feePaymentId,
+            journal_entry_id: journalId,
+            status: 'CONFIRMED',
+            created_at: nowIso,
+            updated_at: nowIso,
+          };
+          tableRows('daraja_c2b_transactions').unshift(confirmedTx);
+          return {
+            data: {
+              validationResultCode: '0',
+              validationResultDesc: 'Accepted',
+              c2bTransaction: confirmedTx,
+            },
+            error: null,
+          };
+        }
         default:
           return { data: null, error: null };
       }
@@ -3647,6 +4998,1644 @@ export function createMockSupabaseClient(): SupabaseClient {
     functions: {
       async invoke(fnName: string, options?: { body?: Row }) {
         const body = options?.body ?? {};
+        if (fnName === 'stripe-checkout') {
+          const action = String(body.action ?? 'create');
+          if (action === 'status') {
+            const order = tableRows('stripe_payment_orders').find(
+              (o) => o.id === body.paymentOrderId
+            );
+            return order
+              ? { data: { order }, error: null }
+              : { data: null, error: { message: 'Payment order not found.' } };
+          }
+          const tenantId = String(body.tenantId ?? activeTenantId ?? DEMO_TENANT_ID);
+          const purpose = String(body.purpose ?? 'INVOICE');
+          const userId = currentSession?.user.id ?? DEMO_ADMIN_ID;
+          let targetEntityId = '';
+          let currency = 'KES';
+          let grossAmountCents = 0;
+          let branchId: string | null = DEMO_BRANCH_1_ID;
+          let guardianId: string | null = null;
+          let studentId: string | null = null;
+          const metadata: Row = {};
+
+          if (purpose === 'INVOICE') {
+            const inv = tableRows('invoices').find((i) => i.id === body.invoiceId);
+            if (!inv) return { data: null, error: { message: 'Invoice not found.' } };
+            targetEntityId = String(inv.id);
+            currency = String(inv.currency ?? 'KES');
+            branchId = String(inv.branch_id ?? DEMO_BRANCH_1_ID);
+            studentId = String(inv.student_id ?? '');
+            const outstandingCents = Math.max(
+              0,
+              Math.round((Number(inv.total_amount ?? 0) - Number(inv.paid_amount ?? 0)) * 100)
+            );
+            grossAmountCents = Number(body.amountCents ?? outstandingCents);
+            metadata.invoice_number = inv.invoice_number;
+          } else if (purpose === 'WALLET_TOPUP') {
+            const guardian =
+              tableRows('guardians').find((g) => g.id === body.guardianId) ??
+              tableRows('guardians').find((g) => g.user_id === userId);
+            if (!guardian) return { data: null, error: { message: 'Guardian wallet not found.' } };
+            guardianId = String(guardian.id);
+            targetEntityId = String(guardian.id);
+            grossAmountCents = Number(body.amountCents ?? 100000);
+          } else if (purpose === 'LIBRARY_FINE') {
+            const loan = tableRows('library_loans').find((l) => l.id === body.loanId);
+            if (!loan) return { data: null, error: { message: 'Library loan not found.' } };
+            const book = tableRows('library_books').find((b) => b.id === loan.book_id);
+            let fineMajor = Number(loan.fine_amount ?? 0);
+            if (fineMajor <= 0 && book) {
+              const dueMs = Date.parse(`${String(loan.due_date).slice(0, 10)}T00:00:00.000Z`);
+              const todayMs = Date.parse(`${new Date().toISOString().slice(0, 10)}T00:00:00.000Z`);
+              const days = dueMs < todayMs ? Math.round((todayMs - dueMs) / 86_400_000) : 0;
+              fineMajor = days * Number(book.daily_fine_amount ?? 0);
+            }
+            targetEntityId = String(loan.id);
+            grossAmountCents = Math.max(100, Math.round(fineMajor * 100));
+            branchId = (loan.branch_id as string | null) ?? null;
+          } else if (purpose === 'ACTIVITY_EVENT') {
+            const part = tableRows('activity_event_participants').find(
+              (p) => p.id === body.participantId
+            );
+            if (!part) return { data: null, error: { message: 'Activity participant not found.' } };
+            const evt = tableRows('activity_events').find((e) => e.id === part.event_id);
+            targetEntityId = String(part.id);
+            grossAmountCents = Math.round(Number(evt?.fee_amount ?? 0) * 100);
+            currency = String(evt?.currency ?? 'KES');
+            branchId = String(part.branch_id ?? DEMO_BRANCH_1_ID);
+            studentId = String(part.student_id ?? '');
+          } else if (purpose === 'TENANT_SUBSCRIPTION') {
+            const tier = String(body.tier ?? 'CAMPUS_CORE');
+            const interval = String(body.billingInterval ?? 'month');
+            const unitPrices: Record<string, number> = {
+              CAMPUS_CORE_month: 14900,
+              CAMPUS_CORE_year: 149000,
+              MULTI_BRANCH_GROWTH_month: 34900,
+              MULTI_BRANCH_GROWTH_year: 349000,
+              INSTITUTIONAL_ENTERPRISE_month: 79900,
+              INSTITUTIONAL_ENTERPRISE_year: 799000,
+            };
+            targetEntityId = `${tenantId}:${tier}:${interval}`;
+            currency = 'USD';
+            branchId = null;
+            grossAmountCents = unitPrices[`${tier}_${interval}`] ?? 14900;
+            metadata.tier = tier;
+            metadata.billing_interval = interval;
+          }
+
+          const orderId = nextId('f8000001');
+          const order: Row = {
+            id: orderId,
+            tenant_id: tenantId,
+            branch_id: branchId,
+            actor_user_id: userId,
+            guardian_id: guardianId,
+            student_id: studentId,
+            purpose,
+            target_entity_id: targetEntityId,
+            currency,
+            gross_amount_cents: grossAmountCents,
+            application_fee_cents:
+              purpose === 'TENANT_SUBSCRIPTION' ? 0 : Math.round(grossAmountCents * 0.015),
+            status: 'PENDING',
+            stripe_checkout_session_id: `cs_mock_${orderId.slice(0, 8)}`,
+            stripe_payment_intent_id: null,
+            stripe_charge_id: null,
+            stripe_transfer_id: null,
+            payment_method_type: null,
+            receipt_url: null,
+            failure_reason: null,
+            idempotency_key: String(body.idempotencyKey ?? orderId),
+            metadata,
+            fulfilled_at: null,
+            created_at: new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+          };
+          tableRows('stripe_payment_orders').unshift(order);
+          return {
+            data: {
+              clientSecret: `cs_mock_secret_${orderId.slice(0, 8)}`,
+              checkoutSessionId: order.stripe_checkout_session_id,
+              paymentOrder: order,
+              mockMode: true,
+            },
+            error: null,
+          };
+        }
+        if (fnName === 'jenga-stk-push') {
+          const action = String(body.action ?? 'initiate');
+          const tenantId = String(body.tenantId ?? activeTenantId ?? DEMO_TENANT_ID);
+
+          if (action === 'config_get') {
+            const config =
+              tableRows('jenga_merchant_configs').find((c) => c.tenant_id === tenantId) ?? null;
+            return {
+              data: {
+                config,
+                liveGatewayConfigured: false,
+                mockMode: true,
+              },
+              error: null,
+            };
+          }
+
+          if (action === 'config_save') {
+            const accountNumber = String(body.accountNumber ?? '').trim();
+            const accountName = String(body.accountName ?? '').trim();
+            const countryCode = String(body.countryCode ?? 'KE').trim().toUpperCase();
+            const defaultTelco = String(body.defaultTelco ?? 'Safaricom');
+            const isEnabled = Boolean(body.isEnabled);
+
+            if (!/^[A-Za-z0-9]{6,32}$/.test(accountNumber)) {
+              return {
+                data: null,
+                error: {
+                  message: 'Equity settlement account number must be 6–32 alphanumeric characters.',
+                },
+              };
+            }
+            if (accountName.length < 2) {
+              return {
+                data: null,
+                error: { message: 'Merchant account display name is required.' },
+              };
+            }
+
+            const nowIso = new Date().toISOString();
+            let config = tableRows('jenga_merchant_configs').find(
+              (c) => c.tenant_id === tenantId
+            );
+            if (config) {
+              config.account_number = accountNumber;
+              config.account_name = accountName;
+              config.country_code = countryCode;
+              config.default_telco = defaultTelco;
+              config.is_enabled = isEnabled;
+              config.updated_at = nowIso;
+            } else {
+              config = {
+                tenant_id: tenantId,
+                account_number: accountNumber,
+                account_name: accountName,
+                country_code: countryCode,
+                default_telco: defaultTelco,
+                is_enabled: isEnabled,
+                created_at: nowIso,
+                updated_at: nowIso,
+              };
+              tableRows('jenga_merchant_configs').push(config);
+            }
+            return {
+              data: {
+                config: { ...config },
+                liveGatewayConfigured: false,
+                mockMode: true,
+              },
+              error: null,
+            };
+          }
+
+          if (action === 'status') {
+            const reqRow = tableRows('jenga_payment_requests').find(
+              (r) => r.id === body.paymentRequestId
+            );
+            return reqRow
+              ? { data: { paymentRequest: reqRow }, error: null }
+              : { data: null, error: { message: 'Jenga payment request not found.' } };
+          }
+
+          const rawPhone = String(body.mobileNumber ?? '').replace(/[\s\-()+]/g, '');
+          const normalizedPhone = /^254[17]\d{8}$/.test(rawPhone)
+            ? rawPhone
+            : /^0[17]\d{8}$/.test(rawPhone)
+              ? `254${rawPhone.slice(1)}`
+              : /^[17]\d{8}$/.test(rawPhone)
+                ? `254${rawPhone}`
+                : '';
+          if (!normalizedPhone) {
+            return {
+              data: null,
+              error: {
+                message:
+                  'INVALID_MSISDN: Enter a valid Kenyan mobile number (for example 0712345678 or 254712345678).',
+              },
+            };
+          }
+
+          const config = tableRows('jenga_merchant_configs').find(
+            (c) => c.tenant_id === tenantId
+          );
+          if (!config || !config.is_enabled) {
+            return {
+              data: null,
+              error: {
+                message:
+                  'M-Pesa STK Push (Jenga) is not enabled for this school. Enable it under Finance Setup.',
+              },
+            };
+          }
+
+          const purpose = String(body.purpose ?? 'INVOICE');
+          const userId = currentSession?.user.id ?? DEMO_ADMIN_ID;
+          let targetEntityId = '';
+          let currency = 'KES';
+          let amountCents = 0;
+          let branchId: string | null = DEMO_BRANCH_1_ID;
+          let guardianId: string | null = null;
+          let studentId: string | null = null;
+          const metadata: Row = {};
+
+          if (purpose === 'INVOICE') {
+            const inv = tableRows('invoices').find((i) => i.id === body.invoiceId);
+            if (!inv) return { data: null, error: { message: 'Invoice not found.' } };
+            targetEntityId = String(inv.id);
+            currency = String(inv.currency ?? 'KES');
+            branchId = String(inv.branch_id ?? DEMO_BRANCH_1_ID);
+            studentId = String(inv.student_id ?? '');
+            const outstandingCents = Math.max(
+              0,
+              Math.round((Number(inv.total_amount ?? 0) - Number(inv.paid_amount ?? 0)) * 100)
+            );
+            amountCents = Number(body.amountCents ?? outstandingCents);
+            metadata.invoice_number = inv.invoice_number;
+          } else if (purpose === 'WALLET_TOPUP') {
+            const guardian =
+              tableRows('guardians').find((g) => g.id === body.guardianId) ??
+              tableRows('guardians').find((g) => g.user_id === userId);
+            if (!guardian) return { data: null, error: { message: 'Guardian wallet not found.' } };
+            guardianId = String(guardian.id);
+            targetEntityId = String(guardian.id);
+            amountCents = Number(body.amountCents ?? 100000);
+          } else if (purpose === 'LIBRARY_FINE') {
+            const loan = tableRows('library_loans').find((l) => l.id === body.loanId);
+            if (!loan) return { data: null, error: { message: 'Library loan not found.' } };
+            const book = tableRows('library_books').find((b) => b.id === loan.book_id);
+            let fineMajor = Number(loan.fine_amount ?? 0);
+            if (fineMajor <= 0 && book) {
+              const dueMs = Date.parse(`${String(loan.due_date).slice(0, 10)}T00:00:00.000Z`);
+              const todayMs = Date.parse(`${new Date().toISOString().slice(0, 10)}T00:00:00.000Z`);
+              const days = dueMs < todayMs ? Math.round((todayMs - dueMs) / 86_400_000) : 0;
+              fineMajor = days * Number(book.daily_fine_amount ?? 0);
+            }
+            targetEntityId = String(loan.id);
+            amountCents = Math.max(100, Math.round(fineMajor * 100));
+            branchId = (loan.branch_id as string | null) ?? null;
+          } else if (purpose === 'ACTIVITY_EVENT') {
+            const part = tableRows('activity_event_participants').find(
+              (p) => p.id === body.participantId
+            );
+            if (!part) return { data: null, error: { message: 'Activity participant not found.' } };
+            const evt = tableRows('activity_events').find((e) => e.id === part.event_id);
+            targetEntityId = String(part.id);
+            amountCents = Math.round(Number(evt?.fee_amount ?? 0) * 100);
+            currency = String(evt?.currency ?? 'KES');
+            branchId = String(part.branch_id ?? DEMO_BRANCH_1_ID);
+            studentId = String(part.student_id ?? '');
+          }
+
+          if (currency !== 'KES') {
+            return {
+              data: null,
+              error: { message: 'Jenga M-Pesa STK/USSD Push only supports KES payments.' },
+            };
+          }
+
+          const requestId = nextId('f9100001');
+          const paymentRef = `J${String(seq).padStart(5, '0')}`.slice(0, 6);
+          const nowIso = new Date().toISOString();
+          const paymentRequest: Row = {
+            id: requestId,
+            tenant_id: tenantId,
+            branch_id: branchId,
+            actor_user_id: userId,
+            guardian_id: guardianId,
+            student_id: studentId,
+            purpose,
+            target_entity_id: targetEntityId,
+            payment_ref: paymentRef,
+            mobile_number: normalizedPhone,
+            telco: String(body.telco ?? config.default_telco ?? 'Safaricom'),
+            push_type: String(body.pushType ?? 'STK'),
+            currency,
+            amount_cents: amountCents,
+            merchant_account_number: config.account_number,
+            status: 'ACKNOWLEDGED',
+            jenga_transaction_id: `jenga_mock_${requestId.slice(0, 8)}`,
+            telco_reference: null,
+            debited_amount: null,
+            charge_amount: null,
+            failure_reason: null,
+            idempotency_key: String(body.idempotencyKey ?? requestId),
+            metadata,
+            fulfilled_at: null,
+            created_at: nowIso,
+            updated_at: nowIso,
+          };
+          tableRows('jenga_payment_requests').unshift(paymentRequest);
+          return {
+            data: {
+              paymentRequest,
+              gatewayMessage:
+                'Check your phone prompt and enter your M-Pesa PIN to complete the payment.',
+              mockMode: true,
+            },
+            error: null,
+          };
+        }
+        if (fnName === 'jenga-pesalink') {
+          const action = String(body.action ?? 'list');
+          const tenantId = String(body.tenantId ?? activeTenantId ?? DEMO_TENANT_ID);
+
+          if (action === 'list') {
+            const transfers = tableRows('jenga_pesalink_transfers').filter(
+              (t) => t.tenant_id === tenantId
+            );
+            return { data: { transfers }, error: null };
+          }
+
+          if (action !== 'send_bank' && action !== 'send_mobile') {
+            return { data: null, error: { message: 'Unsupported PesaLink action.' } };
+          }
+
+          const config = tableRows('jenga_merchant_configs').find(
+            (c) => c.tenant_id === tenantId
+          );
+          if (!config || !config.is_enabled) {
+            return {
+              data: null,
+              error: {
+                message:
+                  'Jenga settlement account is disabled or missing. Configure it under Finance Setup.',
+              },
+            };
+          }
+
+          const destinationType = action === 'send_bank' ? 'BANK' : 'MOBILE';
+          const destinationName = String(body.destinationName ?? '').trim();
+          const destinationBankCode = String(body.destinationBankCode ?? '').trim();
+          const description = String(body.description ?? '').trim();
+          const purposeCategory = String(body.purposeCategory ?? 'SUPPLIER_PAYOUT');
+          const amountCents = Math.round(Number(body.amountCents ?? 0));
+
+          if (destinationName.length < 2) {
+            return { data: null, error: { message: 'Recipient name is required.' } };
+          }
+          if (!/^[A-Za-z0-9]{2,16}$/.test(destinationBankCode)) {
+            return {
+              data: null,
+              error: { message: 'Destination bank code must be 2–16 alphanumeric characters.' },
+            };
+          }
+          if (!Number.isFinite(amountCents) || amountCents < 100) {
+            return {
+              data: null,
+              error: { message: 'Transfer amount must be at least KES 1.00.' },
+            };
+          }
+          if (description.length < 2) {
+            return { data: null, error: { message: 'Transfer description is required.' } };
+          }
+
+          let destinationAccountNumber: string | null = null;
+          let destinationMobileNumber: string | null = null;
+          if (destinationType === 'BANK') {
+            const acct = String(body.destinationAccountNumber ?? '').trim();
+            if (!/^[A-Za-z0-9]{4,32}$/.test(acct)) {
+              return {
+                data: null,
+                error: {
+                  message: 'Recipient bank account number must be 4–32 alphanumeric characters.',
+                },
+              };
+            }
+            destinationAccountNumber = acct;
+          } else {
+            const rawMob = String(body.destinationMobileNumber ?? '').replace(/[\s\-()+]/g, '');
+            const normMob = /^0[17]\d{8}$/.test(rawMob)
+              ? rawMob
+              : /^254[17]\d{8}$/.test(rawMob)
+                ? `0${rawMob.slice(3)}`
+                : /^[17]\d{8}$/.test(rawMob)
+                  ? `0${rawMob}`
+                  : '';
+            if (!normMob) {
+              return {
+                data: null,
+                error: {
+                  message:
+                    'INVALID_MOBILE: Enter a valid Kenyan mobile number for PesaLink (for example 0722000000).',
+                },
+              };
+            }
+            destinationMobileNumber = normMob;
+          }
+
+          const nowIso = new Date().toISOString();
+          const transferId = nextId('f9200001');
+          const transferRef = `7077${String(seq).padStart(8, '0')}`.slice(0, 12);
+          const amountMajor = Math.round(amountCents) / 100;
+          const journalId = nextId('f4000001');
+          const entryCount = tableRows('journal_entries').length + 1;
+          const branchId = (body.branchId as string | null) ?? DEMO_BRANCH_1_ID;
+
+          const counterAccountId =
+            purposeCategory === 'INTERNAL_SWEEP'
+              ? uid('f2000001', 2)
+              : purposeCategory === 'REFUND'
+                ? uid('f2000001', 7)
+                : uid('f2000001', 8);
+
+          tableRows('journal_entries').unshift({
+            id: journalId,
+            tenant_id: tenantId,
+            branch_id: branchId,
+            entry_no: `JRN-${String(entryCount).padStart(8, '0')}`,
+            entry_date: nowIso.slice(0, 10),
+            period_id: uid('f1000001', 1),
+            source_type: purposeCategory === 'INTERNAL_SWEEP' || purposeCategory === 'REFUND' ? 'ADJUSTMENT' : 'EXPENSE',
+            source_id: transferId,
+            description: `Jenga PesaLink ${destinationType} payout (${transferRef}) to ${destinationName}`,
+            status: 'POSTED',
+            reversed_by_entry_id: null,
+            created_by: currentSession?.user.id ?? DEMO_ADMIN_ID,
+            approved_by: null,
+            posted_at: nowIso,
+          });
+          tableRows('journal_lines').push(
+            {
+              id: nextId('f5000001'),
+              tenant_id: tenantId,
+              entry_id: journalId,
+              account_id: counterAccountId,
+              cost_centre_id: null,
+              debit: amountMajor,
+              credit: 0,
+              memo:
+                purposeCategory === 'INTERNAL_SWEEP'
+                  ? 'PesaLink bank sweep to clearing account'
+                  : `PesaLink disbursement: ${destinationName}`,
+              created_at: nowIso,
+            },
+            {
+              id: nextId('f5000001'),
+              tenant_id: tenantId,
+              entry_id: journalId,
+              account_id: uid('f2000001', 3),
+              cost_centre_id: null,
+              debit: 0,
+              credit: amountMajor,
+              memo: 'Jenga Equity settlement outflow',
+              created_at: nowIso,
+            }
+          );
+
+          const targetDisplay =
+            destinationType === 'BANK' ? destinationAccountNumber : destinationMobileNumber;
+          const transfer: Row = {
+            id: transferId,
+            tenant_id: tenantId,
+            branch_id: branchId,
+            actor_user_id: currentSession?.user.id ?? DEMO_ADMIN_ID,
+            destination_type: destinationType,
+            source_account_number: config.account_number,
+            source_country_code: config.country_code ?? 'KE',
+            source_name: config.account_name,
+            destination_name: destinationName,
+            destination_bank_code: destinationBankCode,
+            destination_account_number: destinationAccountNumber,
+            destination_mobile_number: destinationMobileNumber,
+            destination_country_code: String(body.destinationCountryCode ?? 'KE'),
+            currency: 'KES',
+            amount_cents: amountCents,
+            transfer_reference: transferRef,
+            transfer_date: nowIso.slice(0, 10),
+            description,
+            purpose_category: purposeCategory,
+            status: 'SUCCEEDED',
+            jenga_transaction_id: `1121${String(seq).padStart(8, '0')}`.slice(0, 12),
+            gateway_message: `Confirmed. Ksh ${amountMajor.toFixed(2)} Sent to ${String(targetDisplay)} - ${destinationName} Ref. ${transferRef}`,
+            failure_reason: null,
+            journal_entry_id: journalId,
+            idempotency_key: String(body.idempotencyKey ?? transferId),
+            completed_at: nowIso,
+            created_at: nowIso,
+            updated_at: nowIso,
+          };
+          tableRows('jenga_pesalink_transfers').unshift(transfer);
+          return { data: { transfer }, error: null };
+        }
+        if (fnName === 'jenga-reconciliation') {
+          const action = String(body.action ?? 'list_runs');
+          const tenantId = String(body.tenantId ?? activeTenantId ?? DEMO_TENANT_ID);
+
+          if (action === 'list_runs') {
+            const runs = tableRows('jenga_reconciliation_runs').filter(
+              (r) => r.tenant_id === tenantId
+            );
+            return { data: { runs }, error: null };
+          }
+
+          if (action === 'get_run') {
+            const run = tableRows('jenga_reconciliation_runs').find(
+              (r) => r.id === body.runId && r.tenant_id === tenantId
+            );
+            if (!run) return { data: null, error: { message: 'Reconciliation run not found.' } };
+            const items = tableRows('jenga_reconciliation_items').filter(
+              (i) => i.run_id === run.id
+            );
+            return { data: { run, items }, error: null };
+          }
+
+          if (action === 'resolve_item') {
+            const note = String(body.note ?? '').trim();
+            if (note.length < 3) {
+              return {
+                data: null,
+                error: { message: 'Provide a short resolution note (at least 3 characters).' },
+              };
+            }
+            const item = tableRows('jenga_reconciliation_items').find(
+              (i) => i.id === body.itemId && i.tenant_id === tenantId
+            );
+            if (!item) return { data: null, error: { message: 'Reconciliation item not found.' } };
+            item.match_status = 'MANUALLY_RESOLVED';
+            item.resolution_note = note;
+
+            const run = tableRows('jenga_reconciliation_runs').find((r) => r.id === item.run_id);
+            if (run) {
+              const siblings = tableRows('jenga_reconciliation_items').filter(
+                (i) => i.run_id === run.id
+              );
+              const remaining = siblings.filter((i) =>
+                ['UNMATCHED_STATEMENT', 'MISSING_IN_STATEMENT', 'AMOUNT_MISMATCH'].includes(
+                  String(i.match_status)
+                )
+              ).length;
+              run.status = remaining === 0 ? 'RECONCILED' : 'VARIANCE_FLAGGED';
+              run.updated_at = new Date().toISOString();
+            }
+            return { data: { item: { ...item }, run: run ? { ...run } : null }, error: null };
+          }
+
+          if (action === 'run_eod') {
+            const fromDate = String(body.fromDate ?? '').trim();
+            const toDate = String(body.toDate ?? fromDate).trim();
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(fromDate) || !/^\d{4}-\d{2}-\d{2}$/.test(toDate)) {
+              return {
+                data: null,
+                error: { message: 'fromDate and toDate must use YYYY-MM-DD format.' },
+              };
+            }
+            const config = tableRows('jenga_merchant_configs').find(
+              (c) => c.tenant_id === tenantId
+            );
+            if (!config) {
+              return {
+                data: null,
+                error: {
+                  message: 'Configure your Equity settlement account under Finance Setup first.',
+                },
+              };
+            }
+
+            const rangeStart = `${fromDate}T00:00:00.000Z`;
+            const rangeEnd = `${toDate}T23:59:59.999Z`;
+            const nowIso = new Date().toISOString();
+            const runId = nextId('f9300001');
+
+            const stkRows = tableRows('jenga_payment_requests').filter(
+              (r) =>
+                r.tenant_id === tenantId &&
+                r.status === 'SUCCEEDED' &&
+                String(r.created_at) >= rangeStart &&
+                String(r.created_at) <= rangeEnd
+            );
+            const feeRows = tableRows('fee_payments').filter(
+              (fp) =>
+                fp.tenant_id === tenantId &&
+                ['MPESA', 'BANK'].includes(String(fp.method)) &&
+                String(fp.paid_at) >= rangeStart &&
+                String(fp.paid_at) <= rangeEnd
+            );
+            const plRows = tableRows('jenga_pesalink_transfers').filter(
+              (t) =>
+                t.tenant_id === tenantId &&
+                t.status === 'SUCCEEDED' &&
+                String(t.created_at) >= rangeStart &&
+                String(t.created_at) <= rangeEnd
+            );
+
+            const items: Row[] = [];
+            const seenFeeIds = new Set<string>();
+            let creditsTotal = 0;
+            let debitsTotal = 0;
+            let matchedCount = 0;
+
+            for (const r of stkRows) {
+              seenFeeIds.add(String(r.id));
+              const amt = Math.round(Number(r.amount_cents)) / 100;
+              creditsTotal += amt;
+              matchedCount += 1;
+              items.push({
+                id: nextId('f9400001'),
+                run_id: runId,
+                tenant_id: tenantId,
+                source: 'STATEMENT',
+                statement_reference: r.telco_reference ?? r.payment_ref,
+                serial: String(seq),
+                posted_at: r.fulfilled_at ?? r.created_at,
+                transaction_date: String(r.created_at).slice(0, 10),
+                description: `MOBILE MONEY DEPOSIT - ${String(r.telco_reference ?? r.payment_ref)}`,
+                direction: 'CREDIT',
+                amount: amt,
+                match_status: 'MATCHED',
+                matched_entity_type: 'JENGA_STK',
+                matched_entity_id: r.id,
+                matched_reference: r.telco_reference ?? r.payment_ref,
+                ledger_amount: amt,
+                resolution_note: null,
+                created_at: nowIso,
+              });
+            }
+
+            for (const fp of feeRows) {
+              if (seenFeeIds.has(String(fp.id))) continue;
+              const amt = Number(fp.amount ?? 0);
+              creditsTotal += amt;
+              matchedCount += 1;
+              items.push({
+                id: nextId('f9400001'),
+                run_id: runId,
+                tenant_id: tenantId,
+                source: 'STATEMENT',
+                statement_reference: fp.reference ?? fp.id,
+                serial: String(seq),
+                posted_at: fp.paid_at,
+                transaction_date: String(fp.paid_at).slice(0, 10),
+                description: `${String(fp.method)} FEE COLLECTION - ${String(fp.reference ?? '')}`,
+                direction: 'CREDIT',
+                amount: amt,
+                match_status: 'MATCHED',
+                matched_entity_type: 'FEE_PAYMENT',
+                matched_entity_id: fp.id,
+                matched_reference: fp.reference ?? null,
+                ledger_amount: amt,
+                resolution_note: null,
+                created_at: nowIso,
+              });
+            }
+
+            for (const t of plRows) {
+              const amt = Math.round(Number(t.amount_cents)) / 100;
+              debitsTotal += amt;
+              matchedCount += 1;
+              items.push({
+                id: nextId('f9400001'),
+                run_id: runId,
+                tenant_id: tenantId,
+                source: 'STATEMENT',
+                statement_reference: t.transfer_reference,
+                serial: String(seq),
+                posted_at: t.completed_at ?? t.created_at,
+                transaction_date: String(t.transfer_date),
+                description: `PESALINK TO ${String(t.destination_name)} REF ${String(t.transfer_reference)}`,
+                direction: 'DEBIT',
+                amount: amt,
+                match_status: 'MATCHED',
+                matched_entity_type: 'PESALINK_TRANSFER',
+                matched_entity_id: t.id,
+                matched_reference: t.transfer_reference,
+                ledger_amount: amt,
+                resolution_note: null,
+                created_at: nowIso,
+              });
+            }
+
+            // Include a realistic bank ledger fee line on statement needing review
+            const bankCharge = 55;
+            debitsTotal += bankCharge;
+            items.push({
+              id: nextId('f9400001'),
+              run_id: runId,
+              tenant_id: tenantId,
+              source: 'STATEMENT',
+              statement_reference: `CHG${toDate.replace(/-/g, '')}`,
+              serial: String(seq),
+              posted_at: `${toDate}T17:55:00.000Z`,
+              transaction_date: toDate,
+              description: 'EXCISE DUTY & SETTLEMENT ACCOUNT MAINTENANCE FEE',
+              direction: 'DEBIT',
+              amount: bankCharge,
+              match_status: 'UNMATCHED_STATEMENT',
+              matched_entity_type: null,
+              matched_entity_id: null,
+              matched_reference: null,
+              ledger_amount: null,
+              resolution_note: null,
+              created_at: nowIso,
+            });
+
+            const run: Row = {
+              id: runId,
+              tenant_id: tenantId,
+              actor_user_id: currentSession?.user.id ?? DEMO_ADMIN_ID,
+              account_number: config.account_number,
+              country_code: config.country_code ?? 'KE',
+              from_date: fromDate,
+              to_date: toDate,
+              currency: 'KES',
+              closing_balance: Math.max(0, Math.round((creditsTotal - debitsTotal + 125000) * 100) / 100),
+              statement_credits_total: Math.round(creditsTotal * 100) / 100,
+              statement_debits_total: Math.round(debitsTotal * 100) / 100,
+              total_statement_lines: items.length,
+              matched_count: matchedCount,
+              unmatched_statement_count: 1,
+              missing_from_statement_count: 0,
+              variance_amount: bankCharge,
+              status: 'VARIANCE_FLAGGED',
+              notes: null,
+              created_at: nowIso,
+              updated_at: nowIso,
+            };
+
+            tableRows('jenga_reconciliation_runs').unshift(run);
+            tableRows('jenga_reconciliation_items').push(...items);
+            return { data: { run, items }, error: null };
+          }
+        }
+        if (fnName === 'jenga-transaction-query') {
+          const tenantId = String(body.tenantId ?? activeTenantId ?? DEMO_TENANT_ID);
+          const reference = String(body.reference ?? '').trim();
+          if (!/^[A-Za-z0-9_.-]{3,64}$/.test(reference)) {
+            return {
+              data: null,
+              error: {
+                message: 'INVALID_REFERENCE: Transaction reference must be 3–64 alphanumeric characters.',
+              },
+            };
+          }
+
+          const stkMatch =
+            tableRows('jenga_payment_requests').find(
+              (r) =>
+                r.tenant_id === tenantId &&
+                (r.payment_ref === reference ||
+                  r.telco_reference === reference ||
+                  r.jenga_transaction_id === reference)
+            ) ?? null;
+          const plMatch =
+            tableRows('jenga_pesalink_transfers').find(
+              (t) =>
+                t.tenant_id === tenantId &&
+                (t.transfer_reference === reference || t.jenga_transaction_id === reference)
+            ) ?? null;
+          const feeMatch =
+            tableRows('fee_payments').find(
+              (fp) => fp.tenant_id === tenantId && fp.reference === reference
+            ) ?? null;
+
+          let autoReconciled = false;
+          if (stkMatch && ['PENDING', 'ACKNOWLEDGED'].includes(String(stkMatch.status))) {
+            await mockClient.rpc('mock_fulfill_jenga_payment_request', {
+              p_payment_request_id: stkMatch.id,
+              p_outcome: 'SUCCEEDED',
+            });
+            autoReconciled = true;
+          }
+
+          const isFailedTestRef = reference.toUpperCase().startsWith('FAIL');
+          const resolvedAmount = stkMatch
+            ? Math.round(Number(stkMatch.amount_cents)) / 100
+            : plMatch
+              ? Math.round(Number(plMatch.amount_cents)) / 100
+              : feeMatch
+                ? Number(feeMatch.amount ?? 0)
+                : 0;
+
+          return {
+            data: {
+              reference,
+              gateway: isFailedTestRef
+                ? {
+                    state: 'Failed',
+                    stateCode: 1,
+                    dateCreated: new Date().toISOString(),
+                    code: 400105,
+                    message: 'Transaction failed with unknown status on partner network.',
+                    amount: resolvedAmount || 110,
+                    charge: 30,
+                    transactionReference: reference,
+                    serviceName: 'M-Pesa STK Push',
+                    biller: '0170194290581',
+                  }
+                : {
+                    state: 'Success',
+                    stateCode: 2,
+                    dateCreated: new Date().toISOString(),
+                    code: 0,
+                    message: 'Success',
+                    amount: resolvedAmount || 2500,
+                    charge: plMatch ? 30 : 0,
+                    transactionReference:
+                      (stkMatch?.telco_reference as string | undefined) ??
+                      (plMatch?.jenga_transaction_id as string | undefined) ??
+                      reference,
+                    serviceName: plMatch
+                      ? `PesaLink (${String(plMatch.destination_type)})`
+                      : stkMatch
+                        ? 'M-Pesa STK Push'
+                        : 'Account Settlement Receipt',
+                    biller: String(stkMatch?.merchant_account_number ?? plMatch?.source_account_number ?? '0170194290581'),
+                  },
+              matchedStkRequest: stkMatch,
+              matchedPesaLinkTransfer: plMatch,
+              matchedFeePayment: feeMatch
+                ? {
+                    id: feeMatch.id,
+                    invoice_id: feeMatch.invoice_id,
+                    amount: feeMatch.amount,
+                    method: feeMatch.method,
+                    reference: feeMatch.reference,
+                    paid_at: feeMatch.paid_at,
+                    journal_entry_id: feeMatch.journal_entry_id,
+                  }
+                : null,
+              autoReconciled,
+              mockMode: true,
+            },
+            error: null,
+          };
+        }
+        if (fnName === 'daraja-stk') {
+          const action = String(body.action ?? 'initiate');
+          const tenantId = String(body.tenantId ?? activeTenantId ?? DEMO_TENANT_ID);
+
+          if (action === 'config_get') {
+            const config =
+              tableRows('daraja_merchant_configs').find((c) => c.tenant_id === tenantId) ?? null;
+            return {
+              data: {
+                config,
+                liveGatewayConfigured: false,
+                initiatorConfigured: false,
+                mockMode: true,
+              },
+              error: null,
+            };
+          }
+
+          if (action === 'config_save') {
+            const shortcode = String(body.shortcode ?? '').trim();
+            if (!/^[0-9]{5,12}$/.test(shortcode)) {
+              return {
+                data: null,
+                error: { message: 'Safaricom Paybill / Till shortcode must be 5–12 digits.' },
+              };
+            }
+            const accountName = String(body.accountName ?? '').trim();
+            if (accountName.length < 2) {
+              return {
+                data: null,
+                error: { message: 'Merchant account display name is required.' },
+              };
+            }
+            let config = tableRows('daraja_merchant_configs').find(
+              (c) => c.tenant_id === tenantId
+            );
+            const nowIso = new Date().toISOString();
+            if (!config) {
+              config = {
+                tenant_id: tenantId,
+                shortcode,
+                shortcode_type: String(body.shortcodeType ?? 'PAYBILL'),
+                account_name: accountName,
+                c2b_hakikisha_enabled: body.c2bHakikishaEnabled !== false,
+                b2c_hakikisha_enabled: body.b2cHakikishaEnabled !== false,
+                c2b_response_type: String(body.c2bResponseType ?? 'Completed'),
+                c2b_registered_at: NOW,
+                is_enabled: Boolean(body.isEnabled),
+                created_at: nowIso,
+                updated_at: nowIso,
+              };
+              tableRows('daraja_merchant_configs').push(config);
+            } else {
+              config.shortcode = shortcode;
+              config.shortcode_type = String(body.shortcodeType ?? 'PAYBILL');
+              config.account_name = accountName;
+              config.c2b_hakikisha_enabled = body.c2bHakikishaEnabled !== false;
+              config.b2c_hakikisha_enabled = body.b2cHakikishaEnabled !== false;
+              config.c2b_response_type = String(body.c2bResponseType ?? 'Completed');
+              config.is_enabled = Boolean(body.isEnabled);
+              config.updated_at = nowIso;
+            }
+            return {
+              data: {
+                config: { ...config },
+                liveGatewayConfigured: false,
+                initiatorConfigured: false,
+                mockMode: true,
+              },
+              error: null,
+            };
+          }
+
+          if (action === 'status') {
+            const reqRow = tableRows('daraja_stk_requests').find(
+              (r) => r.id === body.stkRequestId
+            );
+            return reqRow
+              ? { data: { stkRequest: reqRow }, error: null }
+              : { data: null, error: { message: 'Daraja STK request not found.' } };
+          }
+
+          if (action === 'stk_query') {
+            const reqRow = tableRows('daraja_stk_requests').find(
+              (r) =>
+                r.id === body.stkRequestId ||
+                (body.checkoutRequestId && r.checkout_request_id === body.checkoutRequestId)
+            );
+            if (!reqRow) {
+              return { data: null, error: { message: 'Daraja STK request not found.' } };
+            }
+            let recovered = false;
+            if (reqRow.status !== 'SUCCEEDED') {
+              await mockClient.rpc('mock_fulfill_daraja_stk_request', {
+                p_stk_request_id: reqRow.id,
+                p_outcome: 'SUCCEEDED',
+              });
+              recovered = true;
+            }
+            return {
+              data: {
+                stkRequest: { ...reqRow },
+                gateway: {
+                  ResponseCode: '0',
+                  ResponseDescription: 'The service request has been accepted successfully',
+                  MerchantRequestID: reqRow.merchant_request_id,
+                  CheckoutRequestID: reqRow.checkout_request_id,
+                  ResultCode: '0',
+                  ResultDesc: 'The service request is processed successfully.',
+                },
+                recovered,
+                mockMode: true,
+              },
+              error: null,
+            };
+          }
+
+          // initiate
+          const rawPhone = String(body.phoneNumber ?? '').replace(/[\s\-()+]/g, '');
+          const phoneNumber = /^254[17]\d{8}$/.test(rawPhone)
+            ? rawPhone
+            : /^0[17]\d{8}$/.test(rawPhone)
+              ? `254${rawPhone.slice(1)}`
+              : /^[17]\d{8}$/.test(rawPhone)
+                ? `254${rawPhone}`
+                : '';
+          if (!phoneNumber) {
+            return {
+              data: null,
+              error: {
+                message:
+                  'INVALID_MSISDN: Enter a valid Kenyan mobile number (for example 0712345678 or 254712345678).',
+              },
+            };
+          }
+
+          const config = tableRows('daraja_merchant_configs').find(
+            (c) => c.tenant_id === tenantId
+          );
+          if (!config || !config.is_enabled) {
+            return {
+              data: null,
+              error: {
+                message:
+                  'Safaricom Daraja STK Push is disabled or missing. Enable it under Finance Setup -> Safaricom (Daraja).',
+              },
+            };
+          }
+
+          const purpose = String(body.purpose ?? 'INVOICE');
+          const userId = currentSession?.user.id ?? DEMO_ADMIN_ID;
+          let targetEntityId = '';
+          let currency = 'KES';
+          let amountCents = 0;
+          let branchId: string | null = DEMO_BRANCH_1_ID;
+          let guardianId: string | null = null;
+          let studentId: string | null = null;
+          let accountReference = 'SCHOOLFEE';
+          let transactionDesc = 'School fee';
+          const metadata: Row = {};
+
+          if (purpose === 'INVOICE') {
+            const inv = tableRows('invoices').find((i) => i.id === body.invoiceId);
+            if (!inv) return { data: null, error: { message: 'Invoice not found.' } };
+            targetEntityId = String(inv.id);
+            currency = String(inv.currency ?? 'KES');
+            branchId = String(inv.branch_id ?? DEMO_BRANCH_1_ID);
+            studentId = String(inv.student_id ?? '');
+            const outstandingCents = Math.max(
+              0,
+              Math.round((Number(inv.total_amount ?? 0) - Number(inv.paid_amount ?? 0)) * 100)
+            );
+            amountCents = Number(body.amountCents ?? outstandingCents);
+            accountReference = String(inv.invoice_number).slice(0, 12);
+            transactionDesc = `Fee ${accountReference}`.slice(0, 13);
+            metadata.invoice_number = inv.invoice_number;
+          } else if (purpose === 'WALLET_TOPUP') {
+            const guardian =
+              tableRows('guardians').find((g) => g.id === body.guardianId) ??
+              tableRows('guardians').find((g) => g.user_id === userId);
+            if (!guardian) return { data: null, error: { message: 'Guardian wallet not found.' } };
+            guardianId = String(guardian.id);
+            targetEntityId = String(guardian.id);
+            amountCents = Number(body.amountCents ?? 100000);
+            accountReference = `WAL${guardianId.slice(0, 8)}`.toUpperCase();
+            transactionDesc = 'Wallet topup';
+          } else if (purpose === 'LIBRARY_FINE') {
+            const loan = tableRows('library_loans').find((l) => l.id === body.loanId);
+            if (!loan) return { data: null, error: { message: 'Library loan not found.' } };
+            const book = tableRows('library_books').find((b) => b.id === loan.book_id);
+            let fineMajor = Number(loan.fine_amount ?? 0);
+            if (fineMajor <= 0 && book) {
+              const dueMs = Date.parse(`${String(loan.due_date).slice(0, 10)}T00:00:00.000Z`);
+              const todayMs = Date.parse(`${new Date().toISOString().slice(0, 10)}T00:00:00.000Z`);
+              const days = dueMs < todayMs ? Math.round((todayMs - dueMs) / 86_400_000) : 0;
+              fineMajor = days * Number(book.daily_fine_amount ?? 0);
+            }
+            targetEntityId = String(loan.id);
+            amountCents = Math.max(100, Math.round(fineMajor * 100));
+            branchId = (loan.branch_id as string | null) ?? null;
+            accountReference = `LIB${String(loan.id).slice(0, 8)}`.toUpperCase();
+            transactionDesc = 'Library fine';
+          } else if (purpose === 'ACTIVITY_EVENT') {
+            const part = tableRows('activity_event_participants').find(
+              (p) => p.id === body.participantId
+            );
+            if (!part) return { data: null, error: { message: 'Activity participant not found.' } };
+            const evt = tableRows('activity_events').find((e) => e.id === part.event_id);
+            targetEntityId = String(part.id);
+            amountCents = Math.round(Number(evt?.fee_amount ?? 0) * 100);
+            currency = String(evt?.currency ?? 'KES');
+            branchId = String(part.branch_id ?? DEMO_BRANCH_1_ID);
+            studentId = String(part.student_id ?? '');
+            accountReference = `EVT${String(evt?.id ?? part.id).slice(0, 8)}`.toUpperCase();
+            transactionDesc = 'Activity fee';
+          }
+
+          if (currency !== 'KES') {
+            return {
+              data: null,
+              error: { message: 'Safaricom Daraja STK Push only supports KES payments.' },
+            };
+          }
+
+          const requestId = nextId('d9100001');
+          const checkoutRequestId = `ws_CO_${String(seq).padStart(10, '0')}`;
+          const merchantRequestId = `29115-${String(seq).padStart(6, '0')}-1`;
+          const nowIso = new Date().toISOString();
+          const stkRequest: Row = {
+            id: requestId,
+            tenant_id: tenantId,
+            branch_id: branchId,
+            actor_user_id: userId,
+            guardian_id: guardianId,
+            student_id: studentId,
+            purpose,
+            target_entity_id: targetEntityId,
+            shortcode: config.shortcode,
+            phone_number: phoneNumber,
+            account_reference: accountReference,
+            transaction_desc: transactionDesc,
+            currency: 'KES',
+            amount_cents: amountCents,
+            merchant_request_id: merchantRequestId,
+            checkout_request_id: checkoutRequestId,
+            mpesa_receipt_number: null,
+            result_code: '0',
+            result_desc: 'Success. Request accepted for processing.',
+            status: 'ACKNOWLEDGED',
+            idempotency_key: String(body.idempotencyKey ?? requestId),
+            metadata,
+            fulfilled_at: null,
+            created_at: nowIso,
+            updated_at: nowIso,
+          };
+          tableRows('daraja_stk_requests').unshift(stkRequest);
+          return {
+            data: {
+              stkRequest,
+              gatewayMessage:
+                'Check your Safaricom M-Pesa prompt and enter your PIN to confirm.',
+              mockMode: true,
+            },
+            error: null,
+          };
+        }
+        if (fnName === 'daraja-treasury') {
+          const action = String(body.action ?? 'list_state');
+          const tenantId = String(body.tenantId ?? activeTenantId ?? DEMO_TENANT_ID);
+
+          if (action === 'list_state') {
+            return {
+              data: {
+                c2bTransactions: tableRows('daraja_c2b_transactions').filter(
+                  (t) => t.tenant_id === tenantId
+                ),
+                b2cPayouts: tableRows('daraja_b2c_payouts').filter(
+                  (p) => p.tenant_id === tenantId
+                ),
+                transactionOps: tableRows('daraja_transaction_ops').filter(
+                  (o) => o.tenant_id === tenantId
+                ),
+                stkRequests: tableRows('daraja_stk_requests').filter(
+                  (r) => r.tenant_id === tenantId
+                ),
+              },
+              error: null,
+            };
+          }
+
+          const config = tableRows('daraja_merchant_configs').find(
+            (c) => c.tenant_id === tenantId
+          );
+
+          if (action === 'register_c2b_urls') {
+            if (!config) {
+              return {
+                data: null,
+                error: { message: 'Configure your Safaricom Paybill / Till shortcode first.' },
+              };
+            }
+            const nowIso = new Date().toISOString();
+            config.c2b_registered_at = nowIso;
+            config.updated_at = nowIso;
+            return {
+              data: {
+                config: { ...config },
+                gateway: {
+                  ResponseCode: '0',
+                  ResponseDescription: 'Success',
+                },
+                mockMode: true,
+              },
+              error: null,
+            };
+          }
+
+          if (action === 'validate_mobile') {
+            const cleaned = String(body.phoneNumber ?? '').replace(/[\s\-()+]/g, '');
+            const normalizedMsisdn = /^254[17]\d{8}$/.test(cleaned)
+              ? cleaned
+              : /^0[17]\d{8}$/.test(cleaned)
+                ? `254${cleaned.slice(1)}`
+                : /^[17]\d{8}$/.test(cleaned)
+                  ? `254${cleaned}`
+                  : '';
+            if (!normalizedMsisdn) {
+              return {
+                data: null,
+                error: {
+                  message:
+                    'INVALID_MSISDN: Enter a valid Kenyan mobile number (for example 0712345678 or 254712345678).',
+                },
+              };
+            }
+            const prefix3 = normalizedMsisdn.slice(3, 6);
+            const prefix2 = normalizedMsisdn.slice(3, 5);
+            const carrierName =
+              /^7(0\d|1\d|2\d|4[0-3568]|5[789]|6[89]|9\d)$/.test(prefix3) || /^11[0-5]$/.test(prefix3)
+                ? 'Safaricom'
+                : /^7(3\d|5[0-6]|8\d)$/.test(prefix3) || /^10[0-9]$/.test(prefix3)
+                  ? 'Airtel'
+                  : prefix2 === '76' || prefix2 === '77'
+                    ? 'Telkom/Equitel'
+                    : 'Unknown';
+
+            const nationalId = String(body.nationalId ?? '').trim();
+            const kycSupported = Boolean(nationalId);
+            const kycMatched = nationalId ? nationalId !== '00000000' : null;
+            const message = nationalId
+              ? kycMatched
+                ? `Valid ${carrierName} MSISDN and National ID matched Safaricom subscriber KYC.`
+                : `Valid ${carrierName} MSISDN, but National ID did not match Safaricom KYC records.`
+              : `Valid Kenyan mobile number (${carrierName}).`;
+
+            const nowIso = new Date().toISOString();
+            const operation: Row = {
+              id: nextId('d9400001'),
+              tenant_id: tenantId,
+              branch_id: null,
+              actor_user_id: currentSession?.user.id ?? DEMO_ADMIN_ID,
+              operation_type: 'MOBILE_VALIDATION',
+              target_transaction_id: null,
+              target_msisdn: normalizedMsisdn,
+              amount: null,
+              originator_conversation_id: null,
+              conversation_id: null,
+              status: 'COMPLETED',
+              verified_customer_name: null,
+              carrier_name: carrierName,
+              is_valid_msisdn: true,
+              result_code: kycMatched === false ? 'MISMATCH' : '0',
+              result_desc: message,
+              remarks: nationalId ? `ID ${nationalId}` : null,
+              response_payload: { normalizedMsisdn, carrierName, kycSupported, kycMatched },
+              journal_entry_id: null,
+              created_at: nowIso,
+              updated_at: nowIso,
+            };
+            tableRows('daraja_transaction_ops').unshift(operation);
+            return {
+              data: {
+                operation,
+                validation: {
+                  isValid: true,
+                  normalizedMsisdn,
+                  carrierName,
+                  kycSupported,
+                  kycMatched,
+                  message,
+                },
+              },
+              error: null,
+            };
+          }
+
+          if (action === 'b2c_hakikisha') {
+            const cleaned = String(body.phoneNumber ?? '').replace(/[\s\-()+]/g, '');
+            const phoneNumber = /^254[17]\d{8}$/.test(cleaned)
+              ? cleaned
+              : /^0[17]\d{8}$/.test(cleaned)
+                ? `254${cleaned.slice(1)}`
+                : '';
+            if (!phoneNumber) {
+              return {
+                data: null,
+                error: { message: 'INVALID_MSISDN: Enter a valid Safaricom mobile number.' },
+              };
+            }
+            const nowIso = new Date().toISOString();
+            const guardian = tableRows('guardians').find(
+              (g) => String(g.phone ?? '').replace(/\D/g, '').endsWith(phoneNumber.slice(-9))
+            );
+            const verifiedName = guardian
+              ? `${String(guardian.first_name).toUpperCase()} ${String(guardian.last_name).toUpperCase()}`
+              : 'ELIMU SUPPLIES KENYA LTD';
+            const operation: Row = {
+              id: nextId('d9400001'),
+              tenant_id: tenantId,
+              branch_id: null,
+              actor_user_id: currentSession?.user.id ?? DEMO_ADMIN_ID,
+              operation_type: 'B2C_HAKIKISHA',
+              target_transaction_id: null,
+              target_msisdn: phoneNumber,
+              amount: null,
+              originator_conversation_id: `HK_${String(seq).padStart(8, '0')}`,
+              conversation_id: `AG_${String(seq).padStart(8, '0')}`,
+              status: 'COMPLETED',
+              verified_customer_name: verifiedName,
+              carrier_name: 'Safaricom',
+              is_valid_msisdn: true,
+              result_code: '0',
+              result_desc: `Subscriber verified: ${phoneNumber} - ${verifiedName}`,
+              remarks: String(body.remarks ?? 'Pre-payout Hakikisha verification'),
+              response_payload: { CustomerName: verifiedName, PartyB: phoneNumber },
+              journal_entry_id: null,
+              created_at: nowIso,
+              updated_at: nowIso,
+            };
+            tableRows('daraja_transaction_ops').unshift(operation);
+            return { data: { operation }, error: null };
+          }
+
+          if (action === 'send_b2c') {
+            if (!config || !config.is_enabled) {
+              return {
+                data: null,
+                error: { message: 'Safaricom Daraja merchant config is missing or disabled.' },
+              };
+            }
+            const cleaned = String(body.phoneNumber ?? '').replace(/[\s\-()+]/g, '');
+            const phoneNumber = /^254[17]\d{8}$/.test(cleaned)
+              ? cleaned
+              : /^0[17]\d{8}$/.test(cleaned)
+                ? `254${cleaned.slice(1)}`
+                : '';
+            if (!phoneNumber) {
+              return {
+                data: null,
+                error: { message: 'INVALID_MSISDN: Enter a valid recipient mobile number.' },
+              };
+            }
+            const recipientName = String(body.recipientName ?? '').trim();
+            const amountCents = Math.round(Number(body.amountCents ?? 0));
+            const remarks = String(body.remarks ?? '').trim();
+            if (recipientName.length < 2 || amountCents < 1000 || remarks.length < 2) {
+              return {
+                data: null,
+                error: { message: 'Recipient name, amount (>= KES 10), and remarks are required.' },
+              };
+            }
+            const nowIso = new Date().toISOString();
+            const payoutId = nextId('d9300001');
+            const journalId = nextId('f4000001');
+            const entryCount = tableRows('journal_entries').length + 1;
+            const amountMajor = Math.round(amountCents) / 100;
+            const purposeCategory = String(body.purposeCategory ?? 'SUPPLIER_PAYOUT');
+            const commandId = String(body.commandId ?? 'BusinessPayment');
+            const debitAccountId =
+              purposeCategory === 'REFUND' ? uid('f2000001', 7) : uid('f2000001', 8);
+
+            tableRows('journal_entries').unshift({
+              id: journalId,
+              tenant_id: tenantId,
+              branch_id: DEMO_BRANCH_1_ID,
+              entry_no: `JRN-${String(entryCount).padStart(8, '0')}`,
+              entry_date: nowIso.slice(0, 10),
+              period_id: uid('f1000001', 1),
+              source_type: purposeCategory === 'REFUND' ? 'ADJUSTMENT' : 'EXPENSE',
+              source_id: payoutId,
+              description: `Daraja B2C ${commandId} to ${recipientName} (${phoneNumber})`,
+              status: 'POSTED',
+              reversed_by_entry_id: null,
+              created_by: currentSession?.user.id ?? DEMO_ADMIN_ID,
+              approved_by: null,
+              posted_at: nowIso,
+            });
+            tableRows('journal_lines').push(
+              {
+                id: nextId('f5000001'),
+                tenant_id: tenantId,
+                entry_id: journalId,
+                account_id: debitAccountId,
+                cost_centre_id: null,
+                debit: amountMajor,
+                credit: 0,
+                memo: `M-Pesa B2C disbursement: ${recipientName}`,
+                created_at: nowIso,
+              },
+              {
+                id: nextId('f5000001'),
+                tenant_id: tenantId,
+                entry_id: journalId,
+                account_id: uid('f2000001', 3),
+                cost_centre_id: null,
+                debit: 0,
+                credit: amountMajor,
+                memo: 'M-Pesa B2C utility outflow',
+                created_at: nowIso,
+              }
+            );
+
+            const payout: Row = {
+              id: payoutId,
+              tenant_id: tenantId,
+              branch_id: DEMO_BRANCH_1_ID,
+              actor_user_id: currentSession?.user.id ?? DEMO_ADMIN_ID,
+              command_id: commandId,
+              party_a: config.shortcode,
+              party_b: phoneNumber,
+              recipient_name: recipientName,
+              hakikisha_verified: Boolean(body.hakikishaVerified),
+              hakikisha_customer_name: body.hakikishaCustomerName
+                ? String(body.hakikishaCustomerName)
+                : null,
+              amount_cents: amountCents,
+              currency: 'KES',
+              originator_conversation_id: `B2C_${String(seq).padStart(8, '0')}`,
+              conversation_id: `AG_B2C_${String(seq).padStart(8, '0')}`,
+              transaction_id: `OB${String(seq).padStart(8, '0')}`,
+              remarks,
+              occasion: body.occasion ? String(body.occasion) : null,
+              purpose_category: purposeCategory,
+              status: 'SUCCEEDED',
+              result_code: '0',
+              result_desc: 'The service request is processed successfully.',
+              journal_entry_id: journalId,
+              idempotency_key: String(body.idempotencyKey ?? payoutId),
+              completed_at: nowIso,
+              created_at: nowIso,
+              updated_at: nowIso,
+            };
+            tableRows('daraja_b2c_payouts').unshift(payout);
+            return { data: { payout }, error: null };
+          }
+
+          if (action === 'tx_status') {
+            const txId = String(body.transactionId ?? '').trim().toUpperCase();
+            if (!/^[A-Z0-9_-]{6,40}$/.test(txId)) {
+              return {
+                data: null,
+                error: {
+                  message:
+                    'INVALID_TX_ID: M-Pesa TransactionID / Receipt must be 6–40 alphanumeric characters.',
+                },
+              };
+            }
+            const c2bMatch = tableRows('daraja_c2b_transactions').find(
+              (c) => c.tenant_id === tenantId && c.trans_id === txId
+            );
+            const stkMatch = tableRows('daraja_stk_requests').find(
+              (s) => s.tenant_id === tenantId && s.mpesa_receipt_number === txId
+            );
+            const b2cMatch = tableRows('daraja_b2c_payouts').find(
+              (p) => p.tenant_id === tenantId && p.transaction_id === txId
+            );
+            const resolvedAmt = c2bMatch
+              ? Number(c2bMatch.trans_amount)
+              : stkMatch
+                ? Number(stkMatch.amount_cents) / 100
+                : b2cMatch
+                  ? Number(b2cMatch.amount_cents) / 100
+                  : 2500;
+            const nowIso = new Date().toISOString();
+            const operation: Row = {
+              id: nextId('d9400001'),
+              tenant_id: tenantId,
+              branch_id: null,
+              actor_user_id: currentSession?.user.id ?? DEMO_ADMIN_ID,
+              operation_type: 'TX_STATUS',
+              target_transaction_id: txId,
+              target_msisdn: (c2bMatch?.msisdn as string | undefined) ?? null,
+              amount: resolvedAmt,
+              originator_conversation_id: `TX_${String(seq).padStart(8, '0')}`,
+              conversation_id: `AG_TX_${String(seq).padStart(8, '0')}`,
+              status: 'COMPLETED',
+              verified_customer_name: null,
+              carrier_name: 'Safaricom',
+              is_valid_msisdn: true,
+              result_code: '0',
+              result_desc: `Completed (${txId}) · Amount KES ${resolvedAmt.toFixed(2)} confirmed on M-Pesa statement.`,
+              remarks: String(body.remarks ?? 'Finance Audit'),
+              response_payload: {
+                TransactionID: txId,
+                TransactionStatus: 'Completed',
+                Amount: resolvedAmt,
+              },
+              journal_entry_id: null,
+              created_at: nowIso,
+              updated_at: nowIso,
+            };
+            tableRows('daraja_transaction_ops').unshift(operation);
+            return { data: { operation }, error: null };
+          }
+
+          if (action === 'reverse_tx') {
+            const txId = String(body.transactionId ?? '').trim().toUpperCase();
+            const amount = Number(body.amount ?? 0);
+            if (!/^[A-Z0-9_-]{6,40}$/.test(txId)) {
+              return {
+                data: null,
+                error: {
+                  message:
+                    'INVALID_TX_ID: M-Pesa TransactionID / Receipt must be 6–40 alphanumeric characters.',
+                },
+              };
+            }
+            if (!Number.isFinite(amount) || amount <= 0) {
+              return {
+                data: null,
+                error: { message: 'Reversal amount must be greater than zero.' },
+              };
+            }
+            const nowIso = new Date().toISOString();
+            const opId = nextId('d9400001');
+            const journalId = nextId('f4000001');
+            const entryCount = tableRows('journal_entries').length + 1;
+
+            tableRows('journal_entries').unshift({
+              id: journalId,
+              tenant_id: tenantId,
+              branch_id: DEMO_BRANCH_1_ID,
+              entry_no: `JRN-${String(entryCount).padStart(8, '0')}`,
+              entry_date: nowIso.slice(0, 10),
+              period_id: uid('f1000001', 1),
+              source_type: 'ADJUSTMENT',
+              source_id: opId,
+              description: `M-Pesa Reversal for receipt ${txId}`,
+              status: 'POSTED',
+              reversed_by_entry_id: null,
+              created_by: currentSession?.user.id ?? DEMO_ADMIN_ID,
+              approved_by: null,
+              posted_at: nowIso,
+            });
+            tableRows('journal_lines').push(
+              {
+                id: nextId('f5000001'),
+                tenant_id: tenantId,
+                entry_id: journalId,
+                account_id: uid('f2000001', 4),
+                cost_centre_id: null,
+                debit: amount,
+                credit: 0,
+                memo: 'M-Pesa reversal debit adjustment',
+                created_at: nowIso,
+              },
+              {
+                id: nextId('f5000001'),
+                tenant_id: tenantId,
+                entry_id: journalId,
+                account_id: uid('f2000001', 3),
+                cost_centre_id: null,
+                debit: 0,
+                credit: amount,
+                memo: 'M-Pesa clearing reduction from reversal',
+                created_at: nowIso,
+              }
+            );
+
+            tableRows('daraja_c2b_transactions').forEach((c) => {
+              if (c.tenant_id === tenantId && c.trans_id === txId) {
+                c.status = 'REVERSED';
+              }
+            });
+
+            const operation: Row = {
+              id: opId,
+              tenant_id: tenantId,
+              branch_id: null,
+              actor_user_id: currentSession?.user.id ?? DEMO_ADMIN_ID,
+              operation_type: 'REVERSAL',
+              target_transaction_id: txId,
+              target_msisdn: null,
+              amount,
+              originator_conversation_id: `REV_${String(seq).padStart(8, '0')}`,
+              conversation_id: `AG_REV_${String(seq).padStart(8, '0')}`,
+              status: 'COMPLETED',
+              verified_customer_name: null,
+              carrier_name: null,
+              is_valid_msisdn: null,
+              result_code: '0',
+              result_desc: `Reversal of KES ${amount.toFixed(2)} for ${txId} completed and posted to ledger.`,
+              remarks: String(body.remarks ?? 'Duplicate fee receipt reversal'),
+              response_payload: { TransactionID: txId, ReversedAmount: amount },
+              journal_entry_id: journalId,
+              created_at: nowIso,
+              updated_at: nowIso,
+            };
+            tableRows('daraja_transaction_ops').unshift(operation);
+            return { data: { operation }, error: null };
+          }
+
+          return { data: null, error: { message: 'Unsupported Daraja treasury action.' } };
+        }
+        if (fnName === 'stripe-connect') {
+          const action = String(body.action ?? 'status');
+          const tenantId = String(body.tenantId ?? activeTenantId ?? DEMO_TENANT_ID);
+          let acct = tableRows('stripe_connected_accounts').find((a) => a.tenant_id === tenantId);
+          if (action === 'provision' && !acct) {
+            acct = {
+              tenant_id: tenantId,
+              stripe_account_id: `acct_mock_${tenantId.slice(0, 8)}`,
+              onboarding_status: 'ACTIVE',
+              transfers_capability_status: 'active',
+              requirements_status: 'none',
+              payouts_enabled: true,
+              details_submitted: true,
+              platform_fee_bps: 150,
+              default_currency: 'KES',
+              country: String(body.country ?? 'US'),
+              last_synced_at: new Date().toISOString(),
+              created_at: NOW,
+              updated_at: NOW,
+            };
+            tableRows('stripe_connected_accounts').push(acct);
+          }
+          if (action === 'sync' && acct) {
+            acct.last_synced_at = new Date().toISOString();
+            acct.onboarding_status = 'ACTIVE';
+            acct.transfers_capability_status = 'active';
+          }
+          if (action === 'account_session') {
+            return {
+              data: {
+                clientSecret: 'accs_mock_secret_connect',
+                account: acct ?? null,
+                mockMode: true,
+              },
+              error: null,
+            };
+          }
+          if (action === 'refund') {
+            const ord = tableRows('stripe_payment_orders').find(
+              (o) => o.id === body.paymentOrderId
+            );
+            if (ord) ord.status = 'REFUNDED';
+            return { data: { refund: { id: `re_mock_${Date.now()}` } }, error: null };
+          }
+          return { data: { account: acct ?? null }, error: null };
+        }
+        if (fnName === 'stripe-portal') {
+          return {
+            data: {
+              url: `${typeof window !== 'undefined' ? window.location.origin : 'http://localhost:3000'}/organization?portal=mock`,
+              mockMode: true,
+            },
+            error: null,
+          };
+        }
         if (fnName === 'onboard-school') {
           const school = (body.school ?? {}) as Row;
           const branches = (body.branches ?? []) as Row[];
@@ -3688,6 +6677,7 @@ export function createMockSupabaseClient(): SupabaseClient {
               'timetable',
               'invoices',
               'finance',
+              'communications',
               'boarding',
               'audit',
             ],

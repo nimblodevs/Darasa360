@@ -157,8 +157,20 @@ function AssignmentEditor({
 }
 
 export default function UsersPage() {
-  const { profiles, roles, assignments, branches, tenant, schools, loading, isAdmin, branchName, refresh } =
-    useWorkspace();
+  const {
+    profiles,
+    roles,
+    assignments,
+    branches,
+    tenant,
+    schools,
+    loading,
+    isAdmin,
+    isPlatformAdmin,
+    switchSchool,
+    branchName,
+    refresh,
+  } = useWorkspace();
 
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive'>('all');
@@ -201,7 +213,7 @@ export default function UsersPage() {
         tenant_id: tenant?.id ?? 'default',
         name: 'Administrator',
         scope_level: 'TENANT' as const,
-        permissions: ['dashboard', 'organization', 'users', 'roles', 'curricula', 'grade_levels', 'calendar', 'classrooms', 'students', 'enrollments', 'cocurricular', 'library', 'timetable', 'invoices', 'finance', 'boarding', 'audit'] as ModuleKey[],
+        permissions: ['dashboard', 'organization', 'users', 'roles', 'curricula', 'grade_levels', 'calendar', 'classrooms', 'students', 'enrollments', 'cocurricular', 'library', 'timetable', 'invoices', 'finance', 'communications', 'boarding', 'audit'] as ModuleKey[],
         is_system: true,
         created_at: new Date().toISOString(),
       },
@@ -328,6 +340,9 @@ export default function UsersPage() {
     }));
     setSavingEdit(true);
     try {
+      if (isPlatformAdmin && tenant?.id !== tenantId && switchSchool) {
+        await switchSchool(tenantId);
+      }
       await updateProfile(editTarget.id, {
         first_name: firstName,
         last_name: lastName,

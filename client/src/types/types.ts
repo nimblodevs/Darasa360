@@ -3,7 +3,7 @@ export type ScopeLevel = 'TENANT' | 'BRANCH';
 export type GradingType = 'PERCENTAGE' | 'GPA' | 'RUBRIC';
 export type StudentStatus = 'APPLICANT' | 'ACTIVE' | 'TRANSFERRED' | 'GRADUATED' | 'WITHDRAWN';
 export type InvoiceStatus = 'DRAFT' | 'ISSUED' | 'PARTIALLY_PAID' | 'PAID' | 'OVERDUE' | 'VOID';
-export type FeePaymentMethod = 'CASH' | 'BANK' | 'MPESA' | 'UNSPECIFIED';
+export type FeePaymentMethod = 'CASH' | 'BANK' | 'MPESA' | 'STRIPE' | 'UNSPECIFIED';
 export type UserRole = 'user' | 'admin';
 export type SchoolType = 'STANDALONE' | 'MULTI_BRANCH';
 
@@ -23,6 +23,7 @@ export type ModuleKey =
   | 'timetable'
   | 'invoices'
   | 'finance'
+  | 'communications'
   | 'boarding'
   | 'audit';
 
@@ -294,6 +295,8 @@ export interface ActivityEvent {
   level: ActivityEventLevel;
   result: string;
   notes: string;
+  fee_amount?: number;
+  currency?: string | null;
 }
 
 export interface ActivityEventParticipant {
@@ -305,6 +308,8 @@ export interface ActivityEventParticipant {
   student_id: string;
   role: string;
   guardian_consent: boolean | null;
+  fee_paid?: boolean;
+  payment_order_id?: string | null;
 }
 
 export interface ActivityAchievement {
@@ -470,6 +475,7 @@ export type FinanceMappingKey =
   | 'FEE_CASH'
   | 'FEE_BANK'
   | 'FEE_MPESA'
+  | 'FEE_STRIPE'
   | 'FEE_UNSPECIFIED';
 export type JournalSourceType =
   | 'MANUAL'
@@ -674,7 +680,7 @@ export interface SchoolDirectoryEntry {
 }
 
 export type WalletTransactionType = 'CREDIT' | 'DEBIT';
-export type WalletCreditReason = 'CASH_TOPUP' | 'BURSARY' | 'CORRECTION' | 'OTHER';
+export type WalletCreditReason = 'CASH_TOPUP' | 'STRIPE_TOPUP' | 'MPESA_TOPUP' | 'BURSARY' | 'CORRECTION' | 'OTHER';
 export type WalletDebitReason = 'INVOICE_SETTLEMENT' | 'CORRECTION' | 'OTHER';
 export type WalletReasonCode = WalletCreditReason | WalletDebitReason;
 
@@ -1109,6 +1115,7 @@ export interface LibraryLoan {
   estimatedFine: number;
   fineAmount: number;
   finePaid: boolean;
+  finePaymentOrderId?: string | null;
   notes: string | null;
   issuedByName?: string | null;
   createdAt?: string;
@@ -1376,4 +1383,593 @@ export interface ParentChildTimetableResponse {
   entries: TimetableEntry[];
   stream: TimetableStreamOption | null;
   child: { id: string; fullName: string; admissionNumber: string } | null;
+}
+
+/* ------------------------------------------------------------------ */
+/* Stripe Payments, Connect v2 Payouts & Tenant SaaS Subscriptions     */
+/* ------------------------------------------------------------------ */
+
+export type StripeOnboardingStatus = 'NOT_STARTED' | 'IN_PROGRESS' | 'ACTION_REQUIRED' | 'ACTIVE';
+export type SubscriptionTier = 'CAMPUS_CORE' | 'MULTI_BRANCH_GROWTH' | 'INSTITUTIONAL_ENTERPRISE';
+export type BillingInterval = 'month' | 'year';
+export type SubscriptionStatus =
+  | 'TRIALING'
+  | 'ACTIVE'
+  | 'PAST_DUE'
+  | 'CANCELED'
+  | 'UNPAID'
+  | 'INCOMPLETE';
+export type StripePaymentPurpose =
+  | 'INVOICE'
+  | 'WALLET_TOPUP'
+  | 'ACTIVITY_EVENT'
+  | 'LIBRARY_FINE'
+  | 'TENANT_SUBSCRIPTION';
+export type StripePaymentOrderStatus =
+  | 'PENDING'
+  | 'PROCESSING'
+  | 'SUCCEEDED'
+  | 'FAILED'
+  | 'REFUNDED'
+  | 'DISPUTED'
+  | 'CANCELED';
+
+export interface StripeConnectedAccount {
+  tenant_id: string;
+  stripe_account_id: string;
+  onboarding_status: StripeOnboardingStatus;
+  transfers_capability_status: string;
+  requirements_status: string;
+  payouts_enabled: boolean;
+  details_submitted: boolean;
+  platform_fee_bps: number;
+  default_currency: string;
+  country: string;
+  last_synced_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface TenantSubscription {
+  id: string;
+  tenant_id: string;
+  tier: SubscriptionTier;
+  billing_interval: BillingInterval;
+  status: SubscriptionStatus;
+  stripe_customer_account_id: string | null;
+  stripe_subscription_id: string | null;
+  stripe_price_id: string | null;
+  current_period_start: string | null;
+  current_period_end: string | null;
+  cancel_at_period_end: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface StripePaymentOrder {
+  id: string;
+  tenant_id: string;
+  branch_id: string | null;
+  actor_user_id: string | null;
+  guardian_id: string | null;
+  student_id: string | null;
+  purpose: StripePaymentPurpose;
+  target_entity_id: string;
+  currency: string;
+  gross_amount_cents: number;
+  application_fee_cents: number;
+  status: StripePaymentOrderStatus;
+  stripe_checkout_session_id: string | null;
+  stripe_payment_intent_id: string | null;
+  stripe_charge_id: string | null;
+  stripe_transfer_id: string | null;
+  payment_method_type: string | null;
+  receipt_url: string | null;
+  failure_reason: string | null;
+  idempotency_key: string;
+  metadata: Record<string, unknown>;
+  fulfilled_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface StripeCheckoutSessionResponse {
+  clientSecret: string;
+  checkoutSessionId: string;
+  paymentOrder: StripePaymentOrder;
+  mockMode?: boolean;
+}
+
+export interface StripeConnectAccountSessionResponse {
+  clientSecret: string;
+  account: StripeConnectedAccount;
+  mockMode?: boolean;
+}
+
+/* ------------------------------------------------------------------ */
+/* Jenga API v3 M-Pesa STK / USSD Push                                */
+/* ------------------------------------------------------------------ */
+
+export type JengaTelco = 'Safaricom' | 'Airtel' | 'Equitel';
+export type JengaPushType = 'STK' | 'USSD';
+export type JengaPaymentStatus = 'PENDING' | 'ACKNOWLEDGED' | 'SUCCEEDED' | 'FAILED' | 'CANCELED';
+export type JengaPaymentPurpose = 'INVOICE' | 'WALLET_TOPUP' | 'ACTIVITY_EVENT' | 'LIBRARY_FINE';
+
+export interface JengaMerchantConfig {
+  tenant_id: string;
+  account_number: string;
+  account_name: string;
+  country_code: string;
+  default_telco: JengaTelco;
+  is_enabled: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface JengaConfigResponse {
+  config: JengaMerchantConfig | null;
+  liveGatewayConfigured: boolean;
+  mockMode?: boolean;
+}
+
+export interface JengaPaymentRequest {
+  id: string;
+  tenant_id: string;
+  branch_id: string | null;
+  actor_user_id: string | null;
+  guardian_id: string | null;
+  student_id: string | null;
+  purpose: JengaPaymentPurpose;
+  target_entity_id: string;
+  payment_ref: string;
+  mobile_number: string;
+  telco: JengaTelco;
+  push_type: JengaPushType;
+  currency: string;
+  amount_cents: number;
+  merchant_account_number: string;
+  status: JengaPaymentStatus;
+  jenga_transaction_id: string | null;
+  telco_reference: string | null;
+  debited_amount: number | null;
+  charge_amount: number | null;
+  failure_reason: string | null;
+  idempotency_key: string;
+  metadata: Record<string, unknown>;
+  fulfilled_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface JengaStkPushResponse {
+  paymentRequest: JengaPaymentRequest;
+  gatewayMessage?: string;
+  mockMode?: boolean;
+}
+
+/* ------------------------------------------------------------------ */
+/* Jenga API v3 PesaLink Transfers, EOD Statement & Tx Details Query  */
+/* ------------------------------------------------------------------ */
+
+export type JengaPesaLinkDestinationType = 'BANK' | 'MOBILE';
+export type JengaPesaLinkPurposeCategory =
+  | 'SUPPLIER_PAYOUT'
+  | 'REFUND'
+  | 'STAFF_REIMBURSEMENT'
+  | 'INTERNAL_SWEEP'
+  | 'OTHER';
+export type JengaPesaLinkStatus = 'PENDING' | 'SUCCEEDED' | 'FAILED';
+
+export interface JengaPesaLinkTransfer {
+  id: string;
+  tenant_id: string;
+  branch_id: string | null;
+  actor_user_id: string | null;
+  destination_type: JengaPesaLinkDestinationType;
+  source_account_number: string;
+  source_country_code: string;
+  source_name: string;
+  destination_name: string;
+  destination_bank_code: string;
+  destination_account_number: string | null;
+  destination_mobile_number: string | null;
+  destination_country_code: string;
+  currency: string;
+  amount_cents: number;
+  transfer_reference: string;
+  transfer_date: string;
+  description: string;
+  purpose_category: JengaPesaLinkPurposeCategory;
+  status: JengaPesaLinkStatus;
+  jenga_transaction_id: string | null;
+  gateway_message: string | null;
+  failure_reason: string | null;
+  journal_entry_id: string | null;
+  idempotency_key: string;
+  completed_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export type JengaReconciliationRunStatus = 'OPEN' | 'RECONCILED' | 'VARIANCE_FLAGGED';
+export type JengaReconciliationMatchStatus =
+  | 'MATCHED'
+  | 'UNMATCHED_STATEMENT'
+  | 'MISSING_IN_STATEMENT'
+  | 'AMOUNT_MISMATCH'
+  | 'MANUALLY_RESOLVED';
+
+export interface JengaReconciliationRun {
+  id: string;
+  tenant_id: string;
+  actor_user_id: string | null;
+  account_number: string;
+  country_code: string;
+  from_date: string;
+  to_date: string;
+  currency: string;
+  closing_balance: number | null;
+  statement_credits_total: number;
+  statement_debits_total: number;
+  total_statement_lines: number;
+  matched_count: number;
+  unmatched_statement_count: number;
+  missing_from_statement_count: number;
+  variance_amount: number;
+  status: JengaReconciliationRunStatus;
+  notes: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface JengaReconciliationItem {
+  id: string;
+  run_id: string;
+  tenant_id: string;
+  source: 'STATEMENT' | 'LEDGER_ONLY';
+  statement_reference: string | null;
+  serial: string | null;
+  posted_at: string | null;
+  transaction_date: string | null;
+  description: string;
+  direction: 'CREDIT' | 'DEBIT';
+  amount: number;
+  match_status: JengaReconciliationMatchStatus;
+  matched_entity_type: string | null;
+  matched_entity_id: string | null;
+  matched_reference: string | null;
+  ledger_amount: number | null;
+  resolution_note: string | null;
+  created_at: string;
+}
+
+export interface JengaReconciliationRunDetail {
+  run: JengaReconciliationRun;
+  items: JengaReconciliationItem[];
+}
+
+export interface JengaTransactionGatewayDetails {
+  state?: string;
+  stateCode?: number;
+  dateCreated?: string;
+  code?: number;
+  message?: string;
+  amount?: number | string;
+  charge?: number | string;
+  transactionReference?: string;
+  serviceName?: string;
+  biller?: string;
+}
+
+export interface JengaTransactionQueryResult {
+  reference: string;
+  gateway: JengaTransactionGatewayDetails;
+  matchedStkRequest: JengaPaymentRequest | null;
+  matchedPesaLinkTransfer: JengaPesaLinkTransfer | null;
+  matchedFeePayment: Pick<
+    FeePayment,
+    'id' | 'invoice_id' | 'amount' | 'method' | 'reference' | 'paid_at' | 'journal_entry_id'
+  > | null;
+  autoReconciled: boolean;
+  mockMode?: boolean;
+}
+
+/* ------------------------------------------------------------------ */
+/* Safaricom M-Pesa Daraja APIs (STK, C2B, B2C, Hakikisha, Query/Rev) */
+/* ------------------------------------------------------------------ */
+
+export type DarajaShortcodeType = 'PAYBILL' | 'TILL';
+export type DarajaC2BResponseType = 'Completed' | 'Cancelled';
+export type DarajaStkStatus = 'PENDING' | 'ACKNOWLEDGED' | 'SUCCEEDED' | 'FAILED' | 'CANCELED';
+export type DarajaPaymentPurpose = 'INVOICE' | 'WALLET_TOPUP' | 'ACTIVITY_EVENT' | 'LIBRARY_FINE';
+export type DarajaC2BStatus = 'VALIDATED' | 'REJECTED' | 'CONFIRMED' | 'REVERSED';
+export type DarajaC2BValidationStatus = 'ACCEPTED' | 'REJECTED' | 'NOT_APPLICABLE';
+export type DarajaB2CCommandId = 'BusinessPayment' | 'SalaryPayment' | 'PromotionPayment';
+export type DarajaB2CPurposeCategory =
+  | 'SUPPLIER_PAYOUT'
+  | 'REFUND'
+  | 'STAFF_REIMBURSEMENT'
+  | 'BURSARY'
+  | 'OTHER';
+export type DarajaB2CStatus = 'PENDING' | 'ACKNOWLEDGED' | 'SUCCEEDED' | 'FAILED' | 'TIMEOUT';
+export type DarajaOperationType =
+  | 'TX_STATUS'
+  | 'REVERSAL'
+  | 'B2C_HAKIKISHA'
+  | 'MOBILE_VALIDATION';
+export type DarajaOperationStatus = 'PENDING' | 'COMPLETED' | 'FAILED' | 'TIMEOUT';
+
+export interface DarajaMerchantConfig {
+  tenant_id: string;
+  shortcode: string;
+  shortcode_type: DarajaShortcodeType;
+  account_name: string;
+  c2b_hakikisha_enabled: boolean;
+  b2c_hakikisha_enabled: boolean;
+  c2b_response_type: DarajaC2BResponseType;
+  c2b_registered_at: string | null;
+  is_enabled: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DarajaConfigResponse {
+  config: DarajaMerchantConfig | null;
+  liveGatewayConfigured: boolean;
+  initiatorConfigured?: boolean;
+  mockMode?: boolean;
+}
+
+export interface DarajaStkRequest {
+  id: string;
+  tenant_id: string;
+  branch_id: string | null;
+  actor_user_id: string | null;
+  guardian_id: string | null;
+  student_id: string | null;
+  purpose: DarajaPaymentPurpose;
+  target_entity_id: string;
+  shortcode: string;
+  phone_number: string;
+  account_reference: string;
+  transaction_desc: string;
+  currency: string;
+  amount_cents: number;
+  merchant_request_id: string | null;
+  checkout_request_id: string | null;
+  mpesa_receipt_number: string | null;
+  result_code: string | null;
+  result_desc: string | null;
+  status: DarajaStkStatus;
+  idempotency_key: string;
+  metadata: Record<string, unknown>;
+  fulfilled_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DarajaStkPushResponse {
+  stkRequest: DarajaStkRequest;
+  gatewayMessage?: string;
+  mockMode?: boolean;
+}
+
+export interface DarajaStkQueryResponse {
+  stkRequest: DarajaStkRequest;
+  gateway?: Record<string, unknown>;
+  recovered: boolean;
+  mockMode?: boolean;
+}
+
+export interface DarajaC2BTransaction {
+  id: string;
+  tenant_id: string;
+  branch_id: string | null;
+  trans_id: string;
+  transaction_type: string;
+  trans_time: string;
+  trans_amount: number;
+  shortcode: string;
+  bill_ref_number: string;
+  msisdn: string;
+  payer_first_name: string | null;
+  payer_middle_name: string | null;
+  payer_last_name: string | null;
+  validation_status: DarajaC2BValidationStatus;
+  validation_code: string | null;
+  validation_reason: string | null;
+  matched_student_id: string | null;
+  matched_invoice_id: string | null;
+  fee_payment_id: string | null;
+  journal_entry_id: string | null;
+  status: DarajaC2BStatus;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DarajaB2CPayout {
+  id: string;
+  tenant_id: string;
+  branch_id: string | null;
+  actor_user_id: string | null;
+  command_id: DarajaB2CCommandId;
+  party_a: string;
+  party_b: string;
+  recipient_name: string;
+  hakikisha_verified: boolean;
+  hakikisha_customer_name: string | null;
+  amount_cents: number;
+  currency: string;
+  originator_conversation_id: string;
+  conversation_id: string | null;
+  transaction_id: string | null;
+  remarks: string;
+  occasion: string | null;
+  purpose_category: DarajaB2CPurposeCategory;
+  status: DarajaB2CStatus;
+  result_code: string | null;
+  result_desc: string | null;
+  journal_entry_id: string | null;
+  idempotency_key: string;
+  completed_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DarajaTransactionOp {
+  id: string;
+  tenant_id: string;
+  branch_id: string | null;
+  actor_user_id: string | null;
+  operation_type: DarajaOperationType;
+  target_transaction_id: string | null;
+  target_msisdn: string | null;
+  amount: number | null;
+  originator_conversation_id: string | null;
+  conversation_id: string | null;
+  status: DarajaOperationStatus;
+  verified_customer_name: string | null;
+  carrier_name: string | null;
+  is_valid_msisdn: boolean | null;
+  result_code: string | null;
+  result_desc: string | null;
+  remarks: string | null;
+  response_payload: Record<string, unknown>;
+  journal_entry_id: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DarajaTreasuryState {
+  c2bTransactions: DarajaC2BTransaction[];
+  b2cPayouts: DarajaB2CPayout[];
+  transactionOps: DarajaTransactionOp[];
+  stkRequests: DarajaStkRequest[];
+}
+
+export interface DarajaMobileValidationResult {
+  operation: DarajaTransactionOp;
+  validation: {
+    isValid: boolean;
+    normalizedMsisdn: string;
+    carrierName: string;
+    kycSupported: boolean;
+    kycMatched: boolean | null;
+    message: string;
+  };
+}
+
+export type BrilioSendPath = 'direct' | 'file_upload' | 'group';
+export type BrilioSmsType = 'transactional' | 'promotional';
+export type BrilioAudienceSource =
+  | 'ALL_GUARDIANS'
+  | 'CLASSROOM'
+  | 'GRADE_LEVEL'
+  | 'OVERDUE_FEES'
+  | 'CUSTOM_NUMBERS'
+  | 'CSV_UPLOAD'
+  | 'CONTACT_GROUP';
+export type BrilioCampaignStatus =
+  | 'QUEUED'
+  | 'SENT'
+  | 'SCHEDULED'
+  | 'PARTIAL'
+  | 'FAILED'
+  | 'SIMULATED';
+export type BrilioRecipientStatus = 'SENT' | 'SCHEDULED' | 'FAILED' | 'SIMULATED';
+
+export interface BrilioContactGroup {
+  id: string;
+  name: string;
+  description?: string;
+}
+
+export interface BrilioSmsConfig {
+  id: string;
+  tenant_id: string;
+  sender_id: string;
+  default_sms_type: BrilioSmsType;
+  saved_contact_groups: BrilioContactGroup[];
+  is_enabled: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface BrilioSmsConfigResponse {
+  config: BrilioSmsConfig | null;
+  liveGatewayConfigured: boolean;
+  defaultSenderId: string;
+}
+
+export interface BrilioResolvedRecipient {
+  phoneNumber: string;
+  recipientName: string | null;
+  guardianId: string | null;
+  studentId: string | null;
+}
+
+export interface BrilioSmsCampaign {
+  id: string;
+  tenant_id: string;
+  branch_id: string | null;
+  actor_user_id: string | null;
+  campaign_name: string | null;
+  audience_source: BrilioAudienceSource;
+  send_path: BrilioSendPath;
+  sms_type: BrilioSmsType;
+  sender_id: string;
+  message: string;
+  contact_group_id: string | null;
+  scheduled: boolean;
+  scheduled_date: string | null;
+  scheduled_time: string | null;
+  total_recipients: number;
+  batch_count: number;
+  batch_ids: number[];
+  transaction_ids: string[];
+  cost_kes: number;
+  status: BrilioCampaignStatus;
+  provider_mode: 'LIVE' | 'SIMULATION';
+  error_message: string | null;
+  metadata: Record<string, unknown>;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface BrilioSmsRecipientLog {
+  id: string;
+  tenant_id: string;
+  campaign_id: string;
+  guardian_id: string | null;
+  student_id: string | null;
+  recipient_name: string | null;
+  phone_number: string;
+  batch_index: number;
+  brilio_batch_id: number | null;
+  brilio_transaction_id: string | null;
+  status: BrilioRecipientStatus;
+  error_message: string | null;
+  created_at: string;
+}
+
+export interface BrilioSmsStateResponse {
+  config: BrilioSmsConfig | null;
+  campaigns: BrilioSmsCampaign[];
+  recipients: BrilioSmsRecipientLog[];
+  liveGatewayConfigured: boolean;
+  defaultSenderId: string;
+}
+
+export interface BrilioAudienceResolutionResponse {
+  totalRecipients: number;
+  skippedInvalidCount: number;
+  recipients: BrilioResolvedRecipient[];
+}
+
+export interface BrilioSendBulkResponse {
+  campaign: BrilioSmsCampaign;
+  batchIds: number[];
+  transactionIds: string[];
+  totalRecipients: number;
+  costKes: string;
 }

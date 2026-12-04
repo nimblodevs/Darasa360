@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   AlertTriangle,
   Ban,
   Banknote,
+  CreditCard,
   Eye,
+  MessageSquareText,
   Plus,
   Receipt,
   Search,
@@ -59,6 +62,8 @@ import {
   outstanding,
 } from '@/lib/format';
 import { ALL_BRANCHES, inScope, useWorkspace } from '@/contexts/WorkspaceContext';
+import { useAuth } from '@/contexts/AuthContext';
+import { StripeCheckoutDialog } from '@/components/payments/StripeCheckoutDialog';
 import type { FeePaymentMethod, Invoice, InvoiceStatus, Student } from '@/types/types';
 
 const STATUS_OPTIONS: InvoiceStatus[] = [
@@ -130,6 +135,7 @@ function SummaryCard({
 }
 
 export default function InvoicesPage() {
+  const { profile } = useAuth();
   const { tenant, currentBranchId, scopedBranches, branchName } = useWorkspace();
 
   const [invoices, setInvoices] = useState<Invoice[]>([]);
@@ -159,6 +165,7 @@ export default function InvoicesPage() {
   const [voiding, setVoiding] = useState(false);
 
   const [detailTarget, setDetailTarget] = useState<Invoice | null>(null);
+  const [onlinePayTarget, setOnlinePayTarget] = useState<Invoice | null>(null);
   const [statusBusyId, setStatusBusyId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -480,6 +487,12 @@ export default function InvoicesPage() {
         )}.`}
         actions={
           <>
+            <Button variant="outline" size="sm" asChild>
+              <Link to="/communications/sms?audience=OVERDUE_FEES">
+                <MessageSquareText className="h-4 w-4" />
+                Fee Reminder SMS
+              </Link>
+            </Button>
             <ExportButton
               filename="invoices"
               sheetName="Invoices"
@@ -693,6 +706,17 @@ export default function InvoicesPage() {
                                   onClick={() => setDetailTarget(invoice)}
                                 >
                                   <Eye className="h-4 w-4" />
+                                </Button>
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  className="h-8 w-8 text-primary hover:text-primary"
+                                  title="Pay online with Stripe & Link"
+                                  aria-label={`Pay online for ${invoice.invoice_number}`}
+                                  disabled={!canPay}
+                                  onClick={() => setOnlinePayTarget(invoice)}
+                                >
+                                  <CreditCard className="h-4 w-4" />
                                 </Button>
                                 <Button
                                   variant="ghost"
@@ -1086,6 +1110,23 @@ export default function InvoicesPage() {
                   Close
                 </Button>
                 <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={
+                    liveDetailTarget.status === 'VOID' ||
+                    liveDetailTarget.status === 'PAID' ||
+                    balanceOf(liveDetailTarget) <= 0
+                  }
+                  onClick={() => {
+                    const target = liveDetailTarget;
+                    setDetailTarget(null);
+                    setOnlinePayTarget(target);
+                  }}
+                >
+                  <CreditCard className="h-4 w-4" />
+                  Pay online
+                </Button>
+                <Button
                   size="sm"
                   disabled={
                     liveDetailTarget.status === 'VOID' ||
@@ -1105,6 +1146,29 @@ export default function InvoicesPage() {
           ) : null}
         </DialogContent>
       </Dialog>
+
+      {onlinePayTarget && tenant ? (
+        <StripeCheckoutDialog
+          open={Boolean(onlinePayTarget)}
+          onOpenChange={(open) => {
+            if (!open) setOnlinePayTarget(null);
+          }}
+          tenantId={tenant.id}
+          purpose="INVOICE"
+          invoiceId={onlinePayTarget.id}
+          amountCents={Math.round(balanceOf(onlinePayTarget) * 100)}
+          email={profile?.email ?? undefined}
+          title={`Pay ${onlinePayTarget.invoice_number}`}
+          description={`Settle outstanding tuition balance for ${
+            studentMap.get(onlinePayTarget.student_id)
+              ? `${studentMap.get(onlinePayTarget.student_id)!.first_name} ${studentMap.get(onlinePayTarget.student_id)!.last_name}`
+              : 'student'
+          } via Link or card.`}
+          onSuccess={() => {
+            void load();
+          }}
+        />
+      ) : null}
     </div>
   );
 }

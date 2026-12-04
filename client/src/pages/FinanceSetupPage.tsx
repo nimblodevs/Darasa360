@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Building2, CalendarRange, Coins, GitFork, Layers } from 'lucide-react';
 import { EmptyState, LoadingBlock } from '@/components/common/EmptyState';
 import { PageHeader } from '@/components/common/PageHeader';
@@ -10,6 +11,9 @@ import {
   FinanceErrorCard,
   FinanceSummaryCard,
 } from '@/components/finance/FinanceShared';
+import { ConnectPayoutsPanel } from '@/components/payments/ConnectPayoutsPanel';
+import { DarajaTreasuryPanel } from '@/components/payments/DarajaTreasuryPanel';
+import { JengaConfigPanel } from '@/components/payments/JengaConfigPanel';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { inScope, useWorkspace } from '@/contexts/WorkspaceContext';
@@ -34,7 +38,8 @@ import type {
 } from '@/types/types';
 
 export default function FinanceSetupPage() {
-  const { can, currentBranchId, branchName } = useWorkspace();
+  const [searchParams] = useSearchParams();
+  const { tenant, can, currentBranchId, branchName } = useWorkspace();
   const hasAccess = can('finance');
 
   const [settings, setSettings] = useState<FinanceSettings | null>(null);
@@ -46,7 +51,16 @@ export default function FinanceSetupPage() {
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [loading, setLoading] = useState(hasAccess);
   const [error, setError] = useState<string | null>(null);
-  const [tab, setTab] = useState<'periods' | 'cost-centres' | 'mappings'>('periods');
+  const [tab, setTab] = useState<'periods' | 'cost-centres' | 'mappings' | 'payouts' | 'jenga' | 'daraja'>(() => {
+    const requested = searchParams.get('tab');
+    return requested === 'payouts' ||
+      requested === 'jenga' ||
+      requested === 'daraja' ||
+      requested === 'cost-centres' ||
+      requested === 'mappings'
+      ? requested
+      : 'periods';
+  });
 
   const fetchAll = useCallback(async () => {
     const [
@@ -199,13 +213,18 @@ export default function FinanceSetupPage() {
 
           <Tabs
             value={tab}
-            onValueChange={(value) => setTab(value as 'periods' | 'cost-centres' | 'mappings')}
+            onValueChange={(value) =>
+              setTab(value as 'periods' | 'cost-centres' | 'mappings' | 'payouts' | 'jenga' | 'daraja')
+            }
             className="space-y-4"
           >
-            <TabsList>
+            <TabsList className="flex-wrap">
               <TabsTrigger value="periods">Fiscal years &amp; periods</TabsTrigger>
               <TabsTrigger value="cost-centres">Cost centres</TabsTrigger>
               <TabsTrigger value="mappings">Account mappings</TabsTrigger>
+              <TabsTrigger value="payouts">Payouts &amp; Stripe Connect</TabsTrigger>
+              <TabsTrigger value="jenga">M-Pesa (Jenga)</TabsTrigger>
+              <TabsTrigger value="daraja">Safaricom (Daraja)</TabsTrigger>
             </TabsList>
 
             <TabsContent value="periods" className="space-y-4">
@@ -470,6 +489,15 @@ export default function FinanceSetupPage() {
                   </CardContent>
                 </Card>
               )}
+            </TabsContent>
+            <TabsContent value="payouts">
+              {tenant ? <ConnectPayoutsPanel tenantId={tenant.id} /> : null}
+            </TabsContent>
+            <TabsContent value="jenga">
+              {tenant ? <JengaConfigPanel tenantId={tenant.id} /> : null}
+            </TabsContent>
+            <TabsContent value="daraja">
+              {tenant ? <DarajaTreasuryPanel tenantId={tenant.id} /> : null}
             </TabsContent>
           </Tabs>
         </>

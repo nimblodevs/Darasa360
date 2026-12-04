@@ -114,13 +114,15 @@ export default function CalendarPage() {
   const canManageCalendar =
     isAdmin || isPlatformAdmin || (typeof canAction === 'function' ? canAction('calendar', 'add') : true);
 
+  const tenantId = tenant?.id;
+
   const load = useCallback(async () => {
     setLoading(true);
     setLoadError(null);
     try {
       const fetchEvents =
         typeof api.fetchSchoolCalendarEvents === 'function'
-          ? api.fetchSchoolCalendarEvents(tenant?.id)
+          ? api.fetchSchoolCalendarEvents(tenantId)
           : Promise.resolve([]);
       const [nextYears, nextTerms, nextEnrollments, nextEvents] = await Promise.all([
         fetchAcademicYears(),
@@ -137,7 +139,7 @@ export default function CalendarPage() {
     } finally {
       setLoading(false);
     }
-  }, [tenant?.id]);
+  }, [tenantId]);
 
   useEffect(() => {
     void load();

@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { Building2, Coins, Globe2, Pencil, Plus, Power, RotateCcw, Save, School } from 'lucide-react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { ArrowRight, Building2, Coins, Globe2, Pencil, Plus, Power, RotateCcw, Save, School } from 'lucide-react';
 import { toast } from 'sonner';
 import { PageHeader } from '@/components/common/PageHeader';
 import { EmptyState, LoadingBlock } from '@/components/common/EmptyState';
@@ -30,6 +30,8 @@ import { Switch } from '@/components/ui/switch';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { createBranch, logAudit, updateBranch, updateTenant } from '@/lib/api';
 import { formatDate, TENANT_STATUS_LABEL } from '@/lib/format';
+import { TenantSubscriptionPanel } from '@/components/payments/TenantSubscriptionPanel';
+import { useAuth } from '@/contexts/AuthContext';
 import { useWorkspace } from '@/contexts/WorkspaceContext';
 import type { Branch, Tenant, TenantStatus } from '@/types/types';
 
@@ -203,7 +205,16 @@ function TenantIdentityCard({
 }
 
 export default function OrganizationPage() {
+  const [searchParams] = useSearchParams();
+  const { profile } = useAuth();
   const { tenant, branches, loading, refresh, isPlatformAdmin } = useWorkspace();
+  const [activeTab, setActiveTab] = useState(() =>
+    searchParams.get('tab') === 'billing'
+      ? 'billing'
+      : searchParams.get('tab') === 'branches'
+        ? 'branches'
+        : 'profile'
+  );
 
   const [branchDialogOpen, setBranchDialogOpen] = useState(false);
   const [editingBranch, setEditingBranch] = useState<Branch | null>(null);
@@ -387,7 +398,7 @@ export default function OrganizationPage() {
         }
       />
 
-      <Tabs defaultValue="profile" className="space-y-4">
+      <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
         <TabsList className="h-9 rounded-sm border border-border bg-muted/60 p-1">
           <TabsTrigger
             value="profile"
@@ -400,6 +411,12 @@ export default function OrganizationPage() {
             className="rounded-sm px-4 text-xs uppercase tracking-[0.16em]"
           >
             Branches
+          </TabsTrigger>
+          <TabsTrigger
+            value="billing"
+            className="rounded-sm px-4 text-xs uppercase tracking-[0.16em]"
+          >
+            Plan &amp; Billing
           </TabsTrigger>
         </TabsList>
 
@@ -630,6 +647,27 @@ export default function OrganizationPage() {
               )}
             </CardContent>
           </Card>
+        </TabsContent>
+
+        <TabsContent value="billing" className="mt-0 space-y-4">
+          <Card className="paper-surface">
+            <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <p className="text-sm font-medium text-foreground">School fee payouts (Stripe Connect)</p>
+                <p className="text-xs text-muted-foreground">
+                  Manage connected school bank payouts and destination charge refunds in Finance Setup.
+                </p>
+              </div>
+              <Button variant="outline" size="sm" asChild>
+                <Link to="/finance/setup?tab=payouts">
+                  Payout settings
+                  <ArrowRight className="ml-1 h-4 w-4" />
+                </Link>
+              </Button>
+            </CardContent>
+          </Card>
+
+          <TenantSubscriptionPanel tenantId={tenant.id} email={profile?.email ?? undefined} />
         </TabsContent>
       </Tabs>
 

@@ -11,6 +11,7 @@ import {
   KeyRound,
   Landmark,
   LayoutDashboard,
+  MessageSquareText,
   Receipt,
   Scale,
   School,
@@ -34,6 +35,7 @@ interface NavItem {
   label: string;
   to: string;
   module?: ModuleKey;
+  anyModule?: ModuleKey[];
   walletPermission?: WalletPermission;
   parPermission?: GuardianPermission;
   icon: typeof LayoutDashboard;
@@ -147,6 +149,17 @@ const NAV_GROUPS: NavGroup[] = [
     items: [{ label: 'Hostels & beds', to: '/boarding', module: 'boarding', icon: Building2 }],
   },
   {
+    label: 'Communications',
+    items: [
+      {
+        label: 'Bulk SMS',
+        to: '/communications/sms',
+        anyModule: ['communications', 'organization', 'students', 'invoices', 'finance'],
+        icon: MessageSquareText,
+      },
+    ],
+  },
+  {
     label: 'System',
     items: [{ label: 'Audit Logs', to: '/audit-logs', module: 'audit', icon: ScrollText }],
   },
@@ -227,6 +240,9 @@ function NavList({
                     item.parPermission
                   );
               if (!allowed) return false;
+            }
+            if (item.anyModule && !item.anyModule.some((mod) => can(mod))) {
+              return false;
             }
             if (item.module) {
               if (!can(item.module)) return false;

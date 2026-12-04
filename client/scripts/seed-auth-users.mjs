@@ -4,10 +4,12 @@ import { resolve } from 'node:path';
 import process from 'node:process';
 import { createClient } from '@supabase/supabase-js';
 
-try {
-  process.loadEnvFile(resolve(process.cwd(), '.env'));
-} catch (error) {
-  if (error.code !== 'ENOENT') throw error;
+for (const envFile of ['.env', '.env.local']) {
+  try {
+    process.loadEnvFile(resolve(process.cwd(), envFile));
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  }
 }
 
 const schools = [
@@ -24,7 +26,14 @@ const schools = [
 ];
 
 const platformAdminEmail = process.env.PLATFORM_ADMIN_EMAIL?.trim().toLowerCase();
+const platformAdminPassword = process.env.PLATFORM_ADMIN_PASSWORD?.trim() || null;
 const platformOnly = process.argv.includes('--platform-only');
+const promotePlatformAdmin =
+  process.argv.includes('--promote-platform-admin') ||
+  process.env.PLATFORM_ADMIN_PROMOTE === 'true';
+const syncPlatformAdmin =
+  process.argv.includes('--sync-platform-admin') ||
+  process.env.PLATFORM_ADMIN_SYNC === 'true';
 const platformAdmin = platformAdminEmail
   ? {
       email: platformAdminEmail,
@@ -35,6 +44,9 @@ const platformAdmin = platformAdminEmail
 
 if (platformAdmin && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(platformAdmin.email)) {
   throw new Error('PLATFORM_ADMIN_EMAIL must be a valid email address.');
+}
+if (platformAdminPassword && platformAdminPassword.length < 8) {
+  throw new Error('PLATFORM_ADMIN_PASSWORD must be at least 8 characters long.');
 }
 if (platformAdmin && schools.some((school) => school.email === platformAdmin.email)) {
   throw new Error('The platform admin email must be different from the school admin emails.');
@@ -93,11 +105,16 @@ if (platformAdmin && usersByEmail.has(platformAdmin.email)) {
     .maybeSingle();
   if (error) throw new Error(`Could not check the platform admin profile: ${error.message}`);
   if (!profile?.is_platform_admin) {
-    if (credentials[platformAdmin.email]?.status !== 'created_pending_profile') {
+    if (
+      !promotePlatformAdmin &&
+      credentials[platformAdmin.email]?.status !== 'created_pending_profile'
+    ) {
       throw new Error(
-        `Auth user ${platformAdmin.email} already exists and is not a platform admin; refusing to elevate it.`
+        `Auth user ${platformAdmin.email} already exists and is not a platform admin; rerun with --promote-platform-admin (or PLATFORM_ADMIN_PROMOTE=true) to grant super admin access.`
       );
     }
+    retryPlatformAdminProfile = true;
+  } else if (syncPlatformAdmin || platformAdminPassword) {
     retryPlatformAdminProfile = true;
   }
 }
@@ -114,9 +131,9 @@ for (const school of toCreate) {
 }
 
 const createPlatformAdmin = Boolean(platformAdmin && !usersByEmail.has(platformAdmin.email));
-if (createPlatformAdmin && !credentials[platformAdmin.email]) {
+if (createPlatformAdmin && (!credentials[platformAdmin.email] || platformAdminPassword)) {
   credentials[platformAdmin.email] = {
-    password: randomBytes(24).toString('hex'),
+    password: platformAdminPassword ?? randomBytes(24).toString('hex'),
     status: 'pending',
   };
 }
@@ -165,6 +182,24 @@ if (createPlatformAdmin || retryPlatformAdminProfile) {
     await writeFile(credentialsPath, `${JSON.stringify(credentials, null, 2)}\n`, { mode: 0o600 });
   } else {
     platformAdminUserId = usersByEmail.get(platformAdmin.email).id;
+    if (platformAdminPassword) {
+      const { error: pwdError } = await supabase.auth.admin.updateUserById(platformAdminUserId, {
+        password: platformAdminPassword,
+        email_confirm: true,
+        user_metadata: {
+          first_name: platformAdmin.firstName,
+          last_name: platformAdmin.lastName,
+        },
+      });
+      if (pwdError) {
+        throw new Error(`Could not update password for ${platformAdmin.email}: ${pwdError.message}`);
+      }
+      credentials[platformAdmin.email] = {
+        password: platformAdminPassword,
+        status: 'updated',
+      };
+      await writeFile(credentialsPath, `${JSON.stringify(credentials, null, 2)}\n`, { mode: 0o600 });
+    }
   }
 
   const { error: profileError } = await supabase
@@ -183,13 +218,20 @@ if (createPlatformAdmin || retryPlatformAdminProfile) {
     );
   }
 
-  credentials[platformAdmin.email].status = 'created';
+  credentials[platformAdmin.email] = {
+    ...(credentials[platformAdmin.email] ?? {}),
+    status: createPlatformAdmin ? 'created' : 'synced',
+  };
   await writeFile(credentialsPath, `${JSON.stringify(credentials, null, 2)}\n`, { mode: 0o600 });
-  console.log(`Created confirmed platform admin: ${platformAdmin.email}`);
+  console.log(
+    createPlatformAdmin
+      ? `Created confirmed platform admin: ${platformAdmin.email}`
+      : `Synced platform super admin profile: ${platformAdmin.email}`
+  );
 } else if (platformAdmin) {
   console.log(`Already a platform admin; leaving account unchanged: ${platformAdmin.email}`);
 }
 
-if (toCreate.length > 0 || createPlatformAdmin) {
-  console.log(`New-account credentials are stored locally in ${credentialsPath}. Keep that file private.`);
+if (toCreate.length > 0 || createPlatformAdmin || (platformAdminPassword && retryPlatformAdminProfile)) {
+  console.log(`Credentials are stored locally in ${credentialsPath}. Keep that file private.`);
 }

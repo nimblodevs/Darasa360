@@ -75,6 +75,24 @@ export function initGlobalFormShake(): void {
     },
     true
   );
+
+  document.addEventListener(
+    'submit',
+    (event) => {
+      const form = event.target;
+      if (!(form instanceof HTMLFormElement)) return;
+      setTimeout(() => {
+        if (!form.isConnected) return;
+        const hasError = form.querySelector(
+          '[aria-invalid="true"], [data-error="true"], [data-slot="form-message"], [role="alert"]'
+        );
+        if (hasError) {
+          triggerFormShake(form);
+        }
+      }, 0);
+    },
+    true
+  );
 }
 
 if (typeof document !== 'undefined') {

@@ -5,7 +5,9 @@ import type {
   InvoiceStatus,
   JournalSourceType,
   RelationshipType,
+  StripePaymentOrderStatus,
   StudentStatus,
+  SubscriptionTier,
   TenantStatus,
 } from '@/types/types';
 
@@ -132,6 +134,7 @@ export const FEE_PAYMENT_METHOD_LABEL: Record<FeePaymentMethod, string> = {
   CASH: 'Cash',
   BANK: 'Bank Transfer',
   MPESA: 'M-Pesa',
+  STRIPE: 'Stripe & Link',
   UNSPECIFIED: 'Unspecified',
 };
 
@@ -149,7 +152,24 @@ export const FINANCE_MAPPING_LABEL: Record<FinanceMappingKey, string> = {
   FEE_CASH: 'Cash receipts',
   FEE_BANK: 'Bank receipts',
   FEE_MPESA: 'M-Pesa receipts',
+  FEE_STRIPE: 'Stripe clearing',
   FEE_UNSPECIFIED: 'Unclassified receipts',
+};
+
+export const SUBSCRIPTION_TIER_LABEL: Record<SubscriptionTier, string> = {
+  CAMPUS_CORE: 'Campus Core',
+  MULTI_BRANCH_GROWTH: 'Multi-Branch Growth',
+  INSTITUTIONAL_ENTERPRISE: 'Institutional Enterprise',
+};
+
+export const STRIPE_ORDER_STATUS_LABEL: Record<StripePaymentOrderStatus, string> = {
+  PENDING: 'Pending',
+  PROCESSING: 'Processing',
+  SUCCEEDED: 'Paid',
+  FAILED: 'Failed',
+  REFUNDED: 'Refunded',
+  DISPUTED: 'Disputed',
+  CANCELED: 'Canceled',
 };
 
 export const JOURNAL_SOURCE_LABEL: Record<JournalSourceType, string> = {
@@ -197,6 +217,7 @@ export const MODULE_LABEL: Record<string, string> = {
   timetable: 'Timetable',
   invoices: 'Invoices',
   finance: 'Finance',
+  communications: 'Bulk SMS',
   boarding: 'Boarding',
   audit: 'Audit Logs',
 };

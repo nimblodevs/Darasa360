@@ -60,11 +60,22 @@ function getGrantedModules(perms: (ModuleKey | string)[] | undefined): ModuleKey
 }
 
 export default function RolesPage() {
-  const { roles, assignments, tenant, schools, loading, isAdmin, refresh } = useWorkspace();
+  const {
+    roles,
+    assignments,
+    tenant,
+    schools,
+    loading,
+    isAdmin,
+    isPlatformAdmin,
+    switchSchool,
+    refresh,
+  } = useWorkspace();
 
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingRole, setEditingRole] = useState<Role | null>(null);
   const [form, setForm] = useState<RoleForm>(EMPTY_ROLE);
+  const [targetTenantId, setTargetTenantId] = useState('');
   const [saving, setSaving] = useState(false);
 
   const [deleteTarget, setDeleteTarget] = useState<Role | null>(null);
@@ -92,6 +103,7 @@ export default function RolesPage() {
   function openCreate() {
     setEditingRole(null);
     setForm(EMPTY_ROLE);
+    setTargetTenantId(tenant?.id ?? schools[0]?.school_id ?? '');
     setDialogOpen(true);
   }
 
@@ -162,8 +174,18 @@ export default function RolesPage() {
         });
         toast.success('Role updated.');
       } else {
-        const tenantId = tenant?.id ?? schools[0]?.school_id;
-        if (!tenantId) throw new Error('Tenant record is unavailable. Please select a school first.');
+        const tenantId =
+          tenant?.id ?? (isPlatformAdmin ? targetTenantId || schools[0]?.school_id : undefined);
+        if (!tenantId) {
+          throw new Error(
+            isPlatformAdmin
+              ? 'Select or onboard a school before creating a role.'
+              : 'Tenant record is unavailable. Please select a school first.'
+          );
+        }
+        if (isPlatformAdmin && tenant?.id !== tenantId && switchSchool) {
+          await switchSchool(tenantId);
+        }
         const id = crypto.randomUUID();
         const payload = {
           id,
@@ -436,6 +458,24 @@ export default function RolesPage() {
                 : 'Name the role, choose its scope and tick the modules it may reach.'}
             </DialogDescription>
           </DialogHeader>
+
+          {!editingRole && isPlatformAdmin && !tenant && schools.length > 0 ? (
+            <div className="space-y-1.5">
+              <Label htmlFor="role-school">School</Label>
+              <Select value={targetTenantId} onValueChange={setTargetTenantId}>
+                <SelectTrigger id="role-school" className="h-9 px-3">
+                  <SelectValue placeholder="Select school" />
+                </SelectTrigger>
+                <SelectContent>
+                  {schools.map((school) => (
+                    <SelectItem key={school.school_id} value={school.school_id}>
+                      {school.school_name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          ) : null}
 
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             <div className="space-y-1.5">

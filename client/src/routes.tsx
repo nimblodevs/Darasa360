@@ -46,6 +46,7 @@ import AdminParentsPage from './pages/admin/AdminParentsPage';
 import AdminParentDetailPage from './pages/admin/AdminParentDetailPage';
 import AdminDemoRequestsPage from './pages/admin/AdminDemoRequestsPage';
 import AdminSchoolApprovalsPage from './pages/admin/AdminSchoolApprovalsPage';
+import BulkSmsPage from './pages/BulkSmsPage';
 
 export interface RouteConfig {
   name: string;
@@ -147,5 +148,6 @@ export const routes: RouteConfig[] = [
     visible: false,
   },
   { name: 'Boarding', path: '/boarding', element: <BoardingPage /> },
+  { name: 'Bulk SMS', path: '/communications/sms', element: <BulkSmsPage /> },
   { name: 'Audit Logs', path: '/audit-logs', element: <AuditLogsPage /> },
 ];

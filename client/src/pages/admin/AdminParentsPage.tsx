@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Plus, Search } from 'lucide-react';
+import { MessageSquareText, Plus, Search } from 'lucide-react';
 import { toast } from 'sonner';
 import { EmptyState, LoadingBlock } from '@/components/common/EmptyState';
 import { PageHeader } from '@/components/common/PageHeader';
@@ -159,12 +159,20 @@ export default function AdminParentsPage() {
         title="Parents & Guardians"
         description="Search registered parents and guardians, inspect linked students, and manage household details."
         actions={
-          canCreate ? (
-            <Button size="sm" onClick={() => setCreateOpen(true)}>
-              <Plus className="h-4 w-4" />
-              New parent
+          <div className="flex items-center gap-2">
+            <Button variant="outline" size="sm" asChild>
+              <Link to="/communications/sms?audience=ALL_GUARDIANS">
+                <MessageSquareText className="h-4 w-4" />
+                Bulk SMS
+              </Link>
             </Button>
-          ) : null
+            {canCreate ? (
+              <Button size="sm" onClick={() => setCreateOpen(true)}>
+                <Plus className="h-4 w-4" />
+                New parent
+              </Button>
+            ) : null}
+          </div>
         }
       />
 

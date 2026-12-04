@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Banknote, Building2, Eye, Receipt, Search, Smartphone, Wallet } from 'lucide-react';
+import { Banknote, Building2, CreditCard, Eye, FileSearch, Receipt, Search, Smartphone, Wallet } from 'lucide-react';
 import { EmptyState, LoadingBlock } from '@/components/common/EmptyState';
 import { ExportButton } from '@/components/common/ExportButton';
 import { PageHeader } from '@/components/common/PageHeader';
@@ -12,6 +12,7 @@ import {
   FinanceSummaryCard,
   JournalEntryDetailDialog,
 } from '@/components/finance/FinanceShared';
+import { JengaTransactionQueryDialog } from '@/components/payments/JengaTransactionQueryDialog';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -49,10 +50,10 @@ import type {
   Student,
 } from '@/types/types';
 
-const METHOD_OPTIONS: FeePaymentMethod[] = ['CASH', 'BANK', 'MPESA', 'UNSPECIFIED'];
+const METHOD_OPTIONS: FeePaymentMethod[] = ['CASH', 'BANK', 'MPESA', 'STRIPE', 'UNSPECIFIED'];
 
 export default function FeePaymentsPage() {
-  const { can, currentBranchId, scopedBranches, branchName } = useWorkspace();
+  const { tenant, can, currentBranchId, scopedBranches, branchName } = useWorkspace();
   const hasAccess = can('finance');
 
   const [payments, setPayments] = useState<FeePayment[]>([]);
@@ -73,6 +74,8 @@ export default function FeePaymentsPage() {
   const branchFilter = branchOverride?.scope === currentBranchId ? branchOverride.value : currentBranchId;
   const setBranchFilter = (value: string) => setBranchOverride({ scope: currentBranchId, value });
   const [selectedEntryId, setSelectedEntryId] = useState<string | null>(null);
+  const [jengaDialogOpen, setJengaDialogOpen] = useState(false);
+  const [jengaLookupRef, setJengaLookupRef] = useState('');
 
   const fetchAll = useCallback(async () => {
     const [
@@ -218,6 +221,7 @@ export default function FeePaymentsPage() {
       cash: sumByMethod('CASH'),
       bank: sumByMethod('BANK'),
       mpesa: sumByMethod('MPESA'),
+      stripe: sumByMethod('STRIPE'),
     };
   }, [scopedPayments]);
 
@@ -271,6 +275,18 @@ export default function FeePaymentsPage() {
         )}.`}
         actions={
           <>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setJengaLookupRef('');
+                setJengaDialogOpen(true);
+              }}
+            >
+              <FileSearch className="h-4 w-4" />
+              Query Jenga
+            </Button>
             <ExportButton
               filename="fee-payments"
               sheetName="Fee payments"
@@ -298,7 +314,7 @@ export default function FeePaymentsPage() {
         />
       ) : (
         <>
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-4">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
             <FinanceSummaryCard
               label="Total collected"
               value={formatCurrency(totals.total, baseCurrency)}
@@ -322,6 +338,12 @@ export default function FeePaymentsPage() {
               value={formatCurrency(totals.mpesa, baseCurrency)}
               hint="Cleared to M-Pesa Clearing"
               icon={Smartphone}
+            />
+            <FinanceSummaryCard
+              label="Stripe & Link"
+              value={formatCurrency(totals.stripe, baseCurrency)}
+              hint="Cleared to Stripe Clearing"
+              icon={CreditCard}
             />
           </div>
 
@@ -457,17 +479,35 @@ export default function FeePaymentsPage() {
                               {formatCurrency(payment.amount, invoice?.currency ?? baseCurrency)}
                             </td>
                             <td className="whitespace-nowrap px-4 py-2 text-right">
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                className="h-8 w-8"
-                                title="Inspect journal posting"
-                                aria-label={`Inspect journal for payment ${payment.reference ?? payment.id}`}
-                                disabled={!entry}
-                                onClick={() => entry && setSelectedEntryId(entry.id)}
-                              >
-                                <Eye className="h-4 w-4" />
-                              </Button>
+                              <div className="inline-flex items-center justify-end gap-1">
+                                {payment.reference ? (
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon"
+                                    className="h-8 w-8"
+                                    title="Verify transaction on Jenga"
+                                    aria-label={`Verify Jenga status for ${payment.reference}`}
+                                    onClick={() => {
+                                      setJengaLookupRef(payment.reference ?? '');
+                                      setJengaDialogOpen(true);
+                                    }}
+                                  >
+                                    <FileSearch className="h-4 w-4" />
+                                  </Button>
+                                ) : null}
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  className="h-8 w-8"
+                                  title="Inspect journal posting"
+                                  aria-label={`Inspect journal for payment ${payment.reference ?? payment.id}`}
+                                  disabled={!entry}
+                                  onClick={() => entry && setSelectedEntryId(entry.id)}
+                                >
+                                  <Eye className="h-4 w-4" />
+                                </Button>
+                              </div>
                             </td>
                           </tr>
                         );
@@ -503,6 +543,14 @@ export default function FeePaymentsPage() {
             : null
         }
         onClose={() => setSelectedEntryId(null)}
+      />
+
+      <JengaTransactionQueryDialog
+        open={jengaDialogOpen}
+        onOpenChange={setJengaDialogOpen}
+        tenantId={tenant?.id ?? payments[0]?.tenant_id ?? ''}
+        initialReference={jengaLookupRef}
+        onRecovered={() => void load()}
       />
     </div>
   );

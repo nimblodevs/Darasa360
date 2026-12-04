@@ -100,6 +100,14 @@ const MODULE_METADATA: ModuleMetadata[] = [
     icon: History,
   },
   {
+    key: 'communications',
+    label: 'Bulk SMS & Communications',
+    category: 'admin',
+    categoryLabel: 'Administration & System',
+    description: 'Brilio Technologies bulk SMS broadcasts, fee reminders, CSV uploads, and Sender ID settings.',
+    icon: Users,
+  },
+  {
     key: 'curricula',
     label: 'Curricula & Grading',
     category: 'academics',

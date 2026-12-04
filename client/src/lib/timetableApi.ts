@@ -840,7 +840,7 @@ export async function createTimetableEntry(
     { schoolId: options.schoolId }
   );
 
-  if (check.hasHardConflicts) {
+  if (check.hardConflicts.length > 0) {
     const err = new Error(check.hardConflicts[0]?.message ?? 'Hard scheduling conflict detected.') as Error & {
       details?: TimetableValidationReport;
     };
@@ -934,7 +934,7 @@ export async function updateTimetableEntry(
     { schoolId: options.schoolId }
   );
 
-  if (check.hasHardConflicts) {
+  if (check.hardConflicts.length > 0) {
     const err = new Error(check.hardConflicts[0]?.message ?? 'Hard scheduling conflict detected.') as Error & {
       details?: TimetableValidationReport;
     };

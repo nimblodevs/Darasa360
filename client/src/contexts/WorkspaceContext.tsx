@@ -43,6 +43,7 @@ export const ALL_MODULES: ModuleKey[] = [
   'timetable',
   'invoices',
   'finance',
+  'communications',
   'boarding',
   'audit',
 ];

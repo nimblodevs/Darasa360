@@ -146,6 +146,22 @@ where school_role.tenant_id = tenant.id
   and school_role.name = 'School Administrator / Principal'
   and not (school_role.permissions ? 'boarding');
 
+update public.roles school_role
+set permissions = school_role.permissions || '["roles"]'::jsonb
+from seed_schools seed
+join public.tenants tenant on tenant.slug = seed.slug
+where school_role.tenant_id = tenant.id
+  and school_role.name = 'School Administrator / Principal'
+  and not (school_role.permissions ? 'roles');
+
+update public.roles school_role
+set permissions = school_role.permissions || '["audit"]'::jsonb
+from seed_schools seed
+join public.tenants tenant on tenant.slug = seed.slug
+where school_role.tenant_id = tenant.id
+  and school_role.name = 'School Administrator / Principal'
+  and not (school_role.permissions ? 'audit');
+
 update public.profiles profile
 set tenant_id = tenant.id,
     first_name = coalesce(nullif(profile.first_name, ''), 'School'),
@@ -155,6 +171,12 @@ set tenant_id = tenant.id,
 from seed_schools seed
 join public.tenants tenant on tenant.slug = seed.slug
 where lower(profile.email) = lower(seed.admin_email);
+
+update public.profiles
+set role = 'admin',
+    is_active = true
+where is_platform_admin = true
+  and (role <> 'admin' or not is_active);
 
 insert into public.user_branch_roles (tenant_id, user_id, role_id, branch_id)
 select tenant.id, profile.id, role.id, null
@@ -868,6 +890,20 @@ where activity.name in (
       and existing_event.event_date = date '2026-11-27'
   );
 
+update public.activity_events activity_event
+set fee_amount = 2500.00,
+    currency = coalesce(branch.currency, 'KES')
+from public.activities activity
+join public.branches branch
+  on branch.tenant_id = activity.tenant_id
+ and branch.id = activity.branch_id
+join public.tenants tenant on tenant.id = activity.tenant_id
+join seed_schools seed on seed.slug = tenant.slug
+where activity_event.tenant_id = activity.tenant_id
+  and activity_event.activity_id = activity.id
+  and activity_event.title = 'Demo Outdoor Learning Trip'
+  and coalesce(activity_event.fee_amount, 0) = 0;
+
 insert into public.activity_event_participants (
   tenant_id,
   branch_id,
@@ -1228,5 +1264,68 @@ where wallet.balance_cents > 0
     where tx.tenant_id = wallet.tenant_id
       and tx.wallet_id = wallet.id
   );
+
+insert into public.tenant_subscriptions (
+  tenant_id,
+  tier,
+  billing_interval,
+  status,
+  current_period_start,
+  current_period_end,
+  cancel_at_period_end
+)
+select
+  tenant.id,
+  case
+    when tenant.school_type = 'MULTI_BRANCH' then 'MULTI_BRANCH_GROWTH'
+    else 'CAMPUS_CORE'
+  end,
+  'month',
+  case
+    when tenant.status = 'ACTIVE' then 'ACTIVE'
+    when tenant.status = 'SUSPENDED' then 'PAST_DUE'
+    else 'TRIALING'
+  end,
+  now(),
+  now() + interval '30 days',
+  false
+from public.tenants tenant
+join seed_schools seed on seed.slug = tenant.slug
+on conflict (tenant_id) do nothing;
+
+do $$
+declare
+  v_tenant_id uuid;
+begin
+  for v_tenant_id in
+    select tenant.id
+    from public.tenants tenant
+    join seed_schools seed on seed.slug = tenant.slug
+  loop
+    perform private.seed_finance_defaults(v_tenant_id);
+  end loop;
+end $$;
+
+insert into public.jenga_merchant_configs (
+  tenant_id,
+  account_number,
+  account_name,
+  country_code,
+  default_telco,
+  is_enabled
+)
+select
+  tenant.id,
+  case tenant.slug
+    when 'acacia-ridge-academy' then '0170194290581'
+    else '0170194290582'
+  end,
+  tenant.name,
+  'KE',
+  'Safaricom',
+  true
+from public.tenants tenant
+join seed_schools seed on seed.slug = tenant.slug
+on conflict (tenant_id) do nothing;
 
 commit;
