@@ -1,4 +1,4 @@
-import { ArrowLeft, Check, Search } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Barcode, Check, Search } from 'lucide-react';
 import type { FormEvent, ReactNode } from 'react';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
@@ -12,9 +12,12 @@ import { useWorkspace } from '@/contexts/WorkspaceContext';
 import { formatDate } from '@/lib/format';
 import {
   getLibraryBook,
+  getLibrarySettings,
   issueLibraryLoan,
   listLibraryBooks,
   listLibraryBorrowers,
+  listLibraryCategories,
+  lookupLibraryCopyByAccession,
 } from '@/lib/libraryApi';
 import { cn } from '@/lib/utils';
 import type { LibraryBook, LibraryBorrowerType, LibraryCopy } from '@/types/types';
@@ -115,6 +118,7 @@ export default function LibraryIssueBookPage() {
   const initialCopyId = seededCopy?.id || searchParams.get('copyId') || '';
 
   const [todayIso] = useState(() => new Date().toISOString().slice(0, 10));
+  const [accessionLookup, setAccessionLookup] = useState('');
   const [bookSearch, setBookSearch] = useState('');
   const [bookId, setBookId] = useState(initialBookId);
   const [copyId, setCopyId] = useState(initialCopyId);
@@ -122,6 +126,7 @@ export default function LibraryIssueBookPage() {
   const [borrowerSearch, setBorrowerSearch] = useState('');
   const [borrowerId, setBorrowerId] = useState('');
   const [dueDate, setDueDate] = useState(() => addDaysIso(todayIso, 14));
+  const [dueDateTouched, setDueDateTouched] = useState(false);
   const [notes, setNotes] = useState('');
   const [issueAnother, setIssueAnother] = useState(false);
   const [touched, setTouched] = useState<Record<string, boolean>>({});
@@ -131,6 +136,18 @@ export default function LibraryIssueBookPage() {
   const baseId = useId();
   const bookSelectRef = useRef<HTMLSelectElement | null>(null);
   const borrowerSelectRef = useRef<HTMLSelectElement | null>(null);
+
+  const settingsQuery = useQuery({
+    queryKey: ['library', 'settings', schoolId],
+    queryFn: () => getLibrarySettings(schoolId),
+    enabled: Boolean(schoolId),
+  });
+
+  const categoriesQuery = useQuery({
+    queryKey: ['library', 'categories', schoolId],
+    queryFn: () => listLibraryCategories({ schoolId, includeInactive: false }),
+    enabled: Boolean(schoolId),
+  });
 
   const booksQuery = useQuery({
     queryKey: ['library', 'issue-books', schoolId, branchId],
@@ -221,6 +238,65 @@ export default function LibraryIssueBookPage() {
     [borrowers, borrowerId]
   );
 
+  const settings = settingsQuery.data;
+  const defaultPolicyDays = useMemo(() => {
+    const categories = categoriesQuery.data?.categories ?? [];
+    const selectedCategory = selectedBook?.categoryId
+      ? categories.find((c) => c.id === selectedBook.categoryId)
+      : undefined;
+    if (selectedCategory?.defaultLoanDays) return selectedCategory.defaultLoanDays;
+    if (borrowerType === 'STUDENT') return settings?.loanDaysStudent ?? 14;
+    return settings?.loanDaysStaff ?? 30;
+  }, [borrowerType, categoriesQuery.data?.categories, selectedBook, settings]);
+
+  useEffect(() => {
+    if (!dueDateTouched) {
+      setDueDate(addDaysIso(todayIso, defaultPolicyDays));
+    }
+  }, [defaultPolicyDays, dueDateTouched, todayIso]);
+
+  const borrowerBlockReason = useMemo(() => {
+    if (!selectedBorrower) return null;
+    if (selectedBorrower.memberStatus && selectedBorrower.memberStatus !== 'ACTIVE') {
+      return `Membership is ${selectedBorrower.memberStatus.toLowerCase()}.`;
+    }
+    const maxLoans =
+      borrowerType === 'STUDENT' ? (settings?.maxLoansStudent ?? 3) : (settings?.maxLoansStaff ?? 6);
+    if ((selectedBorrower.activeLoansCount ?? 0) >= maxLoans) {
+      return `Reached active loan limit (${selectedBorrower.activeLoansCount}/${maxLoans}).`;
+    }
+    const fineThreshold = settings?.blockBorrowingAtFineAmount ?? 0;
+    if (fineThreshold > 0 && (selectedBorrower.unpaidFineAmount ?? 0) >= fineThreshold) {
+      return `Unpaid fines (KSh ${numberFormatter.format(selectedBorrower.unpaidFineAmount ?? 0)}) exceed KSh ${numberFormatter.format(fineThreshold)} limit.`;
+    }
+    return null;
+  }, [borrowerType, selectedBorrower, settings?.blockBorrowingAtFineAmount, settings?.maxLoansStaff, settings?.maxLoansStudent]);
+
+  const handleBarcodeLookup = async () => {
+    const code = accessionLookup.trim();
+    if (!code || !schoolId) return;
+    try {
+      const hit = await lookupLibraryCopyByAccession(code, { schoolId });
+      if (!hit) {
+        toast.error(`No copy found with accession barcode "${code}".`);
+        return;
+      }
+      if (hit.book.isReferenceOnly) {
+        toast.error(`"${hit.book.title}" is reference-only and cannot be borrowed.`);
+        return;
+      }
+      if (hit.copy.status !== 'AVAILABLE') {
+        toast.error(`Copy ${hit.copy.accessionNumber} is currently ${hit.copy.status.toLowerCase()}.`);
+        return;
+      }
+      setBookId(hit.book.id);
+      setCopyId(hit.copy.id);
+      toast.success(`Selected ${hit.book.title} (${hit.copy.accessionNumber}).`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Unable to look up accession number.');
+    }
+  };
+
   useEffect(() => {
     if (!initialBookId) {
       bookSelectRef.current?.focus();
@@ -244,10 +320,12 @@ export default function LibraryIssueBookPage() {
     submitAttempted || touched[field] ? errors[field] || '' : '';
 
   const resetForNextIssue = () => {
+    setAccessionLookup('');
     setBookId('');
     setCopyId('');
     setBorrowerId('');
     setNotes('');
+    setDueDateTouched(false);
     setTouched({});
     setSubmitAttempted(false);
     window.requestAnimationFrame(() => {
@@ -274,7 +352,7 @@ export default function LibraryIssueBookPage() {
       if (issueAnother) {
         resetForNextIssue();
       } else {
-        navigate('/library');
+        navigate('/library/loans');
       }
     },
     onError: (err) => toast.error(err instanceof Error ? err.message : 'Unable to issue book.'),
@@ -308,9 +386,9 @@ export default function LibraryIssueBookPage() {
         description="Assign an available copy to a student, teacher, or staff member."
         actions={
           <Button variant="outline" size="sm" asChild className="whitespace-nowrap">
-            <Link to="/library">
+            <Link to="/library/loans">
               <ArrowLeft className="size-3.5" />
-              Back to catalog
+              Circulation &amp; loans
             </Link>
           </Button>
         }
@@ -323,11 +401,43 @@ export default function LibraryIssueBookPage() {
               <div>
                 <h2 className="text-sm font-semibold text-foreground">Book &amp; copy selection</h2>
                 <p className="mt-0.5 text-xs text-muted-foreground">
-                  Choose an available title and optionally specify a physical shelf copy.
+                  Scan a copy barcode or select an available title from the catalog.
                 </p>
               </div>
 
               <div className="grid gap-4 sm:grid-cols-2">
+                <IssueField
+                  id={`${baseId}-barcode`}
+                  label="Quick scan accession / barcode"
+                  className="sm:col-span-2"
+                >
+                  <div className="flex gap-2">
+                    <div className="relative flex-1">
+                      <Barcode
+                        aria-hidden="true"
+                        className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted-foreground"
+                      />
+                      <input
+                        id={`${baseId}-barcode`}
+                        type="text"
+                        value={accessionLookup}
+                        onChange={(event) => setAccessionLookup(event.target.value)}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Enter') {
+                            event.preventDefault();
+                            void handleBarcodeLookup();
+                          }
+                        }}
+                        placeholder="Scan or enter accession code (e.g. MATH-01)..."
+                        className={cn(controlClass, 'pl-10 font-mono', fieldRingClass(false))}
+                      />
+                    </div>
+                    <Button type="button" variant="outline" onClick={() => void handleBarcodeLookup()}>
+                      Find copy
+                    </Button>
+                  </div>
+                </IssueField>
+
                 <IssueField
                   id={`${baseId}-book-search`}
                   label="Filter available books"
@@ -532,53 +642,55 @@ export default function LibraryIssueBookPage() {
               </div>
 
               <div className="grid gap-4 sm:grid-cols-2 sm:items-end">
-                <DatePicker
-                  label="Return due date"
-                  name="libraryLoanDueDate"
-                  value={dueDate}
-                  minDate={todayIso}
-                  error={visibleError('dueDate')}
-                  onChange={(nextDate) => {
-                    setDueDate(nextDate);
-                    setTouched((prev) => ({ ...prev, dueDate: true }));
-                  }}
-                  required
-                />
+                  <DatePicker
+                    label="Return due date"
+                    name="libraryLoanDueDate"
+                    value={dueDate}
+                    minDate={todayIso}
+                    error={visibleError('dueDate')}
+                    onChange={(nextDate) => {
+                      setDueDateTouched(true);
+                      setDueDate(nextDate);
+                      setTouched((prev) => ({ ...prev, dueDate: true }));
+                    }}
+                    required
+                  />
 
-                <div className="space-y-1.5">
-                  <span className="block text-xs font-semibold text-foreground">
-                    Quick loan duration
-                  </span>
-                  <div
-                    role="group"
-                    aria-label="Quick loan duration"
-                    className="inline-flex w-full items-center gap-1 rounded-xl bg-soft p-1 sm:w-auto"
-                  >
-                    {LOAN_PRESET_DAYS.map((days) => {
-                      const active = activeDurationDays === days;
-                      return (
-                        <button
-                          key={days}
-                          type="button"
-                          aria-pressed={active}
-                          onClick={() => {
-                            setDueDate(addDaysIso(todayIso, days));
-                            setTouched((prev) => ({ ...prev, dueDate: true }));
-                          }}
-                          className={cn(
-                            'h-8 flex-1 shrink-0 whitespace-nowrap rounded-lg px-3.5 text-xs font-semibold tabular-nums transition-colors sm:flex-initial',
-                            active
-                              ? 'bg-surface text-foreground shadow-xs'
-                              : 'text-muted-foreground hover:text-foreground'
-                          )}
-                        >
-                          {days} days
-                        </button>
-                      );
-                    })}
+                  <div className="space-y-1.5">
+                    <span className="block text-xs font-semibold text-foreground">
+                      Quick loan duration
+                    </span>
+                    <div
+                      role="group"
+                      aria-label="Quick loan duration"
+                      className="inline-flex w-full items-center gap-1 rounded-xl bg-soft p-1 sm:w-auto"
+                    >
+                      {LOAN_PRESET_DAYS.map((days) => {
+                        const active = activeDurationDays === days;
+                        return (
+                          <button
+                            key={days}
+                            type="button"
+                            aria-pressed={active}
+                            onClick={() => {
+                              setDueDateTouched(true);
+                              setDueDate(addDaysIso(todayIso, days));
+                              setTouched((prev) => ({ ...prev, dueDate: true }));
+                            }}
+                            className={cn(
+                              'h-8 flex-1 shrink-0 whitespace-nowrap rounded-lg px-3.5 text-xs font-semibold tabular-nums transition-colors sm:flex-initial',
+                              active
+                                ? 'bg-surface text-foreground shadow-xs'
+                                : 'text-muted-foreground hover:text-foreground'
+                            )}
+                          >
+                            {days} days
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
                 </div>
-              </div>
 
               <IssueField
                 id={`${baseId}-notes`}
@@ -665,6 +777,25 @@ export default function LibraryIssueBookPage() {
           </div>
 
           <div className="space-y-3 border-t border-border/70 pt-4">
+            {selectedBook?.isReferenceOnly ? (
+              <div role="alert" className="flex items-start gap-2 rounded-xl border border-error-border bg-error-soft p-3 text-xs text-error">
+                <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+                <span>This title is marked reference-only and cannot be checked out.</span>
+              </div>
+            ) : null}
+
+            {borrowerBlockReason ? (
+              <div role="alert" className="flex items-start gap-2 rounded-xl border border-error-border bg-error-soft p-3 text-xs text-error">
+                <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+                <span>{borrowerBlockReason}</span>
+              </div>
+            ) : selectedBorrower ? (
+              <p className="text-xs text-muted-foreground tabular-nums">
+                Active loans: {selectedBorrower.activeLoansCount ?? 0} · Unpaid fines: KSh{' '}
+                {numberFormatter.format(selectedBorrower.unpaidFineAmount ?? 0)}
+              </p>
+            ) : null}
+
             <label className="inline-flex min-h-9 cursor-pointer items-center gap-2 text-xs font-medium text-foreground select-none">
               <input
                 type="checkbox"
@@ -678,7 +809,7 @@ export default function LibraryIssueBookPage() {
             <Button
               type="submit"
               form={formId}
-              disabled={issueMutation.isPending}
+              disabled={issueMutation.isPending || Boolean(borrowerBlockReason) || Boolean(selectedBook?.isReferenceOnly)}
               className="w-full"
             >
               <Check aria-hidden="true" className="size-4" />

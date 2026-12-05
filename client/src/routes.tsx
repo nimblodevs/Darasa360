@@ -24,6 +24,7 @@ import StudentsPage from './pages/StudentsPage';
 import StudentDetailPage from './pages/StudentDetailPage';
 import EnrollmentsPage from './pages/EnrollmentsPage';
 import InvoicesPage from './pages/InvoicesPage';
+import InvoiceDetailPage from './pages/InvoiceDetailPage';
 import FeePaymentsPage from './pages/FeePaymentsPage';
 import GeneralLedgerPage from './pages/GeneralLedgerPage';
 import ChartOfAccountsPage from './pages/ChartOfAccountsPage';
@@ -55,6 +56,17 @@ import AdminSchoolApprovalsPage from './pages/admin/AdminSchoolApprovalsPage';
 import AdminRegistrationInvitesPage from './pages/admin/AdminRegistrationInvitesPage';
 import BulkSmsPage from './pages/BulkSmsPage';
 import SmsMessagesPage from './pages/SmsMessagesPage';
+import LibraryPage from './pages/library/LibraryPage';
+import LibraryBookFormPage from './pages/library/LibraryBookFormPage';
+import LibraryIssueBookPage from './pages/library/LibraryIssueBookPage';
+import LibrarySetupPage from './pages/library/LibrarySetupPage';
+import LibraryLoansPage from './pages/library/LibraryLoansPage';
+import LibraryCategoriesPage from './pages/library/LibraryCategoriesPage';
+import LibraryMembersPage from './pages/library/LibraryMembersPage';
+import LibraryReservationsFinesPage from './pages/library/LibraryReservationsFinesPage';
+import LibraryStocktakePage from './pages/library/LibraryStocktakePage';
+import LibraryClassSetsPage from './pages/library/LibraryClassSetsPage';
+import LibraryReportsPage from './pages/library/LibraryReportsPage';
 
 export interface RouteConfig {
   name: string;
@@ -118,6 +130,7 @@ export const routes: RouteConfig[] = [
   { name: 'Activity Members', path: '/activities/:id/members', element: <ActivityMembersPage /> },
   { name: 'Co-curricular Activities', path: '/activities', element: <ActivitiesPage /> },
   { name: 'Invoices', path: '/invoices', element: <InvoicesPage /> },
+  { name: 'Invoice View', path: '/invoices/:id', element: <InvoiceDetailPage />, visible: false },
   { name: 'Fee Payments', path: '/finance/payments', element: <FeePaymentsPage /> },
   { name: 'General Ledger', path: '/finance/ledger', element: <GeneralLedgerPage /> },
   { name: 'Chart of Accounts', path: '/finance/accounts', element: <ChartOfAccountsPage /> },
@@ -163,6 +176,19 @@ export const routes: RouteConfig[] = [
     visible: false,
   },
   { name: 'Boarding', path: '/boarding', element: <BoardingPage /> },
+  { name: 'Library Setup', path: '/library/setup', element: <LibrarySetupPage /> },
+  { name: 'Library', path: '/library', element: <LibraryPage /> },
+  { name: 'Circulation & Loans', path: '/library/loans', element: <LibraryLoansPage /> },
+  { name: 'Issue Library Book', path: '/library/issue', element: <LibraryIssueBookPage /> },
+  { name: 'Categories & Shelves', path: '/library/categories', element: <LibraryCategoriesPage /> },
+  { name: 'Members & Clearance', path: '/library/members', element: <LibraryMembersPage /> },
+  { name: 'Reservations & Fines', path: '/library/reservations', element: <LibraryReservationsFinesPage /> },
+  { name: 'Stocktake & Weeding', path: '/library/stocktake', element: <LibraryStocktakePage /> },
+  { name: 'Class Sets', path: '/library/class-sets', element: <LibraryClassSetsPage /> },
+  { name: 'Library Reports', path: '/library/reports', element: <LibraryReportsPage /> },
+  { name: 'Add Library Book', path: '/library/new', element: <LibraryBookFormPage /> },
+  { name: 'Edit Library Book', path: '/library/books/:bookId/edit', element: <LibraryBookFormPage /> },
+  { name: 'Edit Library Book Legacy', path: '/library/:bookId/edit', element: <LibraryBookFormPage />, visible: false },
   { name: 'Bulk SMS', path: '/communications/sms', element: <BulkSmsPage /> },
   { name: 'SMS Messages', path: '/communications/messages', element: <SmsMessagesPage /> },
   { name: 'Audit Logs', path: '/audit-logs', element: <AuditLogsPage /> },

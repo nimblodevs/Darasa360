@@ -1327,7 +1327,37 @@ export async function recordPayment(
     p_payment_id: paymentId,
   });
   if (error) fail(describeError(error));
-  return data as Invoice;
+  const invoice = data as Invoice;
+  if (invoice?.status === 'PAID') {
+    try {
+      const { data: linkedFines } = await supabase
+        .from('library_fines')
+        .select('id, loan_id, status')
+        .eq('fee_invoice_line_id', invoiceId);
+      const rowsToSettle = (linkedFines ?? []) as Array<{
+        id: string;
+        loan_id: string | null;
+        status: string;
+      }>;
+      if (rowsToSettle.length > 0) {
+        const nowIso = new Date().toISOString();
+        await supabase
+          .from('library_fines')
+          .update({ status: 'PAID', updated_at: nowIso })
+          .eq('fee_invoice_line_id', invoiceId);
+        const loanIds = rowsToSettle.map((f) => f.loan_id).filter(Boolean) as string[];
+        if (loanIds.length > 0) {
+          await supabase
+            .from('library_loans')
+            .update({ fine_paid: true, updated_at: nowIso })
+            .in('id', loanIds);
+        }
+      }
+    } catch {
+      // Library tables are optional when only finance is provisioned.
+    }
+  }
+  return invoice;
 }
 
 export async function setInvoiceStatus(id: string, status: InvoiceStatus): Promise<void> {

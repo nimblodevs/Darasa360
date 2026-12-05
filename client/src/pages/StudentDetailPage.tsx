@@ -760,7 +760,12 @@ export default function StudentDetailPage() {
                     {invoicesPagination.pageItems.map((invoice) => (
                       <tr key={invoice.id} className="border-b border-border/60 last:border-0">
                         <td className="whitespace-nowrap px-4 py-3 font-medium text-foreground">
-                          {invoice.invoice_number}
+                          <Link
+                            to={`/invoices/${invoice.id}`}
+                            className="font-mono hover:text-forest hover:underline underline-offset-4"
+                          >
+                            {invoice.invoice_number}
+                          </Link>
                         </td>
                         <td className="whitespace-nowrap px-4 py-3 text-right text-muted-foreground">
                           {formatCurrency(invoice.total_amount, invoice.currency)}

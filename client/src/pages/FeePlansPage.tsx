@@ -10,7 +10,6 @@ import {
   Search,
 } from 'lucide-react';
 import { EmptyState, LoadingBlock } from '@/components/common/EmptyState';
-import { StatusBadge } from '@/components/common/StatusBadge';
 import { FinanceCycleHeader } from '@/components/finance/FinanceCycleHeader';
 import { FinanceAccessDenied, FinanceErrorCard } from '@/components/finance/FinanceShared';
 import { FeePlanDetailView } from '@/components/finance/fees/FeePlanDetailView';

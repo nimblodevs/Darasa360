@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import type { ReactNode } from 'react';
+import type { Context, ReactNode } from 'react';
 import {
   fetchBranches,
   fetchMyGuardianProfile,
@@ -77,7 +77,13 @@ interface WorkspaceContextValue {
   refresh: () => Promise<void>;
 }
 
-const WorkspaceContext = createContext<WorkspaceContextValue | undefined>(undefined);
+const WORKSPACE_CONTEXT_KEY = Symbol.for('darasa360.WorkspaceContext');
+const globalWithWorkspace = globalThis as typeof globalThis & {
+  [WORKSPACE_CONTEXT_KEY]?: Context<WorkspaceContextValue | undefined>;
+};
+const WorkspaceContext =
+  globalWithWorkspace[WORKSPACE_CONTEXT_KEY] ??
+  (globalWithWorkspace[WORKSPACE_CONTEXT_KEY] = createContext<WorkspaceContextValue | undefined>(undefined));
 
 export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const { profile, user, devRole } = useAuth();

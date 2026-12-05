@@ -1,6 +1,8 @@
 import { useMemo } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import {
+  BarChart3,
+  BookMarked,
   BookOpen,
   Building2,
   CalendarDays,
@@ -12,10 +14,12 @@ import {
   GraduationCap,
   KeyRound,
   Landmark,
+  Layers,
   LayoutDashboard,
   Link2,
   Mail,
   MessageSquareText,
+  PackageCheck,
   Receipt,
   Scale,
   School,
@@ -25,6 +29,7 @@ import {
   Smartphone,
   Trophy,
   User,
+  UserCheck,
   Users,
   Wallet,
   Plus,
@@ -47,6 +52,7 @@ interface NavItem {
   icon: typeof LayoutDashboard;
   platformOnly?: boolean;
   exact?: boolean;
+  managerOnly?: boolean;
 }
 
 interface NavGroup {
@@ -187,6 +193,21 @@ const NAV_GROUPS: NavGroup[] = [
     items: [{ label: 'Hostels & beds', to: '/boarding', module: 'boarding', icon: Building2 }],
   },
   {
+    label: 'Library',
+    items: [
+      { label: 'Book Catalog', to: '/library', module: 'library', icon: BookOpen },
+      { label: 'Circulation & Loans', to: '/library/loans', module: 'library', icon: BookMarked },
+      { label: 'Issue Book', to: '/library/issue', module: 'library', icon: UserCheck, managerOnly: true },
+      { label: 'Categories & Shelves', to: '/library/categories', module: 'library', icon: Layers, managerOnly: true },
+      { label: 'Members & Clearance', to: '/library/members', module: 'library', icon: Users, managerOnly: true },
+      { label: 'Reservations & Fines', to: '/library/reservations', module: 'library', icon: Receipt, managerOnly: true },
+      { label: 'Stocktake & Weeding', to: '/library/stocktake', module: 'library', icon: ClipboardCheck, managerOnly: true },
+      { label: 'Class Sets', to: '/library/class-sets', module: 'library', icon: PackageCheck, managerOnly: true },
+      { label: 'Library Reports', to: '/library/reports', module: 'library', icon: BarChart3, managerOnly: true },
+      { label: 'Library Setup', to: '/library/setup', module: 'library', icon: Settings, managerOnly: true },
+    ],
+  },
+  {
     label: 'Communications',
     items: [
       {
@@ -239,6 +260,7 @@ function NavList({
 }) {
   const {
     can,
+    canAction,
     canWallet,
     canPar,
     canManageTenantModule,
@@ -250,63 +272,77 @@ function NavList({
   const location = useLocation();
   const boardingEnabled = tenant?.settings?.boardingEnabled === true;
 
+  const canManageLibrary = Boolean(
+    isAdmin ||
+      isPlatformAdmin ||
+      canAction?.('library', 'add') ||
+      canAction?.('library', 'edit') ||
+      canManageTenantModule?.('library')
+  );
+
   const groups = useMemo(
     () =>
-      NAV_GROUPS.map((group) => ({
-        ...group,
-        items: group.items
-          .filter((item) => {
-            if (item.platformOnly && !isPlatformAdmin) return false;
-            if (item.walletPermission) {
-              const allowed = canWallet
-                ? canWallet(item.walletPermission)
-                : hasWalletPermission(
-                    {
-                      isPlatformAdmin: Boolean(isPlatformAdmin),
-                      isAdmin: Boolean(isAdmin),
-                      can,
-                      hasOwnWallet: Boolean(guardian),
-                    },
-                    item.walletPermission
-                  );
-              if (!allowed) return false;
-            }
-            if (item.parPermission) {
-              const allowed = canPar
-                ? canPar(item.parPermission)
-                : hasParPermission(
-                    {
-                      isPlatformAdmin: Boolean(isPlatformAdmin),
-                      isAdmin: Boolean(isAdmin),
-                      can,
-                      hasOwnProfile: Boolean(guardian),
-                    },
-                    item.parPermission
-                  );
-              if (!allowed) return false;
-            }
-            if (item.anyModule && !item.anyModule.some((mod) => can(mod))) {
-              return false;
-            }
-            if (item.module) {
-              if (!can(item.module)) return false;
-              if (
-                item.module === 'boarding' &&
-                !boardingEnabled &&
-                !canManageTenantModule('boarding')
-              ) {
+      NAV_GROUPS.map((group) => {
+        return {
+          ...group,
+          items: group.items
+            .filter((item) => {
+              if (item.platformOnly && !isPlatformAdmin) return false;
+              if (item.walletPermission) {
+                const allowed = canWallet
+                  ? canWallet(item.walletPermission)
+                  : hasWalletPermission(
+                      {
+                        isPlatformAdmin: Boolean(isPlatformAdmin),
+                        isAdmin: Boolean(isAdmin),
+                        can,
+                        hasOwnWallet: Boolean(guardian),
+                      },
+                      item.walletPermission
+                    );
+                if (!allowed) return false;
+              }
+              if (item.parPermission) {
+                const allowed = canPar
+                  ? canPar(item.parPermission)
+                  : hasParPermission(
+                      {
+                        isPlatformAdmin: Boolean(isPlatformAdmin),
+                        isAdmin: Boolean(isAdmin),
+                        can,
+                        hasOwnProfile: Boolean(guardian),
+                      },
+                      item.parPermission
+                    );
+                if (!allowed) return false;
+              }
+              if (item.anyModule && !item.anyModule.some((mod) => can(mod))) {
                 return false;
               }
-            }
-            return true;
-          })
-          .map((item) =>
-            item.module === 'boarding' && !boardingEnabled
-              ? { ...item, label: 'Set up boarding' }
-              : item
-          ),
-      })).filter((group) => group.items.length > 0),
-    [boardingEnabled, can, canWallet, canPar, canManageTenantModule, guardian, isAdmin, isPlatformAdmin]
+              if (item.module) {
+                if (!can(item.module)) return false;
+                if (
+                  item.module === 'boarding' &&
+                  !boardingEnabled &&
+                  !(typeof canManageTenantModule === 'function' ? canManageTenantModule('boarding') : isAdmin)
+                ) {
+                  return false;
+                }
+                if (item.module === 'library' && item.managerOnly && !canManageLibrary) {
+                  return false;
+                }
+              }
+              return true;
+            })
+            .map((item) => {
+              if (item.module === 'boarding' && !boardingEnabled) {
+                return { ...item, label: 'Set up boarding' };
+              }
+              return item;
+            }),
+        };
+      }).filter((group) => group.items.length > 0),
+    [boardingEnabled, can, canWallet, canPar, canManageTenantModule, canManageLibrary, guardian, isAdmin, isPlatformAdmin]
   );
 
   return (
@@ -323,11 +359,16 @@ function NavList({
               const active =
                 item.to === '/' || item.exact
                   ? location.pathname === item.to
-                  : item.to === '/admin/wallets'
-                    ? location.pathname === '/admin/wallets' ||
-                      (location.pathname.startsWith('/admin/wallets/') &&
-                        !location.pathname.startsWith('/admin/wallets/reconcile'))
-                    : location.pathname.startsWith(item.to);
+                  : item.to === '/library'
+                    ? location.pathname === '/library' ||
+                      location.pathname === '/library/new' ||
+                      location.pathname.startsWith('/library/books/') ||
+                      /^\/library\/[^/]+\/edit$/.test(location.pathname)
+                    : item.to === '/admin/wallets'
+                      ? location.pathname === '/admin/wallets' ||
+                        (location.pathname.startsWith('/admin/wallets/') &&
+                          !location.pathname.startsWith('/admin/wallets/reconcile'))
+                      : location.pathname.startsWith(item.to);
               const Icon = item.icon;
               return (
                 <li key={item.to}>

@@ -13,10 +13,11 @@ import {
   getLibraryBook,
   listLibraryBooks,
   listLibraryCategories,
+  listLibraryShelfLocations,
   updateLibraryBook,
 } from '@/lib/libraryApi';
 import { cn } from '@/lib/utils';
-import type { LibraryBook } from '@/types/types';
+import type { LibraryBook, LibraryCopySource } from '@/types/types';
 
 const controlClass =
   'h-10 w-full rounded-xl border bg-surface px-3.5 text-sm text-foreground outline-none transition placeholder:text-muted-foreground/65';
@@ -34,12 +35,19 @@ interface BookFormValues {
   publisher: string;
   publicationYear: string;
   edition: string;
+  language: string;
+  classification: string;
   subjectArea: string;
   gradeLevel: string;
+  shelfLocationId: string;
   shelfLocation: string;
   dailyFineAmount: string;
+  replacementCost: string;
+  isReferenceOnly: boolean;
   initialCopies: string;
   accessionPrefix: string;
+  copySource: LibraryCopySource;
+  acquisitionRef: string;
   description: string;
 }
 
@@ -97,12 +105,19 @@ function createInitialValues(book: LibraryBook | null): BookFormValues {
     publisher: book?.publisher || '',
     publicationYear: book?.publicationYear ? String(book.publicationYear) : '',
     edition: book?.edition || '',
+    language: book?.language || 'English',
+    classification: book?.classification || '',
     subjectArea: book?.subjectArea || '',
     gradeLevel: book?.gradeLevel || '',
+    shelfLocationId: book?.shelfLocationId || '',
     shelfLocation: book?.shelfLocation || '',
     dailyFineAmount: book?.dailyFineAmount !== undefined ? String(book.dailyFineAmount) : '20',
+    replacementCost: book?.replacementCost !== undefined && book.replacementCost !== null ? String(book.replacementCost) : '',
+    isReferenceOnly: Boolean(book?.isReferenceOnly),
     initialCopies: '1',
     accessionPrefix: 'LIB',
+    copySource: 'PURCHASE',
+    acquisitionRef: '',
     description: book?.description || '',
   };
 }
@@ -176,6 +191,12 @@ export default function LibraryBookFormPage() {
     enabled: Boolean(schoolId),
   });
 
+  const shelvesQuery = useQuery({
+    queryKey: ['library', 'shelves', schoolId, branchId],
+    queryFn: () => listLibraryShelfLocations({ schoolId, branchId }),
+    enabled: Boolean(schoolId),
+  });
+
   const catalogSubjectsQuery = useQuery({
     queryKey: ['library', 'book-subjects', schoolId, branchId],
     queryFn: () => listLibraryBooks({ schoolId, branchId, page: 1, pageSize: 100 }),
@@ -193,6 +214,10 @@ export default function LibraryBookFormPage() {
   const categories = useMemo(
     () => (categoriesQuery.data?.categories ?? []).filter((c) => c.isActive),
     [categoriesQuery.data?.categories]
+  );
+  const shelfLocations = useMemo(
+    () => (shelvesQuery.data?.locations ?? []).filter((s) => s.isActive),
+    [shelvesQuery.data?.locations]
   );
 
   const subjectSuggestions = useMemo(() => {
@@ -285,12 +310,19 @@ export default function LibraryBookFormPage() {
       publisher: '',
       publicationYear: '',
       edition: '',
+      language: prev.language,
+      classification: '',
       subjectArea: prev.subjectArea,
       gradeLevel: prev.gradeLevel,
-      shelfLocation: '',
+      shelfLocationId: prev.shelfLocationId,
+      shelfLocation: prev.shelfLocation,
       dailyFineAmount: prev.dailyFineAmount,
+      replacementCost: '',
+      isReferenceOnly: false,
       initialCopies: '1',
       accessionPrefix: prev.accessionPrefix,
+      copySource: prev.copySource,
+      acquisitionRef: '',
       description: '',
     }));
     setTouched({});
@@ -344,10 +376,15 @@ export default function LibraryBookFormPage() {
       publisher: values.publisher.trim() || undefined,
       publicationYear: values.publicationYear.trim() ? Number(values.publicationYear) : undefined,
       edition: values.edition.trim() || undefined,
+      language: values.language.trim() || undefined,
+      classification: values.classification.trim() || undefined,
       subjectArea: values.subjectArea.trim() || undefined,
       gradeLevel: values.gradeLevel.trim() || undefined,
+      shelfLocationId: values.shelfLocationId || null,
       shelfLocation: values.shelfLocation.trim() || undefined,
       dailyFineAmount: Number(values.dailyFineAmount || 0),
+      replacementCost: values.replacementCost.trim() ? Number(values.replacementCost) : null,
+      isReferenceOnly: values.isReferenceOnly,
       description: values.description.trim() || undefined,
       branchId: branchId !== 'all' ? branchId : undefined,
       ...(isEditing
@@ -355,6 +392,8 @@ export default function LibraryBookFormPage() {
         : {
             initialCopies: parsedCopyCount,
             accessionPrefix: sanitizedPrefix,
+            copySource: values.copySource,
+            acquisitionRef: values.acquisitionRef.trim() || undefined,
           }),
     };
 
@@ -553,7 +592,7 @@ export default function LibraryBookFormPage() {
                 </p>
               </div>
 
-              <div className="grid gap-4 sm:grid-cols-3">
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                 <BookField id={`${baseId}-subject`} label="Subject area">
                   <input
                     id={`${baseId}-subject`}
@@ -574,6 +613,30 @@ export default function LibraryBookFormPage() {
                   ) : null}
                 </BookField>
 
+                <BookField id={`${baseId}-classification`} label="Classification (Dewey)">
+                  <input
+                    id={`${baseId}-classification`}
+                    type="text"
+                    value={values.classification}
+                    onChange={setField('classification')}
+                    placeholder="e.g. 510"
+                    maxLength={40}
+                    className={cn(controlClass, 'font-mono', fieldRingClass(false))}
+                  />
+                </BookField>
+
+                <BookField id={`${baseId}-language`} label="Language">
+                  <input
+                    id={`${baseId}-language`}
+                    type="text"
+                    value={values.language}
+                    onChange={setField('language')}
+                    placeholder="e.g. English"
+                    maxLength={50}
+                    className={cn(controlClass, fieldRingClass(false))}
+                  />
+                </BookField>
+
                 <BookField id={`${baseId}-grade`} label="Grade / class level">
                   <input
                     id={`${baseId}-grade`}
@@ -586,7 +649,33 @@ export default function LibraryBookFormPage() {
                   />
                 </BookField>
 
-                <BookField id={`${baseId}-shelf`} label="Shelf location">
+                <BookField id={`${baseId}-shelf-id`} label="Shelf location record" className="sm:col-span-2">
+                  <select
+                    id={`${baseId}-shelf-id`}
+                    className={cn(controlClass, fieldRingClass(false))}
+                    value={values.shelfLocationId}
+                    onChange={(event) => {
+                      const nextId = event.target.value;
+                      const matched = shelfLocations.find((s) => s.id === nextId);
+                      dirtyRef.current = true;
+                      setValues((prev) => ({
+                        ...prev,
+                        shelfLocationId: nextId,
+                        shelfLocation: matched ? matched.name : prev.shelfLocation,
+                      }));
+                    }}
+                  >
+                    <option value="">Select configured shelf (optional)</option>
+                    {shelfLocations.map((loc) => (
+                      <option key={loc.id} value={loc.id}>
+                        {loc.name}
+                        {loc.code ? ` (${loc.code})` : ''}
+                      </option>
+                    ))}
+                  </select>
+                </BookField>
+
+                <BookField id={`${baseId}-shelf`} label="Shelf code / label" className="sm:col-span-2">
                   <input
                     id={`${baseId}-shelf`}
                     type="text"
@@ -760,6 +849,34 @@ export default function LibraryBookFormPage() {
                   />
                 </BookField>
 
+                <div className="grid grid-cols-2 gap-2">
+                  <BookField id={`${baseId}-source`} label="Source">
+                    <select
+                      id={`${baseId}-source`}
+                      form={formId}
+                      value={values.copySource}
+                      onChange={setField('copySource')}
+                      className={cn(controlClass, 'px-2 text-xs', fieldRingClass(false))}
+                    >
+                      <option value="PURCHASE">Purchase</option>
+                      <option value="DONATION">Donation</option>
+                      <option value="GOVERNMENT_ISSUE">Gov. issue</option>
+                    </select>
+                  </BookField>
+                  <BookField id={`${baseId}-acq-ref`} label="Acq. ref">
+                    <input
+                      id={`${baseId}-acq-ref`}
+                      form={formId}
+                      type="text"
+                      value={values.acquisitionRef}
+                      onChange={setField('acquisitionRef')}
+                      placeholder="PO / Grant"
+                      maxLength={40}
+                      className={cn(controlClass, 'px-2.5 text-xs', fieldRingClass(false))}
+                    />
+                  </BookField>
+                </div>
+
                 <p className="text-xs leading-5 text-muted-foreground tabular-nums">
                   Registers{' '}
                   <span className="font-semibold text-foreground">
@@ -818,6 +935,47 @@ export default function LibraryBookFormPage() {
                 />
               </div>
             </BookField>
+
+            <BookField
+              id={`${baseId}-replacement-cost`}
+              label="Replacement cost (optional)"
+              hint="Used for lost-item charges"
+            >
+              <div className="flex h-10 items-center overflow-hidden rounded-xl border border-border bg-surface transition">
+                <span
+                  aria-hidden="true"
+                  className="grid h-full shrink-0 place-items-center border-r border-border bg-soft px-3 text-xs font-semibold text-muted-foreground"
+                >
+                  KSh
+                </span>
+                <input
+                  id={`${baseId}-replacement-cost`}
+                  form={formId}
+                  type="number"
+                  inputMode="numeric"
+                  min={0}
+                  step={1}
+                  placeholder="e.g. 950"
+                  value={values.replacementCost}
+                  onChange={setField('replacementCost')}
+                  className="h-full w-full min-w-0 bg-transparent px-3 text-sm font-medium text-foreground tabular-nums outline-none"
+                />
+              </div>
+            </BookField>
+
+            <label className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-border bg-soft/40 p-3 text-xs font-medium text-foreground select-none">
+              <input
+                type="checkbox"
+                form={formId}
+                checked={values.isReferenceOnly}
+                onChange={(event) => {
+                  dirtyRef.current = true;
+                  setValues((prev) => ({ ...prev, isReferenceOnly: event.target.checked }));
+                }}
+                className="size-4 rounded border-border accent-forest"
+              />
+              Reference-only title (in-library reading only; block checkouts)
+            </label>
           </div>
 
           <div className="space-y-2 border-t border-border/70 pt-4">

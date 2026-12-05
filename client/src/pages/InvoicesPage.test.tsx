@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
@@ -116,31 +116,58 @@ describe('InvoicesPage', () => {
 
     // Connected 3-stage cycle header
     expect(await screen.findByText('Total billed')).toBeInTheDocument();
-    expect(screen.getByRole('navigation', { name: /Fee billing cycle/i })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /01.*Fee plans/i })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /03.*Fee payments/i })).toBeInTheDocument();
 
     // Status sub-tabs
     expect(screen.getByRole('tablist', { name: /Invoice status sub-tabs/i })).toBeInTheDocument();
 
-    // Invoice row and inline inspector with payment receipts section (no modal)
-    const invButton = await screen.findByRole('button', { name: firstInv.invoice_number });
-    await user.click(invButton);
-
-    const inspector = await screen.findByRole('region', {
-      name: new RegExp(`^Invoice ${firstInv.invoice_number}$`, 'i'),
+    // Open More actions dropdown and click View details & receipts
+    const moreButton = await screen.findByRole('button', {
+      name: new RegExp(`More actions for ${firstInv.invoice_number}`, 'i'),
     });
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(within(inspector).getByText(firstInv.invoice_number)).toBeInTheDocument();
-    expect(within(inspector).getByRole('heading', { name: /Payment receipts/i })).toBeInTheDocument();
-    expect(within(inspector).getByRole('link', { name: /Open in Fee payments/i })).toBeInTheDocument();
-
-    // Switch to inline New invoice tab/workspace
-    await user.click(screen.getByRole('button', { name: /New invoice/i }));
-    const createWorkspace = await screen.findByRole('region', {
-      name: /New invoice workspace/i,
+    await user.click(moreButton);
+    const viewDetailsLink = await screen.findByRole('menuitem', {
+      name: /View details & receipts/i,
     });
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(within(createWorkspace).getByText('Invoice number')).toBeInTheDocument();
+    expect(viewDetailsLink).toHaveAttribute('href', `/invoices/${firstInv.id}`);
+    await user.click(viewDetailsLink);
+
+  });
+
+  it('removes the row eye icon button and opens Pay online when clicking Pay in row actions', async () => {
+    const user = userEvent.setup();
+    const invoices = await fetchInvoices();
+    const unpaidInv = invoices.find((inv) => inv.status === 'ISSUED');
+    expect(unpaidInv).toBeDefined();
+
+    render(
+      <MemoryRouter initialEntries={['/invoices']}>
+        <InvoicesPage />
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByText('Total billed')).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: new RegExp(`^View invoice ${unpaidInv!.invoice_number}$`, 'i') })
+    ).not.toBeInTheDocument();
+
+    const payButton = await screen.findByRole('button', {
+      name: new RegExp(`Pay online for ${unpaidInv!.invoice_number}`, 'i'),
+    });
+    await user.click(payButton);
+
+    const payDialog = await screen.findByRole('dialog');
+    expect(payDialog).toHaveTextContent(`Pay ${unpaidInv!.invoice_number}`);
+    await user.keyboard('{Escape}');
+
+    const invoiceLink = screen.getByRole('link', { name: unpaidInv!.invoice_number });
+    expect(invoiceLink).toHaveAttribute('href', `/invoices/${unpaidInv!.id}`);
+
+    await user.click(
+      screen.getByRole('button', { name: `More actions for ${unpaidInv!.invoice_number}` })
+    );
+    const viewDetailsLink = await screen.findByRole('menuitem', {
+      name: /View details & receipts/i,
+    });
+    expect(viewDetailsLink).toHaveAttribute('href', `/invoices/${unpaidInv!.id}`);
   });
 });

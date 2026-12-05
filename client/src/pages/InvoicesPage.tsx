@@ -1428,6 +1428,18 @@ export default function InvoicesPage() {
                     </div>
                     <Button
                       type="button"
+                      variant="outline"
+                      size="sm"
+                      asChild
+                      className="h-8 whitespace-nowrap"
+                    >
+                      <Link to={`/invoices/${liveDetailTarget.id}`}>
+                        Open invoice view
+                        <ArrowUpRight className="ml-1 h-3.5 w-3.5" />
+                      </Link>
+                    </Button>
+                    <Button
+                      type="button"
                       variant="ghost"
                       size="icon"
                       onClick={() => setDetailTarget(null)}
@@ -1952,13 +1964,12 @@ export default function InvoicesPage() {
                             )}
                           >
                             <td className="whitespace-nowrap px-4 py-3">
-                              <button
-                                type="button"
-                                onClick={() => openInspector(invoice, 'summary')}
+                              <Link
+                                to={`/invoices/${invoice.id}`}
                                 className="font-mono text-sm font-semibold text-foreground underline-offset-4 hover:text-forest hover:underline"
                               >
                                 {invoice.invoice_number}
-                              </button>
+                              </Link>
                               <div className="mt-0.5 text-xs text-muted-foreground">
                                 {origin ? (
                                   <span>
@@ -2031,25 +2042,17 @@ export default function InvoicesPage() {
 
                             <td className="whitespace-nowrap px-4 py-2 text-right">
                               <div className="flex items-center justify-end gap-1">
-                                <Button
-                                  variant="ghost"
-                                  size="icon"
-                                  className="h-8 w-8"
-                                  title="View invoice & receipts"
-                                  aria-label={`View invoice ${invoice.invoice_number}`}
-                                  onClick={() => openInspector(invoice, 'summary')}
-                                >
-                                  <Eye className="h-4 w-4" />
-                                </Button>
                                 {canPay ? (
                                   <Button
                                     variant="outline"
                                     size="sm"
                                     className="h-8 whitespace-nowrap px-2.5 text-xs"
-                                    aria-label={`Record payment for ${invoice.invoice_number}`}
-                                    onClick={() => openInspector(invoice, 'record-payment')}
+                                    disabled={paymentsBlocked}
+                                    title="Pay online"
+                                    aria-label={`Pay online for ${invoice.invoice_number}`}
+                                    onClick={() => setOnlinePayTarget(invoice)}
                                   >
-                                    <Banknote className="mr-1 h-3.5 w-3.5 text-forest" />
+                                    <CreditCard className="mr-1 h-3.5 w-3.5 text-forest" />
                                     Pay
                                   </Button>
                                 ) : null}
@@ -2065,18 +2068,19 @@ export default function InvoicesPage() {
                                     </Button>
                                   </DropdownMenuTrigger>
                                   <DropdownMenuContent align="end">
-                                    <DropdownMenuItem
-                                      onClick={() => openInspector(invoice, 'summary')}
-                                    >
-                                      <Eye className="mr-2 h-3.5 w-3.5" />
-                                      View details &amp; receipts
+                                    <DropdownMenuItem asChild>
+                                      <Link to={`/invoices/${invoice.id}`}>
+                                        <Eye className="mr-2 h-3.5 w-3.5" />
+                                        View details &amp; receipts
+                                      </Link>
                                     </DropdownMenuItem>
                                     {canPay ? (
                                       <DropdownMenuItem
-                                        onClick={() => setOnlinePayTarget(invoice)}
+                                        disabled={paymentsBlocked}
+                                        onClick={() => openInspector(invoice, 'record-payment')}
                                       >
-                                        <CreditCard className="mr-2 h-3.5 w-3.5" />
-                                        Pay online (Stripe &amp; Link)
+                                        <Banknote className="mr-2 h-3.5 w-3.5" />
+                                        Record payment
                                       </DropdownMenuItem>
                                     ) : null}
                                     {receiptCount > 0 ? (

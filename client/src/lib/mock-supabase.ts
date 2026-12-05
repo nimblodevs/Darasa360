@@ -1360,6 +1360,61 @@ function createInitialDb(): Record<string, Row[]> {
         updated_at: NOW,
       },
     ],
+    library_settings: [
+      {
+        tenant_id: DEMO_TENANT_ID,
+        is_enabled: false,
+        loan_days_student: 14,
+        loan_days_staff: 30,
+        max_loans_student: 3,
+        max_loans_staff: 6,
+        max_renewals: 2,
+        fine_per_day: 20,
+        fine_cap: 500,
+        grace_days: 1,
+        block_borrowing_at_fine_amount: 200,
+        lost_item_fee_mode: 'REPLACEMENT_COST',
+        fixed_lost_item_fee: 1000,
+        fine_counts_weekends_and_holidays: false,
+        skip_closed_calendar_days: true,
+        post_fines_to_fees: true,
+        allow_self_reservation: true,
+        created_at: NOW,
+        updated_at: NOW,
+      },
+    ],
+    library_shelf_locations: [
+      {
+        id: uid('94500001', 1),
+        tenant_id: DEMO_TENANT_ID,
+        branch_id: DEMO_BRANCH_1_ID,
+        name: 'Section A, Shelf 04',
+        code: 'A-04',
+        notes: 'STEM & Secondary Mathematics Wing',
+        is_active: true,
+        created_at: NOW,
+      },
+      {
+        id: uid('94500001', 2),
+        tenant_id: DEMO_TENANT_ID,
+        branch_id: DEMO_BRANCH_1_ID,
+        name: 'Section B, Shelf 11',
+        code: 'B-11',
+        notes: 'Literature, Set Books & Readers',
+        is_active: true,
+        created_at: NOW,
+      },
+      {
+        id: uid('94500001', 3),
+        tenant_id: DEMO_TENANT_ID,
+        branch_id: DEMO_BRANCH_2_ID,
+        name: 'Section C, Shelf 02',
+        code: 'C-02',
+        notes: 'Upper Primary Science & Discovery',
+        is_active: true,
+        created_at: NOW,
+      },
+    ],
     library_categories: [
       {
         id: uid('94000001', 1),
@@ -1367,6 +1422,7 @@ function createInitialDb(): Record<string, Row[]> {
         name: 'Mathematics & Sciences',
         code: 'SCI',
         description: 'Core STEM textbooks, workbooks, and laboratory manuals.',
+        default_loan_days: 14,
         is_active: true,
         created_at: NOW,
       },
@@ -1376,6 +1432,7 @@ function createInitialDb(): Record<string, Row[]> {
         name: 'Languages & Literature',
         code: 'LIT',
         description: 'Set books, grammar references, and English/Kiswahili readers.',
+        default_loan_days: 14,
         is_active: true,
         created_at: NOW,
       },
@@ -1385,6 +1442,7 @@ function createInitialDb(): Record<string, Row[]> {
         name: 'General Reference',
         code: 'REF',
         description: 'Atlases, dictionaries, and encyclopedia sets.',
+        default_loan_days: 7,
         is_active: true,
         created_at: NOW,
       },
@@ -1402,10 +1460,15 @@ function createInitialDb(): Record<string, Row[]> {
         publisher: 'Cambridge University Press',
         publication_year: 2023,
         edition: '4th Ed.',
+        language: 'English',
+        classification: '510 MOR',
         subject_area: 'Mathematics',
         grade_level: 'Year 10',
-        shelf_location: 'Shelf A-04',
+        shelf_location: 'Section A, Shelf 04',
+        shelf_location_id: uid('94500001', 1),
         daily_fine_amount: 25,
+        replacement_cost: 2400,
+        is_reference_only: false,
         description: 'Comprehensive syllabus coverage with worked examples and exam-style questions.',
         is_active: true,
         created_at: NOW,
@@ -1423,10 +1486,15 @@ function createInitialDb(): Record<string, Row[]> {
         publisher: 'Penguin Classics',
         publication_year: 2017,
         edition: 'Anniversary Ed.',
+        language: 'English',
+        classification: '823.914 ACH',
         subject_area: 'English Language',
         grade_level: 'Year 10',
-        shelf_location: 'Shelf B-11',
+        shelf_location: 'Section B, Shelf 11',
+        shelf_location_id: uid('94500001', 2),
         daily_fine_amount: 20,
+        replacement_cost: 950,
+        is_reference_only: false,
         description: 'Prescribed literature set text for upper secondary English.',
         is_active: true,
         created_at: NOW,
@@ -1444,10 +1512,15 @@ function createInitialDb(): Record<string, Row[]> {
         publisher: 'Longhorn Publishers',
         publication_year: 2024,
         edition: '2nd Ed.',
+        language: 'English',
+        classification: '507 KIN',
         subject_area: 'Science',
         grade_level: 'Grade 6',
-        shelf_location: 'Shelf C-02',
+        shelf_location: 'Section C, Shelf 02',
+        shelf_location_id: uid('94500001', 3),
         daily_fine_amount: 15,
+        replacement_cost: 850,
+        is_reference_only: false,
         description: 'Competency-based investigative activities for upper primary.',
         is_active: true,
         created_at: NOW,
@@ -1462,6 +1535,11 @@ function createInitialDb(): Record<string, Row[]> {
         book_id: uid('95000001', 1),
         accession_number: 'LIB-MATH-01',
         status: 'AVAILABLE',
+        shelf_location_id: uid('94500001', 1),
+        condition: 'GOOD',
+        price: 2400,
+        source: 'PURCHASE',
+        acquisition_ref: 'PO-2026-014',
         acquired_date: '2026-01-15',
         condition_note: 'Good',
         created_at: NOW,
@@ -1473,6 +1551,11 @@ function createInitialDb(): Record<string, Row[]> {
         book_id: uid('95000001', 1),
         accession_number: 'LIB-MATH-02',
         status: 'ISSUED',
+        shelf_location_id: uid('94500001', 1),
+        condition: 'GOOD',
+        price: 2400,
+        source: 'PURCHASE',
+        acquisition_ref: 'PO-2026-014',
         acquired_date: '2026-01-15',
         condition_note: 'Good',
         created_at: NOW,
@@ -1484,6 +1567,11 @@ function createInitialDb(): Record<string, Row[]> {
         book_id: uid('95000001', 2),
         accession_number: 'LIB-LIT-01',
         status: 'ISSUED',
+        shelf_location_id: uid('94500001', 2),
+        condition: 'FAIR',
+        price: 950,
+        source: 'DONATION',
+        acquisition_ref: 'DON-ALUMNI-08',
         acquired_date: '2026-02-02',
         condition_note: 'Minor cover wear',
         created_at: NOW,
@@ -1495,6 +1583,11 @@ function createInitialDb(): Record<string, Row[]> {
         book_id: uid('95000001', 2),
         accession_number: 'LIB-LIT-02',
         status: 'AVAILABLE',
+        shelf_location_id: uid('94500001', 2),
+        condition: 'GOOD',
+        price: 950,
+        source: 'PURCHASE',
+        acquisition_ref: 'PO-2026-021',
         acquired_date: '2026-02-02',
         condition_note: 'Good',
         created_at: NOW,
@@ -1506,6 +1599,11 @@ function createInitialDb(): Record<string, Row[]> {
         book_id: uid('95000001', 3),
         accession_number: 'LIB-SCI-01',
         status: 'AVAILABLE',
+        shelf_location_id: uid('94500001', 3),
+        condition: 'NEW',
+        price: 850,
+        source: 'GOVERNMENT_ISSUE',
+        acquisition_ref: 'MOE-2026-441',
         acquired_date: '2026-03-10',
         condition_note: 'New',
         created_at: NOW,
@@ -1525,6 +1623,7 @@ function createInitialDb(): Record<string, Row[]> {
         issued_date: '2026-11-28',
         due_date: '2026-12-12',
         returned_date: null,
+        renewal_count: 0,
         status: 'ISSUED',
         return_condition: null,
         fine_amount: 0,
@@ -1547,6 +1646,7 @@ function createInitialDb(): Record<string, Row[]> {
         issued_date: '2026-11-10',
         due_date: '2026-11-24',
         returned_date: null,
+        renewal_count: 0,
         status: 'OVERDUE',
         return_condition: null,
         fine_amount: 0,
@@ -1554,6 +1654,164 @@ function createInitialDb(): Record<string, Row[]> {
         fine_payment_order_id: null,
         notes: 'Literature essay reading',
         issued_by: DEMO_ADMIN_ID,
+        created_at: NOW,
+        updated_at: NOW,
+      },
+    ],
+    library_members: [
+      {
+        id: uid('97500001', 1),
+        tenant_id: DEMO_TENANT_ID,
+        branch_id: DEMO_BRANCH_1_ID,
+        member_type: 'STUDENT',
+        student_id: DEMO_STUDENT_1_ID,
+        staff_id: null,
+        full_name: 'Zuri Kamau',
+        identifier: 'DEMO-2026-001',
+        card_no: 'LIB-CARD-0001',
+        status: 'ACTIVE',
+        joined_at: '2026-01-10',
+        created_at: NOW,
+        updated_at: NOW,
+      },
+      {
+        id: uid('97500001', 2),
+        tenant_id: DEMO_TENANT_ID,
+        branch_id: DEMO_BRANCH_1_ID,
+        member_type: 'STUDENT',
+        student_id: DEMO_STUDENT_2_ID,
+        staff_id: null,
+        full_name: 'Liam Mwangi',
+        identifier: 'DEMO-2026-002',
+        card_no: 'LIB-CARD-0002',
+        status: 'ACTIVE',
+        joined_at: '2026-01-10',
+        created_at: NOW,
+        updated_at: NOW,
+      },
+      {
+        id: uid('97500001', 3),
+        tenant_id: DEMO_TENANT_ID,
+        branch_id: DEMO_BRANCH_2_ID,
+        member_type: 'STUDENT',
+        student_id: DEMO_STUDENT_3_ID,
+        staff_id: null,
+        full_name: 'Amani Ochieng',
+        identifier: 'DEMO-2026-003',
+        card_no: 'LIB-CARD-0003',
+        status: 'ACTIVE',
+        joined_at: '2026-01-10',
+        created_at: NOW,
+        updated_at: NOW,
+      },
+      {
+        id: uid('97500001', 4),
+        tenant_id: DEMO_TENANT_ID,
+        branch_id: DEMO_BRANCH_1_ID,
+        member_type: 'TEACHER',
+        student_id: null,
+        staff_id: DEMO_TEACHER_1_ID,
+        full_name: 'Samuel Kariuki',
+        identifier: 'samuel.kariuki@darasa360.edu',
+        card_no: 'LIB-STAFF-0001',
+        status: 'ACTIVE',
+        joined_at: '2026-01-05',
+        created_at: NOW,
+        updated_at: NOW,
+      },
+    ],
+    library_reservations: [
+      {
+        id: uid('98000001', 1),
+        tenant_id: DEMO_TENANT_ID,
+        book_id: uid('95000001', 2),
+        member_id: DEMO_STUDENT_3_ID,
+        member_name: 'Amani Ochieng',
+        member_identifier: 'DEMO-2026-003',
+        member_type: 'STUDENT',
+        requested_at: '2026-12-01',
+        status: 'WAITING',
+        ready_at: null,
+        hold_expires_at: null,
+        copy_id: null,
+        notes: 'Needed for Term 1 literature seminar',
+        created_at: NOW,
+        updated_at: NOW,
+      },
+    ],
+    library_fines: [
+      {
+        id: uid('98500001', 1),
+        tenant_id: DEMO_TENANT_ID,
+        member_id: DEMO_STUDENT_2_ID,
+        member_name: 'Liam Mwangi',
+        member_identifier: 'DEMO-2026-002',
+        loan_id: uid('97000001', 2),
+        type: 'OVERDUE',
+        amount: 200,
+        accrued_days: 10,
+        status: 'PENDING',
+        waived_by: null,
+        waiver_reason: null,
+        fee_invoice_line_id: null,
+        created_at: NOW,
+        updated_at: NOW,
+      },
+    ],
+    library_stocktakes: [
+      {
+        id: uid('99000001', 1),
+        tenant_id: DEMO_TENANT_ID,
+        branch_id: DEMO_BRANCH_1_ID,
+        title: 'Term 1 Opening Shelf Audit — Section A',
+        date: '2026-11-02',
+        status: 'COUNTED',
+        shelf_location_id: uid('94500001', 1),
+        counted_by: 'Amara Wanjiku',
+        approved_by: null,
+        created_at: NOW,
+        updated_at: NOW,
+      },
+    ],
+    library_stocktake_lines: [
+      {
+        id: uid('99100001', 1),
+        stocktake_id: uid('99000001', 1),
+        copy_id: uid('96000001', 1),
+        expected_status: 'AVAILABLE',
+        found_status: 'FOUND',
+        notes: 'Verified on Shelf A-04',
+      },
+      {
+        id: uid('99100001', 2),
+        stocktake_id: uid('99000001', 1),
+        copy_id: uid('96000001', 2),
+        expected_status: 'ISSUED',
+        found_status: 'FOUND',
+        notes: 'On active loan to Zuri Kamau',
+      },
+    ],
+    library_class_sets: [
+      {
+        id: uid('99500001', 1),
+        tenant_id: DEMO_TENANT_ID,
+        branch_id: DEMO_BRANCH_1_ID,
+        book_id: uid('95000001', 1),
+        grade_level_id: DEMO_GRADE_1_ID,
+        grade_level_name: 'Year 10',
+        classroom_id: DEMO_CLASS_1_ID,
+        classroom_name: 'Year 10 East',
+        term_id: DEMO_TERM_1_ID,
+        term_name: 'Term 1 2026',
+        issued_to_staff_id: DEMO_TEACHER_1_ID,
+        issued_to_staff_name: 'Samuel Kariuki',
+        quantity_issued: 35,
+        quantity_returned: 0,
+        quantity_lost: 0,
+        issued_at: '2026-11-05',
+        returned_at: null,
+        status: 'ACTIVE',
+        notes: 'Core textbook allocation for Year 10 East',
         created_at: NOW,
         updated_at: NOW,
       },
@@ -2264,6 +2522,348 @@ export function createMockSupabaseClient(): SupabaseClient {
 
   syncApprovedApprovalsToMockDb();
 
+  function postMockFeeInvoiceJournal(inv: Row) {
+    if (inv.status !== 'ISSUED') return;
+    const totalAmount = Number(inv.total_amount ?? 0);
+    if (!Number.isFinite(totalAmount) || totalAmount <= 0) return;
+
+    const tenantId = String(inv.tenant_id ?? activeTenantId ?? DEMO_TENANT_ID);
+    const existing = tableRows('journal_entries').find(
+      (entry) =>
+        entry.tenant_id === tenantId &&
+        entry.source_type === 'FEE_INVOICE' &&
+        entry.source_id === inv.id
+    );
+    if (existing) return;
+
+    const mappings = tableRows('finance_account_mappings').filter((m) => m.tenant_id === tenantId);
+    const receivableAccId = String(
+      mappings.find((m) => m.mapping_key === 'FEE_RECEIVABLE')?.account_id ?? uid('f2000001', 5)
+    );
+    const incomeAccId = String(
+      mappings.find((m) => m.mapping_key === 'FEE_INCOME')?.account_id ?? uid('f2000001', 7)
+    );
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const openPeriods = tableRows('fiscal_periods').filter(
+      (p) => p.tenant_id === tenantId && p.status === 'OPEN'
+    );
+    const targetPeriod =
+      openPeriods.find(
+        (p) => todayIso >= String(p.start_date ?? '') && todayIso <= String(p.end_date ?? '')
+      ) ?? openPeriods[0];
+
+    const journalId = nextId('f4000001');
+    const entryCount = tableRows('journal_entries').length + 1;
+    const nowIso = new Date().toISOString();
+
+    tableRows('journal_entries').unshift({
+      id: journalId,
+      tenant_id: tenantId,
+      branch_id: inv.branch_id ?? DEMO_BRANCH_1_ID,
+      entry_no: `JRN-${String(entryCount).padStart(8, '0')}`,
+      entry_date: todayIso,
+      period_id: targetPeriod?.id ?? uid('f1000001', 1),
+      source_type: 'FEE_INVOICE',
+      source_id: inv.id,
+      description: `Fee invoice ${String(inv.invoice_number ?? '')} issued`,
+      status: 'POSTED',
+      reversed_by_entry_id: null,
+      created_by: currentSession?.user.id ?? DEMO_ADMIN_ID,
+      approved_by: null,
+      posted_at: nowIso,
+    });
+
+    tableRows('journal_lines').push(
+      {
+        id: nextId('f5000001'),
+        tenant_id: tenantId,
+        entry_id: journalId,
+        account_id: receivableAccId,
+        cost_centre_id: null,
+        debit: totalAmount,
+        credit: 0,
+        memo: 'Student fees receivable',
+        created_at: nowIso,
+      },
+      {
+        id: nextId('f5000001'),
+        tenant_id: tenantId,
+        entry_id: journalId,
+        account_id: incomeAccId,
+        cost_centre_id: null,
+        debit: 0,
+        credit: totalAmount,
+        memo: 'Fees income',
+        created_at: nowIso,
+      }
+    );
+  }
+
+  function postMockLibraryFineAdjustmentJournal(inv: Row, fine: Row) {
+    if (inv.status === 'DRAFT' || inv.status === 'VOID') return;
+    const fineAmount = Math.round(Number(fine.amount ?? 0) * 100) / 100;
+    if (!Number.isFinite(fineAmount) || fineAmount <= 0) return;
+
+    const tenantId = String(inv.tenant_id ?? activeTenantId ?? DEMO_TENANT_ID);
+    const existing = tableRows('journal_entries').find(
+      (entry) =>
+        entry.tenant_id === tenantId &&
+        entry.source_type === 'ADJUSTMENT' &&
+        entry.source_id === fine.id &&
+        entry.status === 'POSTED'
+    );
+    if (existing) return;
+
+    const mappings = tableRows('finance_account_mappings').filter((m) => m.tenant_id === tenantId);
+    const receivableAccId = String(
+      mappings.find((m) => m.mapping_key === 'FEE_RECEIVABLE')?.account_id ?? uid('f2000001', 5)
+    );
+    const incomeAccId = String(
+      mappings.find((m) => m.mapping_key === 'FEE_INCOME')?.account_id ?? uid('f2000001', 7)
+    );
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const openPeriods = tableRows('fiscal_periods').filter(
+      (p) => p.tenant_id === tenantId && p.status === 'OPEN'
+    );
+    const targetPeriod =
+      openPeriods.find(
+        (p) => todayIso >= String(p.start_date ?? '') && todayIso <= String(p.end_date ?? '')
+      ) ?? openPeriods[0];
+
+    const journalId = nextId('f4000001');
+    const entryCount = tableRows('journal_entries').length + 1;
+    const nowIso = new Date().toISOString();
+
+    tableRows('journal_entries').unshift({
+      id: journalId,
+      tenant_id: tenantId,
+      branch_id: inv.branch_id ?? DEMO_BRANCH_1_ID,
+      entry_no: `JRN-${String(entryCount).padStart(8, '0')}`,
+      entry_date: todayIso,
+      period_id: targetPeriod?.id ?? uid('f1000001', 1),
+      source_type: 'ADJUSTMENT',
+      source_id: fine.id,
+      description: `Library fine (${String(fine.type ?? 'OVERDUE')}) added to invoice ${String(inv.invoice_number ?? '')}`,
+      status: 'POSTED',
+      reversed_by_entry_id: null,
+      created_by: currentSession?.user.id ?? DEMO_ADMIN_ID,
+      approved_by: null,
+      posted_at: nowIso,
+    });
+
+    tableRows('journal_lines').push(
+      {
+        id: nextId('f5000001'),
+        tenant_id: tenantId,
+        entry_id: journalId,
+        account_id: receivableAccId,
+        cost_centre_id: null,
+        debit: fineAmount,
+        credit: 0,
+        memo: 'Student fees receivable (library fine)',
+        created_at: nowIso,
+      },
+      {
+        id: nextId('f5000001'),
+        tenant_id: tenantId,
+        entry_id: journalId,
+        account_id: incomeAccId,
+        cost_centre_id: null,
+        debit: 0,
+        credit: fineAmount,
+        memo: 'Fees income (library fine)',
+        created_at: nowIso,
+      }
+    );
+  }
+
+  function reverseMockJournalEntry(original: Row, description: string, nowIso: string) {
+    if (original.status === 'REVERSED' || original.reversed_by_entry_id) return;
+    const origLines = tableRows('journal_lines').filter((l) => l.entry_id === original.id);
+    if (origLines.length === 0) return;
+
+    const tenantId = String(original.tenant_id ?? activeTenantId ?? DEMO_TENANT_ID);
+    const revId = nextId('f4000001');
+    const entryCount = tableRows('journal_entries').length + 1;
+    tableRows('journal_entries').unshift({
+      id: revId,
+      tenant_id: tenantId,
+      branch_id: original.branch_id ?? DEMO_BRANCH_1_ID,
+      entry_no: `JRN-${String(entryCount).padStart(8, '0')}`,
+      entry_date: nowIso.slice(0, 10),
+      period_id: original.period_id,
+      source_type: 'ADJUSTMENT',
+      source_id: original.id,
+      description,
+      status: 'POSTED',
+      reversed_by_entry_id: null,
+      created_by: currentSession?.user.id ?? DEMO_ADMIN_ID,
+      approved_by: null,
+      posted_at: nowIso,
+    });
+    original.status = 'REVERSED';
+    original.reversed_by_entry_id = revId;
+    for (const line of origLines) {
+      tableRows('journal_lines').push({
+        id: nextId('f5000001'),
+        tenant_id: tenantId,
+        entry_id: revId,
+        account_id: line.account_id,
+        cost_centre_id: line.cost_centre_id ?? null,
+        debit: Number(line.credit ?? 0),
+        credit: Number(line.debit ?? 0),
+        memo: `Reversal: ${String(line.memo ?? '')}`,
+        created_at: nowIso,
+      });
+    }
+  }
+
+  function reverseMockFeeInvoiceJournal(inv: Row) {
+    const tenantId = String(inv.tenant_id ?? activeTenantId ?? DEMO_TENANT_ID);
+    const nowIso = new Date().toISOString();
+    const original = tableRows('journal_entries').find(
+      (entry) =>
+        entry.tenant_id === tenantId &&
+        entry.source_type === 'FEE_INVOICE' &&
+        entry.source_id === inv.id &&
+        !entry.reversed_by_entry_id
+    );
+    if (original) {
+      reverseMockJournalEntry(
+        original,
+        `Void reversal for invoice ${String(inv.invoice_number ?? '')}`,
+        nowIso
+      );
+    }
+
+    const linkedFineIds = new Set(
+      tableRows('library_fines')
+        .filter((f) => f.tenant_id === tenantId && f.fee_invoice_line_id === inv.id)
+        .map((f) => String(f.id))
+    );
+    if (linkedFineIds.size > 0) {
+      for (const entry of tableRows('journal_entries')) {
+        if (
+          entry.tenant_id === tenantId &&
+          entry.source_type === 'ADJUSTMENT' &&
+          linkedFineIds.has(String(entry.source_id ?? '')) &&
+          entry.status === 'POSTED' &&
+          !entry.reversed_by_entry_id
+        ) {
+          reverseMockJournalEntry(
+            entry,
+            `Void library fine adjustment on invoice ${String(inv.invoice_number ?? '')}`,
+            nowIso
+          );
+        }
+      }
+      for (const fine of tableRows('library_fines')) {
+        if (
+          fine.tenant_id === tenantId &&
+          fine.fee_invoice_line_id === inv.id &&
+          fine.status === 'INVOICED'
+        ) {
+          fine.status = 'PENDING';
+          fine.fee_invoice_line_id = null;
+          fine.updated_at = nowIso;
+        }
+      }
+    }
+  }
+
+  function syncLibraryFinesForInvoice(inv: Row, nowIso: string) {
+    if (inv.status !== 'PAID') return;
+    for (const fine of tableRows('library_fines')) {
+      if (fine.fee_invoice_line_id === inv.id && fine.status !== 'PAID') {
+        fine.status = 'PAID';
+        fine.updated_at = nowIso;
+        if (fine.loan_id) {
+          const loan = tableRows('library_loans').find((l) => l.id === fine.loan_id);
+          if (loan) {
+            loan.fine_paid = true;
+            loan.updated_at = nowIso;
+          }
+        }
+      }
+    }
+  }
+
+  function settleInvoiceLinkedToFine(
+    fine: Row,
+    method: 'STRIPE' | 'MPESA',
+    settlementAccId: string,
+    reference: string,
+    paymentId: string,
+    nowIso: string
+  ) {
+    if (!fine.fee_invoice_line_id) return;
+    const inv = tableRows('invoices').find((i) => i.id === fine.fee_invoice_line_id);
+    if (!inv || inv.status === 'PAID' || inv.status === 'VOID') return;
+    const remaining = Math.max(0, Number(inv.total_amount ?? 0) - Number(inv.paid_amount ?? 0));
+    if (remaining <= 0) {
+      inv.status = 'PAID';
+      return;
+    }
+    inv.paid_amount = Number(inv.total_amount ?? 0);
+    inv.status = 'PAID';
+    const tenantId = String(inv.tenant_id ?? activeTenantId ?? DEMO_TENANT_ID);
+    const journalId = nextId('f4000001');
+    const entryCount = tableRows('journal_entries').length + 1;
+    tableRows('journal_entries').unshift({
+      id: journalId,
+      tenant_id: tenantId,
+      branch_id: inv.branch_id ?? DEMO_BRANCH_1_ID,
+      entry_no: `JRN-${String(entryCount).padStart(8, '0')}`,
+      entry_date: nowIso.slice(0, 10),
+      period_id: uid('f1000001', 1),
+      source_type: 'FEE_PAYMENT',
+      source_id: paymentId,
+      description: `Library fine settlement for invoice ${String(inv.invoice_number ?? '')}`,
+      status: 'POSTED',
+      reversed_by_entry_id: null,
+      created_by: currentSession?.user.id ?? DEMO_ADMIN_ID,
+      approved_by: null,
+      posted_at: nowIso,
+    });
+    tableRows('journal_lines').push(
+      {
+        id: nextId('f5000001'),
+        tenant_id: tenantId,
+        entry_id: journalId,
+        account_id: settlementAccId,
+        cost_centre_id: null,
+        debit: remaining,
+        credit: 0,
+        memo: 'Library fine fee payment received',
+        created_at: nowIso,
+      },
+      {
+        id: nextId('f5000001'),
+        tenant_id: tenantId,
+        entry_id: journalId,
+        account_id: uid('f2000001', 5),
+        cost_centre_id: null,
+        debit: 0,
+        credit: remaining,
+        memo: 'Reduce fees receivable',
+        created_at: nowIso,
+      }
+    );
+    tableRows('fee_payments').unshift({
+      id: paymentId,
+      tenant_id: tenantId,
+      branch_id: inv.branch_id ?? DEMO_BRANCH_1_ID,
+      invoice_id: inv.id,
+      amount: remaining,
+      method,
+      reference,
+      paid_at: nowIso,
+      received_by: currentSession?.user.id ?? DEMO_ADMIN_ID,
+      journal_entry_id: journalId,
+      created_at: nowIso,
+    });
+  }
+
   function makeQueryBuilder(tableName: string) {
     type Op = 'select' | 'insert' | 'update' | 'upsert' | 'delete';
     let op: Op = 'select';
@@ -2291,8 +2891,11 @@ export function createMockSupabaseClient(): SupabaseClient {
           ...item,
         }));
         rows.push(...items);
+        if (tableName === 'invoices') {
+          items.forEach(postMockFeeInvoiceJournal);
+        }
         if (returnSelected) {
-          return { data: expectSingle ? items[0] : items, error: null };
+          return { data: expectSingle || expectMaybeSingle ? (items[0] ?? null) : items, error: null };
         }
         return { data: items, error: null };
       }
@@ -2314,7 +2917,7 @@ export function createMockSupabaseClient(): SupabaseClient {
             results.push(created);
           }
         }
-        return { data: expectSingle ? results[0] : results, error: null };
+        return { data: expectSingle || expectMaybeSingle ? (results[0] ?? null) : results, error: null };
       }
 
       if (op === 'update' && writePayload) {
@@ -2322,11 +2925,19 @@ export function createMockSupabaseClient(): SupabaseClient {
         const updated: Row[] = [];
         for (let i = 0; i < rows.length; i += 1) {
           if (filters.every((fn) => fn(rows[i]))) {
+            const prevStatus = rows[i].status;
             rows[i] = { ...rows[i], ...patch, updated_at: NOW };
+            if (tableName === 'invoices') {
+              if (prevStatus === 'DRAFT' && rows[i].status === 'ISSUED') {
+                postMockFeeInvoiceJournal(rows[i]);
+              } else if (prevStatus !== 'VOID' && rows[i].status === 'VOID') {
+                reverseMockFeeInvoiceJournal(rows[i]);
+              }
+            }
             updated.push(rows[i]);
           }
         }
-        return { data: expectSingle ? (updated[0] ?? null) : updated, error: null };
+        return { data: expectSingle || expectMaybeSingle ? (updated[0] ?? null) : updated, error: null };
       }
 
       if (op === 'delete') {
@@ -2863,8 +3474,313 @@ export function createMockSupabaseClient(): SupabaseClient {
               journal_entry_id: journalId,
               created_at: new Date().toISOString(),
             });
+            syncLibraryFinesForInvoice(inv, new Date().toISOString());
           }
           return { data: inv ?? null, error: null };
+        }
+        case 'post_library_fine_to_student_invoice': {
+          const fineId = String(params.p_fine_id ?? '');
+          const fine = tableRows('library_fines').find((f) => f.id === fineId);
+          if (!fine) {
+            return { data: null, error: { message: 'Library fine record not found.' } };
+          }
+          if (fine.status === 'PAID') {
+            return { data: null, error: { message: 'This fine has already been paid.' } };
+          }
+          if (fine.status === 'WAIVED') {
+            return { data: null, error: { message: 'Waived fines cannot be posted to the Fees ledger.' } };
+          }
+          const fineAmount = Math.round(Number(fine.amount ?? 0) * 100) / 100;
+          if (!Number.isFinite(fineAmount) || fineAmount <= 0) {
+            return {
+              data: null,
+              error: { message: 'Fine amount must be greater than zero before posting to Fees.' },
+            };
+          }
+
+          const tenantId = String(fine.tenant_id ?? activeTenantId ?? DEMO_TENANT_ID);
+          const nowIso = new Date().toISOString();
+
+          if (fine.fee_invoice_line_id) {
+            const linked = tableRows('invoices').find(
+              (inv) => inv.tenant_id === tenantId && inv.id === fine.fee_invoice_line_id
+            );
+            if (linked && linked.status !== 'VOID') {
+              if (fine.status !== 'INVOICED') {
+                fine.status = 'INVOICED';
+                fine.updated_at = nowIso;
+              }
+              return { data: { fine: { ...fine }, invoice: { ...linked }, mode: 'ADDED' }, error: null };
+            }
+          }
+
+          const loan = fine.loan_id
+            ? tableRows('library_loans').find((l) => l.tenant_id === tenantId && l.id === fine.loan_id)
+            : undefined;
+          if (loan && loan.borrower_type !== 'STUDENT') {
+            return {
+              data: null,
+              error: { message: 'Only student library fines can be posted to student fee invoices.' },
+            };
+          }
+
+          const member = tableRows('library_members').find(
+            (m) =>
+              m.tenant_id === tenantId &&
+              (m.id === fine.member_id ||
+                m.student_id === fine.member_id ||
+                m.staff_id === fine.member_id)
+          );
+          if (member && member.member_type !== 'STUDENT') {
+            return {
+              data: null,
+              error: { message: 'Only student library fines can be posted to student fee invoices.' },
+            };
+          }
+
+          const adm = String(fine.member_identifier ?? '').trim();
+          const student =
+            tableRows('students').find((s) => s.tenant_id === tenantId && s.id === fine.member_id) ??
+            (member?.student_id
+              ? tableRows('students').find(
+                  (s) => s.tenant_id === tenantId && s.id === member.student_id
+                )
+              : undefined) ??
+            (loan?.borrower_type === 'STUDENT'
+              ? tableRows('students').find(
+                  (s) => s.tenant_id === tenantId && s.id === loan.borrower_id
+                )
+              : undefined) ??
+            (adm
+              ? tableRows('students').find(
+                  (s) => s.tenant_id === tenantId && s.admission_number === adm
+                )
+              : undefined);
+
+          if (!student) {
+            return {
+              data: null,
+              error: { message: 'Only student library fines can be posted to student fee invoices.' },
+            };
+          }
+
+          const branchId = String(
+            student.branch_id ?? loan?.branch_id ?? member?.branch_id ?? DEMO_BRANCH_1_ID
+          );
+
+          const openStatuses = new Set(['ISSUED', 'DRAFT', 'PARTIALLY_PAID', 'OVERDUE']);
+          let existingOpenInv: Row | undefined;
+          const allInvoices = tableRows('invoices');
+          for (let idx = allInvoices.length - 1; idx >= 0; idx -= 1) {
+            const inv = allInvoices[idx];
+            if (
+              inv.tenant_id === tenantId &&
+              inv.student_id === student.id &&
+              openStatuses.has(String(inv.status ?? ''))
+            ) {
+              if (
+                !existingOpenInv ||
+                String(inv.created_at ?? '') > String(existingOpenInv.created_at ?? '')
+              ) {
+                existingOpenInv = inv;
+              }
+            }
+          }
+
+          if (existingOpenInv) {
+            const prevTotal = Number(existingOpenInv.total_amount ?? 0);
+            existingOpenInv.total_amount = Math.round((prevTotal + fineAmount) * 100) / 100;
+            existingOpenInv.updated_at = nowIso;
+
+            if (existingOpenInv.status !== 'DRAFT') {
+              postMockLibraryFineAdjustmentJournal(existingOpenInv, fine);
+            }
+
+            fine.status = 'INVOICED';
+            fine.fee_invoice_line_id = existingOpenInv.id;
+            fine.updated_at = nowIso;
+
+            tableRows('audit_logs').unshift({
+              id: nextId('b0000001'),
+              tenant_id: tenantId,
+              branch_id: existingOpenInv.branch_id ?? branchId,
+              actor_id: currentSession?.user.id ?? DEMO_ADMIN_ID,
+              action: 'UPDATE',
+              entity_type: 'Invoice',
+              entity_id: existingOpenInv.id,
+              old_values: { total_amount: prevTotal, status: existingOpenInv.status },
+              new_values: {
+                invoice_number: existingOpenInv.invoice_number,
+                source: 'LIBRARY_FINE_ADDITION',
+                library_fine_id: fine.id,
+                added_amount: fineAmount,
+                total_amount: existingOpenInv.total_amount,
+                status: existingOpenInv.status,
+              },
+              ip_address: '127.0.0.1',
+              created_at: nowIso,
+            });
+
+            return {
+              data: { fine: { ...fine }, invoice: { ...existingOpenInv }, mode: 'ADDED' },
+              error: null,
+            };
+          }
+
+          const financeSettings = tableRows('finance_settings').find(
+            (fs) => fs.tenant_id === tenantId
+          );
+          const branch = tableRows('branches').find((b) => b.id === branchId);
+          const currency = String(
+            financeSettings?.base_currency ?? branch?.currency ?? 'KES'
+          )
+            .trim()
+            .toUpperCase() || 'KES';
+
+          const invoiceNumber = `INV-2026-${String(invoiceCounter).padStart(4, '0')}`;
+          invoiceCounter += 1;
+          const invoiceId = nextId('a0000001');
+          const dueDate = new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10);
+
+          const createdInv: Row = {
+            id: invoiceId,
+            tenant_id: tenantId,
+            branch_id: branchId,
+            student_id: student.id,
+            invoice_number: invoiceNumber,
+            currency,
+            total_amount: fineAmount,
+            paid_amount: 0,
+            status: 'ISSUED',
+            due_date: dueDate,
+            created_at: nowIso,
+          };
+          allInvoices.push(createdInv);
+          postMockFeeInvoiceJournal(createdInv);
+
+          fine.status = 'INVOICED';
+          fine.fee_invoice_line_id = invoiceId;
+          fine.updated_at = nowIso;
+
+          tableRows('audit_logs').unshift({
+            id: nextId('b0000001'),
+            tenant_id: tenantId,
+            branch_id: branchId,
+            actor_id: currentSession?.user.id ?? DEMO_ADMIN_ID,
+            action: 'CREATE',
+            entity_type: 'Invoice',
+            entity_id: invoiceId,
+            old_values: null,
+            new_values: {
+              invoice_number: invoiceNumber,
+              source: 'LIBRARY_FINE',
+              library_fine_id: fine.id,
+              student_id: student.id,
+              total_amount: fineAmount,
+              currency,
+              status: 'ISSUED',
+            },
+            ip_address: '127.0.0.1',
+            created_at: nowIso,
+          });
+
+          return {
+            data: { fine: { ...fine }, invoice: { ...createdInv }, mode: 'CREATED' },
+            error: null,
+          };
+        }
+        case 'waive_library_fine': {
+          const fineId = String(params.p_fine_id ?? '');
+          const reason = String(params.p_reason ?? '').trim();
+          const waivedBy = String(params.p_waived_by ?? '').trim() || 'Library Admin';
+          if (!reason) {
+            return { data: null, error: { message: 'A waiver reason is required.' } };
+          }
+          const fine = tableRows('library_fines').find((f) => f.id === fineId);
+          if (!fine) {
+            return { data: null, error: { message: 'Library fine record not found.' } };
+          }
+          const tenantId = String(fine.tenant_id ?? activeTenantId ?? DEMO_TENANT_ID);
+          const nowIso = new Date().toISOString();
+          const fineAmount = Math.round(Number(fine.amount ?? 0) * 100) / 100;
+
+          if (fine.fee_invoice_line_id) {
+            const inv = tableRows('invoices').find(
+              (i) => i.tenant_id === tenantId && i.id === fine.fee_invoice_line_id
+            );
+            if (inv && inv.status !== 'VOID') {
+              const invTotal = Number(inv.total_amount ?? 0);
+              const invPaid = Number(inv.paid_amount ?? 0);
+              if (invTotal > fineAmount) {
+                const nextTotal = Math.round((invTotal - fineAmount) * 100) / 100;
+                if (nextTotal < invPaid) {
+                  return {
+                    data: null,
+                    error: {
+                      message:
+                        'Cannot waive a library fine after payments have covered its balance.',
+                    },
+                  };
+                }
+                fine.status = 'WAIVED';
+                fine.waiver_reason = reason;
+                fine.waived_by = waivedBy;
+                fine.fee_invoice_line_id = null;
+                fine.updated_at = nowIso;
+
+                inv.total_amount = nextTotal;
+                if (invPaid > 0 && nextTotal === invPaid) {
+                  inv.status = 'PAID';
+                }
+                inv.updated_at = nowIso;
+
+                if (inv.status !== 'DRAFT') {
+                  const adjEntry = tableRows('journal_entries').find(
+                    (e) =>
+                      e.tenant_id === tenantId &&
+                      e.source_type === 'ADJUSTMENT' &&
+                      e.source_id === fine.id &&
+                      e.status === 'POSTED' &&
+                      !e.reversed_by_entry_id
+                  );
+                  if (adjEntry) {
+                    reverseMockJournalEntry(
+                      adjEntry,
+                      `Waive library fine on invoice ${String(inv.invoice_number ?? '')}`,
+                      nowIso
+                    );
+                  }
+                }
+                return { data: { ...fine }, error: null };
+              } else {
+                if (invPaid > 0) {
+                  return {
+                    data: null,
+                    error: {
+                      message:
+                        'Cannot waive a library fine after payment has been recorded on its Fees invoice.',
+                    },
+                  };
+                }
+                fine.status = 'WAIVED';
+                fine.waiver_reason = reason;
+                fine.waived_by = waivedBy;
+                fine.fee_invoice_line_id = null;
+                fine.updated_at = nowIso;
+
+                inv.status = 'VOID';
+                inv.updated_at = nowIso;
+                reverseMockFeeInvoiceJournal(inv);
+                return { data: { ...fine }, error: null };
+              }
+            }
+          }
+
+          fine.status = 'WAIVED';
+          fine.waiver_reason = reason;
+          fine.waived_by = waivedBy;
+          fine.updated_at = nowIso;
+          return { data: { ...fine }, error: null };
         }
         case 'log_audit': {
           tableRows('audit_logs').unshift({
@@ -4182,6 +5098,7 @@ export function createMockSupabaseClient(): SupabaseClient {
                 journal_entry_id: journalId,
                 created_at: nowIso,
               });
+              syncLibraryFinesForInvoice(inv, nowIso);
             }
           } else if (purpose === 'WALLET_TOPUP') {
             const guardianId = String(order.target_entity_id);
@@ -4231,6 +5148,20 @@ export function createMockSupabaseClient(): SupabaseClient {
                 loan.fine_amount = Math.round(amountCents) / 100;
               }
               loan.updated_at = nowIso;
+            }
+            for (const fine of tableRows('library_fines')) {
+              if (fine.id === order.target_entity_id || fine.loan_id === order.target_entity_id) {
+                fine.status = 'PAID';
+                fine.updated_at = nowIso;
+                settleInvoiceLinkedToFine(
+                  fine,
+                  'STRIPE',
+                  uid('f2000001', 9),
+                  String(order.stripe_payment_intent_id ?? order.id),
+                  String(order.id),
+                  nowIso
+                );
+              }
             }
           } else if (purpose === 'ACTIVITY_EVENT') {
             const part = tableRows('activity_event_participants').find(
@@ -4373,6 +5304,7 @@ export function createMockSupabaseClient(): SupabaseClient {
                 journal_entry_id: journalId,
                 created_at: nowIso,
               });
+              syncLibraryFinesForInvoice(inv, nowIso);
             }
           } else if (purpose === 'WALLET_TOPUP') {
             const guardianId = String(reqRow.target_entity_id);
@@ -4422,6 +5354,20 @@ export function createMockSupabaseClient(): SupabaseClient {
                 loan.fine_amount = Math.round(amountCents) / 100;
               }
               loan.updated_at = nowIso;
+            }
+            for (const fine of tableRows('library_fines')) {
+              if (fine.id === reqRow.target_entity_id || fine.loan_id === reqRow.target_entity_id) {
+                fine.status = 'PAID';
+                fine.updated_at = nowIso;
+                settleInvoiceLinkedToFine(
+                  fine,
+                  'MPESA',
+                  uid('f2000001', 3),
+                  String(reqRow.telco_reference ?? reqRow.id),
+                  String(reqRow.id),
+                  nowIso
+                );
+              }
             }
           } else if (purpose === 'ACTIVITY_EVENT') {
             const part = tableRows('activity_event_participants').find(
@@ -4534,6 +5480,7 @@ export function createMockSupabaseClient(): SupabaseClient {
                 journal_entry_id: journalId,
                 created_at: nowIso,
               });
+              syncLibraryFinesForInvoice(inv, nowIso);
             }
           } else if (purpose === 'WALLET_TOPUP') {
             const guardianId = String(reqRow.target_entity_id);
@@ -4583,6 +5530,20 @@ export function createMockSupabaseClient(): SupabaseClient {
                 loan.fine_amount = Math.round(amountCents) / 100;
               }
               loan.updated_at = nowIso;
+            }
+            for (const fine of tableRows('library_fines')) {
+              if (fine.id === reqRow.target_entity_id || fine.loan_id === reqRow.target_entity_id) {
+                fine.status = 'PAID';
+                fine.updated_at = nowIso;
+                settleInvoiceLinkedToFine(
+                  fine,
+                  'MPESA',
+                  uid('f2000001', 3),
+                  String(reqRow.mpesa_receipt_number ?? reqRow.id),
+                  String(reqRow.id),
+                  nowIso
+                );
+              }
             }
           } else if (purpose === 'ACTIVITY_EVENT') {
             const part = tableRows('activity_event_participants').find(
@@ -4906,18 +5867,23 @@ export function createMockSupabaseClient(): SupabaseClient {
             grossAmountCents = Number(body.amountCents ?? 100000);
           } else if (purpose === 'LIBRARY_FINE') {
             const loan = tableRows('library_loans').find((l) => l.id === body.loanId);
-            if (!loan) return { data: null, error: { message: 'Library loan not found.' } };
-            const book = tableRows('library_books').find((b) => b.id === loan.book_id);
-            let fineMajor = Number(loan.fine_amount ?? 0);
-            if (fineMajor <= 0 && book) {
+            const fineRecord = tableRows('library_fines').find(
+              (f) => f.id === body.loanId || f.loan_id === body.loanId
+            );
+            if (!loan && !fineRecord) return { data: null, error: { message: 'Library loan not found.' } };
+            const book = loan ? tableRows('library_books').find((b) => b.id === loan.book_id) : undefined;
+            let fineMajor = Number(body.amountCents ?? 0) > 0
+              ? Number(body.amountCents) / 100
+              : Number(fineRecord?.amount ?? loan?.fine_amount ?? 0);
+            if (fineMajor <= 0 && loan && book) {
               const dueMs = Date.parse(`${String(loan.due_date).slice(0, 10)}T00:00:00.000Z`);
               const todayMs = Date.parse(`${new Date().toISOString().slice(0, 10)}T00:00:00.000Z`);
               const days = dueMs < todayMs ? Math.round((todayMs - dueMs) / 86_400_000) : 0;
               fineMajor = days * Number(book.daily_fine_amount ?? 0);
             }
-            targetEntityId = String(loan.id);
+            targetEntityId = String(loan?.id ?? fineRecord?.id ?? body.loanId);
             grossAmountCents = Math.max(100, Math.round(fineMajor * 100));
-            branchId = (loan.branch_id as string | null) ?? null;
+            branchId = ((loan?.branch_id as string | null) ?? null);
           } else if (purpose === 'ACTIVITY_EVENT') {
             const part = tableRows('activity_event_participants').find(
               (p) => p.id === body.participantId
@@ -5133,18 +6099,23 @@ export function createMockSupabaseClient(): SupabaseClient {
             amountCents = Number(body.amountCents ?? 100000);
           } else if (purpose === 'LIBRARY_FINE') {
             const loan = tableRows('library_loans').find((l) => l.id === body.loanId);
-            if (!loan) return { data: null, error: { message: 'Library loan not found.' } };
-            const book = tableRows('library_books').find((b) => b.id === loan.book_id);
-            let fineMajor = Number(loan.fine_amount ?? 0);
-            if (fineMajor <= 0 && book) {
+            const fineRecord = tableRows('library_fines').find(
+              (f) => f.id === body.loanId || f.loan_id === body.loanId
+            );
+            if (!loan && !fineRecord) return { data: null, error: { message: 'Library loan not found.' } };
+            const book = loan ? tableRows('library_books').find((b) => b.id === loan.book_id) : undefined;
+            let fineMajor = Number(body.amountCents ?? 0) > 0
+              ? Number(body.amountCents) / 100
+              : Number(fineRecord?.amount ?? loan?.fine_amount ?? 0);
+            if (fineMajor <= 0 && loan && book) {
               const dueMs = Date.parse(`${String(loan.due_date).slice(0, 10)}T00:00:00.000Z`);
               const todayMs = Date.parse(`${new Date().toISOString().slice(0, 10)}T00:00:00.000Z`);
               const days = dueMs < todayMs ? Math.round((todayMs - dueMs) / 86_400_000) : 0;
               fineMajor = days * Number(book.daily_fine_amount ?? 0);
             }
-            targetEntityId = String(loan.id);
+            targetEntityId = String(loan?.id ?? fineRecord?.id ?? body.loanId);
             amountCents = Math.max(100, Math.round(fineMajor * 100));
-            branchId = (loan.branch_id as string | null) ?? null;
+            branchId = ((loan?.branch_id as string | null) ?? null);
           } else if (purpose === 'ACTIVITY_EVENT') {
             const part = tableRows('activity_event_participants').find(
               (p) => p.id === body.participantId
@@ -5919,19 +6890,24 @@ export function createMockSupabaseClient(): SupabaseClient {
             transactionDesc = 'Wallet topup';
           } else if (purpose === 'LIBRARY_FINE') {
             const loan = tableRows('library_loans').find((l) => l.id === body.loanId);
-            if (!loan) return { data: null, error: { message: 'Library loan not found.' } };
-            const book = tableRows('library_books').find((b) => b.id === loan.book_id);
-            let fineMajor = Number(loan.fine_amount ?? 0);
-            if (fineMajor <= 0 && book) {
+            const fineRecord = tableRows('library_fines').find(
+              (f) => f.id === body.loanId || f.loan_id === body.loanId
+            );
+            if (!loan && !fineRecord) return { data: null, error: { message: 'Library loan not found.' } };
+            const book = loan ? tableRows('library_books').find((b) => b.id === loan.book_id) : undefined;
+            let fineMajor = Number(body.amountCents ?? 0) > 0
+              ? Number(body.amountCents) / 100
+              : Number(fineRecord?.amount ?? loan?.fine_amount ?? 0);
+            if (fineMajor <= 0 && loan && book) {
               const dueMs = Date.parse(`${String(loan.due_date).slice(0, 10)}T00:00:00.000Z`);
               const todayMs = Date.parse(`${new Date().toISOString().slice(0, 10)}T00:00:00.000Z`);
               const days = dueMs < todayMs ? Math.round((todayMs - dueMs) / 86_400_000) : 0;
               fineMajor = days * Number(book.daily_fine_amount ?? 0);
             }
-            targetEntityId = String(loan.id);
+            targetEntityId = String(loan?.id ?? fineRecord?.id ?? body.loanId);
             amountCents = Math.max(100, Math.round(fineMajor * 100));
-            branchId = (loan.branch_id as string | null) ?? null;
-            accountReference = `LIB${String(loan.id).slice(0, 8)}`.toUpperCase();
+            branchId = ((loan?.branch_id as string | null) ?? null);
+            accountReference = `LIB${targetEntityId.slice(0, 8)}`.toUpperCase();
             transactionDesc = 'Library fine';
           } else if (purpose === 'ACTIVITY_EVENT') {
             const part = tableRows('activity_event_participants').find(

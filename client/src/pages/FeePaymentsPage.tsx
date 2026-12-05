@@ -956,7 +956,7 @@ export default function FeePaymentsPage() {
                               <div className="flex items-center gap-1.5 font-medium text-foreground">
                                 {invoice ? (
                                   <Link
-                                    to={`/invoices?invoice=${encodeURIComponent(invoice.id)}`}
+                                    to={`/invoices/${encodeURIComponent(invoice.id)}`}
                                     className="inline-flex items-center gap-1 font-mono text-sm font-semibold text-foreground underline-offset-4 hover:text-forest hover:underline"
                                   >
                                     <span>{invoice.invoice_number}</span>

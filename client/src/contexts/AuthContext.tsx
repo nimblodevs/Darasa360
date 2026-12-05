@@ -1,6 +1,5 @@
-/* eslint-disable react-refresh/only-export-components */
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import type { ReactNode } from 'react';
+import type { Context, ReactNode } from 'react';
 import type { Session, User } from '@supabase/supabase-js';
 import { supabase } from '@/lib/supabase';
 import { fetchProfile, fetchTenant, touchLastLogin } from '@/lib/api';
@@ -32,7 +31,13 @@ interface AuthContextValue {
   setDevRole: (roleType: 'platform_admin' | 'school_admin' | 'user' | string, customRole?: Role | null) => void;
 }
 
-const AuthContext = createContext<AuthContextValue | undefined>(undefined);
+const AUTH_CONTEXT_KEY = Symbol.for('darasa360.AuthContext');
+const globalWithAuth = globalThis as typeof globalThis & {
+  [AUTH_CONTEXT_KEY]?: Context<AuthContextValue | undefined>;
+};
+const AuthContext =
+  globalWithAuth[AUTH_CONTEXT_KEY] ??
+  (globalWithAuth[AUTH_CONTEXT_KEY] = createContext<AuthContextValue | undefined>(undefined));
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 

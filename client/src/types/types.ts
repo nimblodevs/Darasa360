@@ -1268,10 +1268,49 @@ export interface SchoolCalendarEvent {
 /* Library Management                                                  */
 /* ------------------------------------------------------------------ */
 
-export type LibraryCopyStatus = 'AVAILABLE' | 'ISSUED' | 'RESERVED' | 'MAINTENANCE' | 'DAMAGED' | 'LOST';
+export type LibraryCopyStatus =
+  | 'AVAILABLE'
+  | 'ISSUED'
+  | 'RESERVED'
+  | 'MAINTENANCE'
+  | 'IN_REPAIR'
+  | 'DAMAGED'
+  | 'LOST'
+  | 'WITHDRAWN';
+export type LibraryCopyCondition = 'NEW' | 'GOOD' | 'FAIR' | 'POOR';
+export type LibraryCopySource = 'PURCHASE' | 'DONATION' | 'GOVERNMENT_ISSUE';
 export type LibraryBorrowerType = 'STUDENT' | 'TEACHER' | 'STAFF';
 export type LibraryLoanStatus = 'ISSUED' | 'OVERDUE' | 'RETURNED' | 'LOST';
 export type LibraryReturnCondition = 'GOOD' | 'DAMAGED' | 'LOST';
+export type LibraryLostItemFeeMode = 'REPLACEMENT_COST' | 'FIXED' | 'CUSTOM';
+export type LibraryMemberStatus = 'ACTIVE' | 'SUSPENDED' | 'EXPIRED';
+export type LibraryReservationStatus = 'WAITING' | 'READY' | 'FULFILLED' | 'CANCELLED' | 'EXPIRED';
+export type LibraryFineType = 'OVERDUE' | 'LOST' | 'DAMAGED' | 'OTHER';
+export type LibraryFineStatus = 'PENDING' | 'INVOICED' | 'PAID' | 'WAIVED';
+export type LibraryStocktakeStatus = 'OPEN' | 'COUNTED' | 'POSTED';
+export type LibraryStocktakeFoundStatus = 'PENDING' | 'FOUND' | 'MISSING' | 'MISPLACED';
+export type LibraryClassSetStatus = 'ACTIVE' | 'RECONCILED';
+
+export interface LibrarySettings {
+  tenant_id: string;
+  isEnabled: boolean;
+  loanDaysStudent: number;
+  loanDaysStaff: number;
+  maxLoansStudent: number;
+  maxLoansStaff: number;
+  maxRenewals: number;
+  finePerDay: number;
+  fineCap: number | null;
+  graceDays: number;
+  blockBorrowingAtFineAmount: number;
+  lostItemFeeMode: LibraryLostItemFeeMode;
+  fixedLostItemFee: number;
+  fineCountsWeekendsAndHolidays: boolean;
+  skipClosedCalendarDays: boolean;
+  postFinesToFees: boolean;
+  allowSelfReservation: boolean;
+  updatedAt?: string;
+}
 
 export interface LibraryCategory {
   id: string;
@@ -1279,8 +1318,22 @@ export interface LibraryCategory {
   name: string;
   code: string | null;
   description: string | null;
+  defaultLoanDays?: number | null;
   isActive: boolean;
   bookCount?: number;
+  created_at?: string;
+}
+
+export interface LibraryShelfLocation {
+  id: string;
+  tenant_id: string;
+  branch_id: string | null;
+  name: string;
+  code: string | null;
+  notes: string | null;
+  isActive: boolean;
+  bookCount?: number;
+  copyCount?: number;
   created_at?: string;
 }
 
@@ -1291,6 +1344,12 @@ export interface LibraryCopy {
   bookId: string;
   accessionNumber: string;
   status: LibraryCopyStatus;
+  shelfLocationId?: string | null;
+  shelfLocationName?: string | null;
+  condition?: LibraryCopyCondition;
+  price?: number | null;
+  source?: LibraryCopySource;
+  acquisitionRef?: string | null;
   acquiredDate: string | null;
   conditionNote: string | null;
   activeLoan?: {
@@ -1316,10 +1375,16 @@ export interface LibraryBook {
   publisher: string | null;
   publicationYear: number | null;
   edition: string | null;
+  language?: string | null;
+  classification?: string | null;
   subjectArea: string | null;
   gradeLevel: string | null;
   shelfLocation: string | null;
+  shelfLocationId?: string | null;
   dailyFineAmount: number;
+  replacementCost?: number | null;
+  isReferenceOnly?: boolean;
+  tags?: string[];
   description: string | null;
   isActive: boolean;
   totalCopies: number;
@@ -1344,6 +1409,7 @@ export interface LibraryLoan {
   issuedDate: string;
   dueDate: string;
   returnedDate: string | null;
+  renewalCount?: number;
   status: LibraryLoanStatus;
   returnCondition: LibraryReturnCondition | null;
   daysOverdue: number;
@@ -1356,12 +1422,174 @@ export interface LibraryLoan {
   createdAt?: string;
 }
 
+export interface LibraryMember {
+  id: string;
+  tenant_id: string;
+  branch_id: string | null;
+  memberType: LibraryBorrowerType;
+  studentId: string | null;
+  staffId: string | null;
+  fullName: string;
+  identifier: string;
+  cardNo: string;
+  status: LibraryMemberStatus;
+  joinedAt: string;
+  activeLoansCount: number;
+  overdueLoansCount: number;
+  unpaidFineAmount: number;
+  gradeOrDepartment?: string | null;
+}
+
+export interface LibraryReservation {
+  id: string;
+  tenant_id: string;
+  bookId: string;
+  bookTitle: string;
+  bookAuthor: string;
+  memberId: string;
+  memberName: string;
+  memberIdentifier: string;
+  memberType: LibraryBorrowerType;
+  requestedAt: string;
+  status: LibraryReservationStatus;
+  readyAt: string | null;
+  holdExpiresAt: string | null;
+  copyId: string | null;
+  accessionNumber?: string | null;
+  notes?: string | null;
+}
+
+export interface LibraryFine {
+  id: string;
+  tenant_id: string;
+  memberId: string;
+  memberName: string;
+  memberIdentifier: string;
+  loanId: string | null;
+  bookTitle?: string | null;
+  accessionNumber?: string | null;
+  type: LibraryFineType;
+  amount: number;
+  accruedDays: number;
+  status: LibraryFineStatus;
+  waivedBy: string | null;
+  waiverReason: string | null;
+  feeInvoiceLineId: string | null;
+  feeInvoiceNumber?: string | null;
+  feeInvoiceStatus?: InvoiceStatus | null;
+  studentId?: string | null;
+  createdAt: string;
+}
+
+export interface LibraryStocktakeLine {
+  id: string;
+  stocktakeId: string;
+  copyId: string;
+  bookId: string;
+  bookTitle: string;
+  accessionNumber: string;
+  shelfLocation: string | null;
+  expectedStatus: LibraryCopyStatus;
+  foundStatus: LibraryStocktakeFoundStatus;
+  notes: string | null;
+}
+
+export interface LibraryStocktake {
+  id: string;
+  tenant_id: string;
+  branch_id: string | null;
+  title: string;
+  date: string;
+  status: LibraryStocktakeStatus;
+  shelfLocationId: string | null;
+  shelfLocationName?: string | null;
+  countedBy: string | null;
+  approvedBy: string | null;
+  lines: LibraryStocktakeLine[];
+  createdAt: string;
+}
+
+export interface LibraryClassSet {
+  id: string;
+  tenant_id: string;
+  branch_id: string | null;
+  bookId: string;
+  bookTitle: string;
+  gradeLevelId: string | null;
+  gradeLevelName: string;
+  classroomId: string | null;
+  classroomName: string | null;
+  termId: string | null;
+  termName: string;
+  issuedToStaffId: string;
+  issuedToStaffName: string;
+  quantityIssued: number;
+  quantityReturned: number;
+  quantityLost: number;
+  issuedAt: string;
+  returnedAt: string | null;
+  status: LibraryClassSetStatus;
+  notes: string | null;
+}
+
+export interface LibraryClearanceStatus {
+  memberId: string;
+  memberName: string;
+  memberType: LibraryBorrowerType;
+  identifier: string;
+  cardNo: string;
+  memberStatus: LibraryMemberStatus;
+  activeLoansCount: number;
+  overdueLoansCount: number;
+  unpaidFinesAmount: number;
+  cleared: boolean;
+  blockingReasons: string[];
+}
+
+export interface LibraryReportSnapshot {
+  collectionSize: {
+    totalTitles: number;
+    totalCopies: number;
+    availableCopies: number;
+    issuedCopies: number;
+    lostOrDamagedCopies: number;
+    byCategory: Array<{ name: string; titles: number; copies: number }>;
+    bySource: Array<{ source: string; copies: number }>;
+  };
+  overdueLoans: LibraryLoan[];
+  popularTitles: Array<{
+    bookId: string;
+    title: string;
+    author: string;
+    loanCount: number;
+    totalCopies: number;
+  }>;
+  borrowingByType: Array<{ type: LibraryBorrowerType; active: number; total: number }>;
+  lostAndDamagedCopies: Array<{
+    copyId: string;
+    accessionNumber: string;
+    bookTitle: string;
+    status: LibraryCopyStatus;
+    conditionNote: string | null;
+  }>;
+  finesSummary: {
+    totalAssessed: number;
+    collected: number;
+    waived: number;
+    pending: number;
+  };
+}
+
 export interface LibraryBorrowerOption {
   id: string;
   type: LibraryBorrowerType;
   fullName: string;
   identifier: string;
   branchId: string | null;
+  cardNo?: string;
+  memberStatus?: LibraryMemberStatus;
+  activeLoansCount?: number;
+  unpaidFineAmount?: number;
 }
 
 export interface LibrarySummary {
@@ -1369,6 +1597,9 @@ export interface LibrarySummary {
   totalCopies: number;
   availableCopies: number;
   categoriesCount: number;
+  shelfLocationsCount?: number;
+  membersCount?: number;
+  activeReservationsCount?: number;
   activeLoans: number;
   overdueLoans: number;
   outstandingFines: number;
