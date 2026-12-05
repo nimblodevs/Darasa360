@@ -242,4 +242,116 @@ describe('Stripe & Link Payment Flows', () => {
     await user.click(await screen.findByRole('button', { name: /Confirm/i }));
     await screen.findByText('Payment settled');
   });
+
+  it('allows partial invoice payment via Card & Link and validates bounds', async () => {
+    const user = userEvent.setup();
+    const onSuccess = vi.fn();
+    const INVOICE_3_ID = 'a0000001-0000-4000-8000-000000000003';
+
+    renderWithQuery(
+      <StripeCheckoutDialog
+        open
+        onOpenChange={vi.fn()}
+        tenantId={TENANT_ID}
+        purpose="INVOICE"
+        invoiceId={INVOICE_3_ID}
+        amountCents={11200000}
+        email="parent@acaciaridge.edu"
+        title="Pay INV-2026-0003"
+        onSuccess={onSuccess}
+      />
+    );
+
+    await screen.findByRole('button', { name: /Confirm/i });
+    await user.click(screen.getByRole('button', { name: /Partial payment/i }));
+
+    const partialInput = screen.getByLabelText(/Amount to pay/i);
+    expect(screen.getByText(/Enter a valid partial payment amount above/i)).toBeInTheDocument();
+
+    await user.type(partialInput, '150000');
+    expect(await screen.findByText(/Amount exceeds the outstanding balance/i)).toBeInTheDocument();
+
+    await user.clear(partialInput);
+    await user.type(partialInput, '30000');
+    expect(screen.getByText(/Remaining balance after payment:/i)).toBeInTheDocument();
+
+    const confirmBtn = await screen.findByRole('button', { name: /Confirm Ksh\s*30,000/i });
+    await waitFor(() => expect(confirmBtn).toBeEnabled());
+    await user.click(confirmBtn);
+
+    await screen.findByText('Payment settled');
+    expect(screen.getByText(/Remaining invoice balance: Ksh\s*82,000/i)).toBeInTheDocument();
+    expect(onSuccess).toHaveBeenCalledTimes(1);
+    expect(onSuccess.mock.calls[0]?.[0]?.gross_amount_cents).toBe(3000000);
+
+    const { data: invoiceRow } = await supabase
+      .from('invoices')
+      .select('status, paid_amount')
+      .eq('id', INVOICE_3_ID)
+      .single();
+    expect(invoiceRow?.status).toBe('PARTIALLY_PAID');
+    expect(Number(invoiceRow?.paid_amount)).toBe(30000);
+  });
+
+  it('keeps Card & Link controls stable while editing partial amount and settles via Card', async () => {
+    const user = userEvent.setup();
+    const onSuccess = vi.fn();
+    const INVOICE_2_ID = 'a0000001-0000-4000-8000-000000000002';
+
+    renderWithQuery(
+      <StripeCheckoutDialog
+        open
+        onOpenChange={vi.fn()}
+        tenantId={TENANT_ID}
+        purpose="INVOICE"
+        invoiceId={INVOICE_2_ID}
+        amountCents={6500000}
+        email="parent2@acaciaridge.edu"
+        title="Pay INV-2026-0002"
+        onSuccess={onSuccess}
+      />
+    );
+
+    await screen.findByRole('button', { name: /Confirm/i });
+    await user.click(screen.getByRole('button', { name: /Partial payment/i }));
+
+    const partialInput = screen.getByLabelText(/Amount to pay/i);
+    await user.type(partialInput, '150000');
+    expect(
+      await screen.findByText(/Adjust the partial payment amount above to continue with Card & Link/i)
+    ).toBeInTheDocument();
+
+    await user.clear(partialInput);
+    await user.type(partialInput, '25000');
+
+    // Card & Link toggle remains mounted while session syncs for the typed amount
+    const cardButton = screen.getByRole('button', { name: /^Card$/i });
+    await user.click(cardButton);
+
+    const confirmBtn = await screen.findByRole('button', { name: /Confirm Ksh\s*25,000/i });
+    await waitFor(() => expect(confirmBtn).toBeEnabled());
+    await user.click(confirmBtn);
+
+    await screen.findByText('Payment settled');
+    expect(onSuccess).toHaveBeenCalledTimes(1);
+    expect(onSuccess.mock.calls[0]?.[0]?.gross_amount_cents).toBe(2500000);
+    expect(onSuccess.mock.calls[0]?.[0]?.payment_method_type).toBe('card');
+  });
+
+  it('does not show partial payment toggle for fixed-fee purposes like WALLET_TOPUP', async () => {
+    renderWithQuery(
+      <StripeCheckoutDialog
+        open
+        onOpenChange={vi.fn()}
+        tenantId={TENANT_ID}
+        purpose="WALLET_TOPUP"
+        guardianId={GUARDIAN_1_ID}
+        amountCents={100000}
+        title="Wallet top-up"
+      />
+    );
+
+    await screen.findByRole('button', { name: /Confirm/i });
+    expect(screen.queryByRole('button', { name: /Partial payment/i })).not.toBeInTheDocument();
+  });
 });

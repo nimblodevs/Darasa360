@@ -285,4 +285,47 @@ describe('Safaricom M-Pesa Daraja APIs Integration', () => {
       expect(screen.getByText('ID Matched')).toBeInTheDocument();
     });
   });
+
+  it('supports partial invoice payment via Safaricom Daraja STK Push', async () => {
+    const user = userEvent.setup();
+    const onSuccess = vi.fn();
+
+    renderWithQuery(
+      <StripeCheckoutDialog
+        open
+        onOpenChange={vi.fn()}
+        tenantId={TENANT_ID}
+        purpose="INVOICE"
+        invoiceId={INVOICE_3_ID}
+        amountCents={6200000}
+        title="Pay INV-2026-0003"
+        onSuccess={onSuccess}
+      />
+    );
+
+    await user.click(await screen.findByRole('button', { name: /Partial payment/i }));
+    const partialInput = screen.getByLabelText(/Amount to pay/i);
+    await user.type(partialInput, '12000');
+
+    await user.click(screen.getByRole('button', { name: /Safaricom \(Daraja\)/i }));
+    await user.type(await screen.findByLabelText(/Safaricom M-Pesa number/i), '0712345678');
+    await user.click(
+      screen.getByRole('button', { name: /Send Safaricom STK Push \(Ksh\s*12,000\)/i })
+    );
+
+    await screen.findByText(/Safaricom STK sent to 254712345678/i);
+    await user.click(
+      screen.getByRole('button', { name: /Simulate Safaricom PIN Confirm \(Ksh\s*12,000\)/i })
+    );
+    await screen.findByText('Safaricom M-Pesa settled');
+    expect(screen.getByText(/Remaining invoice balance: Ksh\s*50,000/i)).toBeInTheDocument();
+
+    const { data: invoiceRow } = await supabase
+      .from('invoices')
+      .select('status, paid_amount')
+      .eq('id', INVOICE_3_ID)
+      .single();
+    expect(invoiceRow?.status).toBe('PARTIALLY_PAID');
+    expect(Number(invoiceRow?.paid_amount)).toBe(62000);
+  });
 });

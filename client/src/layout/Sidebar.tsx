@@ -1,38 +1,49 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import {
+  AlertTriangle,
   BarChart3,
+  BedDouble,
   BookMarked,
   BookOpen,
   Building2,
+  Bus,
+  CalendarCheck,
   CalendarDays,
   CalendarRange,
+  ChevronDown,
   ClipboardCheck,
   ClipboardList,
+  Compass,
   DoorOpen,
   FileSpreadsheet,
   GraduationCap,
+  History,
   KeyRound,
   Landmark,
   Layers,
   LayoutDashboard,
   Link2,
   Mail,
+  MapPin,
   MessageSquareText,
   PackageCheck,
+  Plus,
   Receipt,
   Scale,
   School,
   ScrollText,
+  Send,
   Settings,
+  Settings2,
   ShieldCheck,
   Smartphone,
+  Truck,
   Trophy,
   User,
   UserCheck,
   Users,
   Wallet,
-  Plus,
 } from 'lucide-react';
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
 import { useWorkspace } from '@/contexts/WorkspaceContext';
@@ -41,6 +52,14 @@ import { cn } from '@/lib/utils';
 import { hasWalletPermission } from '@/lib/wallet-permissions';
 import { useUiStore } from '@/stores/useUiStore';
 import type { GuardianPermission, ModuleKey, WalletPermission } from '@/types/types';
+
+interface SidebarSubItem {
+  label: string;
+  to: string;
+  icon: typeof LayoutDashboard;
+  exact?: boolean;
+  match?: (pathname: string) => boolean;
+}
 
 interface NavItem {
   label: string;
@@ -53,6 +72,8 @@ interface NavItem {
   platformOnly?: boolean;
   exact?: boolean;
   managerOnly?: boolean;
+  match?: (pathname: string) => boolean;
+  children?: SidebarSubItem[];
 }
 
 interface NavGroup {
@@ -130,7 +151,39 @@ const NAV_GROUPS: NavGroup[] = [
   },
   {
     label: 'Student life',
-    items: [{ label: 'Activities', to: '/activities', module: 'cocurricular', icon: Trophy }],
+    items: [
+      {
+        label: 'Activities',
+        to: '/activities',
+        module: 'cocurricular',
+        icon: Trophy,
+        exact: true,
+      },
+      {
+        label: 'Members & Terms',
+        to: '/activities/members',
+        module: 'cocurricular',
+        icon: Users,
+        match: (pathname) =>
+          pathname === '/activities/members' || /^\/activities\/[^/]+\/members$/.test(pathname),
+      },
+      {
+        label: 'Sessions & Attendance',
+        to: '/activities/sessions',
+        module: 'cocurricular',
+        icon: CalendarCheck,
+        match: (pathname) =>
+          pathname === '/activities/sessions' || /^\/activities\/[^/]+\/sessions$/.test(pathname),
+      },
+      {
+        label: 'Trips & Events',
+        to: '/activities/events',
+        module: 'cocurricular',
+        icon: Compass,
+        match: (pathname) =>
+          pathname === '/activities/events' || /^\/activities\/[^/]+\/events$/.test(pathname),
+      },
+    ],
   },
   {
     label: 'Finance',
@@ -190,7 +243,29 @@ const NAV_GROUPS: NavGroup[] = [
   },
   {
     label: 'Boarding',
-    items: [{ label: 'Hostels & beds', to: '/boarding', module: 'boarding', icon: Building2 }],
+    items: [
+      { label: 'Boarding Setup', to: '/boarding', module: 'boarding', icon: Settings, exact: true },
+      { label: 'Hostels', to: '/boarding/hostels', module: 'boarding', icon: Building2 },
+      { label: 'Rooms & Beds', to: '/boarding/rooms', module: 'boarding', icon: DoorOpen },
+      { label: 'Student Profiles', to: '/boarding/profiles', module: 'boarding', icon: Users },
+      { label: 'Bed Allocations', to: '/boarding/allocations', module: 'boarding', icon: BedDouble },
+      { label: 'Hostel Staff', to: '/boarding/staff', module: 'boarding', icon: UserCheck },
+    ],
+  },
+  {
+    label: 'Transport',
+    items: [
+      { label: 'Transport Settings', to: '/transport/settings', module: 'transport', icon: Settings, exact: true },
+      { label: 'Live Trips & Dispatch', to: '/transport/trips', module: 'transport', icon: Bus },
+      { label: 'My Trips (Driver)', to: '/transport/driver/my-trips', module: 'transport', icon: Bus },
+      { label: 'Change Requests', to: '/transport/change-requests', module: 'transport', icon: ShieldCheck },
+      { label: 'Student Enrolments', to: '/transport/enrolments', module: 'transport', icon: Users },
+      { label: 'Routes & Stops', to: '/transport/routes', module: 'transport', icon: MapPin },
+      { label: 'Vehicles & Fleet Logs', to: '/transport/vehicles', module: 'transport', icon: Truck },
+      { label: 'Drivers & Attendants', to: '/transport/crew', module: 'transport', icon: Users },
+      { label: 'Incidents & Safety Logs', to: '/transport/incidents', module: 'transport', icon: AlertTriangle },
+      { label: 'Transport Reports', to: '/reports/transport', module: 'transport', icon: BarChart3 },
+    ],
   },
   {
     label: 'Library',
@@ -215,6 +290,12 @@ const NAV_GROUPS: NavGroup[] = [
         to: '/communications/sms',
         anyModule: ['communications', 'organization', 'students', 'invoices', 'finance'],
         icon: MessageSquareText,
+        match: (pathname) => pathname.startsWith('/communications/sms'),
+        children: [
+          { label: 'Compose & Send', to: '/communications/sms', icon: Send, exact: true },
+          { label: 'Campaign History', to: '/communications/sms/history', icon: History },
+          { label: 'Sender ID & Groups', to: '/communications/sms/settings', icon: Settings2 },
+        ],
       },
       {
         label: 'SMS Messages',
@@ -251,6 +332,26 @@ function BrandMark({ compact = false }: { compact?: boolean }) {
   );
 }
 
+function matchesItemPath(item: { to: string; exact?: boolean; match?: (p: string) => boolean }, pathname: string): boolean {
+  if (item.match) return item.match(pathname);
+  if (item.to === '/' || item.exact) return pathname === item.to;
+  if (item.to === '/library') {
+    return (
+      pathname === '/library' ||
+      pathname === '/library/new' ||
+      pathname.startsWith('/library/books/') ||
+      /^\/library\/[^/]+\/edit$/.test(pathname)
+    );
+  }
+  if (item.to === '/admin/wallets') {
+    return (
+      pathname === '/admin/wallets' ||
+      (pathname.startsWith('/admin/wallets/') && !pathname.startsWith('/admin/wallets/reconcile'))
+    );
+  }
+  return pathname.startsWith(item.to);
+}
+
 function NavList({
   onNavigate,
   collapsed = false,
@@ -271,6 +372,11 @@ function NavList({
   } = useWorkspace();
   const location = useLocation();
   const boardingEnabled = tenant?.settings?.boardingEnabled === true;
+  const transportEnabled = tenant?.settings?.transportEnabled !== false;
+  const [openMenus, setOpenMenus] = useState<Record<string, boolean>>({
+    'Bulk SMS': true,
+  });
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
 
   const canManageLibrary = Boolean(
     isAdmin ||
@@ -285,91 +391,183 @@ function NavList({
       NAV_GROUPS.map((group) => {
         return {
           ...group,
-          items: group.items
-            .filter((item) => {
-              if (item.platformOnly && !isPlatformAdmin) return false;
-              if (item.walletPermission) {
-                const allowed = canWallet
-                  ? canWallet(item.walletPermission)
-                  : hasWalletPermission(
-                      {
-                        isPlatformAdmin: Boolean(isPlatformAdmin),
-                        isAdmin: Boolean(isAdmin),
-                        can,
-                        hasOwnWallet: Boolean(guardian),
-                      },
-                      item.walletPermission
-                    );
-                if (!allowed) return false;
-              }
-              if (item.parPermission) {
-                const allowed = canPar
-                  ? canPar(item.parPermission)
-                  : hasParPermission(
-                      {
-                        isPlatformAdmin: Boolean(isPlatformAdmin),
-                        isAdmin: Boolean(isAdmin),
-                        can,
-                        hasOwnProfile: Boolean(guardian),
-                      },
-                      item.parPermission
-                    );
-                if (!allowed) return false;
-              }
-              if (item.anyModule && !item.anyModule.some((mod) => can(mod))) {
+          items: group.items.filter((item) => {
+            if (item.platformOnly && !isPlatformAdmin) return false;
+            if (item.walletPermission) {
+              const allowed = canWallet
+                ? canWallet(item.walletPermission)
+                : hasWalletPermission(
+                    {
+                      isPlatformAdmin: Boolean(isPlatformAdmin),
+                      isAdmin: Boolean(isAdmin),
+                      can,
+                      hasOwnWallet: Boolean(guardian),
+                    },
+                    item.walletPermission
+                  );
+              if (!allowed) return false;
+            }
+            if (item.parPermission) {
+              const allowed = canPar
+                ? canPar(item.parPermission)
+                : hasParPermission(
+                    {
+                      isPlatformAdmin: Boolean(isPlatformAdmin),
+                      isAdmin: Boolean(isAdmin),
+                      can,
+                      hasOwnProfile: Boolean(guardian),
+                    },
+                    item.parPermission
+                  );
+              if (!allowed) return false;
+            }
+            if (item.anyModule && !item.anyModule.some((mod) => can(mod))) {
+              return false;
+            }
+            if (item.module) {
+              if (!can(item.module)) return false;
+              if (
+                item.module === 'boarding' &&
+                !boardingEnabled &&
+                !(typeof canManageTenantModule === 'function' ? canManageTenantModule('boarding') : isAdmin)
+              ) {
                 return false;
               }
-              if (item.module) {
-                if (!can(item.module)) return false;
-                if (
-                  item.module === 'boarding' &&
-                  !boardingEnabled &&
-                  !(typeof canManageTenantModule === 'function' ? canManageTenantModule('boarding') : isAdmin)
-                ) {
-                  return false;
-                }
-                if (item.module === 'library' && item.managerOnly && !canManageLibrary) {
-                  return false;
-                }
+              if (
+                item.module === 'transport' &&
+                !transportEnabled &&
+                !(typeof canManageTenantModule === 'function' ? canManageTenantModule('transport') : isAdmin)
+              ) {
+                return false;
               }
-              return true;
-            })
-            .map((item) => {
-              if (item.module === 'boarding' && !boardingEnabled) {
-                return { ...item, label: 'Set up boarding' };
+              if (item.module === 'library' && item.managerOnly && !canManageLibrary) {
+                return false;
               }
-              return item;
-            }),
+            }
+            return true;
+          }),
         };
       }).filter((group) => group.items.length > 0),
-    [boardingEnabled, can, canWallet, canPar, canManageTenantModule, canManageLibrary, guardian, isAdmin, isPlatformAdmin]
+    [boardingEnabled, transportEnabled, can, canWallet, canPar, canManageTenantModule, canManageLibrary, guardian, isAdmin, isPlatformAdmin]
   );
 
   return (
     <nav aria-label="Primary navigation" className="flex flex-1 flex-col gap-5 overflow-y-auto px-3 py-4">
-      {groups.map((group) => (
-        <div key={group.label}>
-          {!collapsed ? (
-            <p className="mb-1.5 px-2.5 text-[11px] font-semibold uppercase tracking-wider text-mint-strong/60">
-              {group.label}
-            </p>
-          ) : null}
-          <ul className="space-y-0.5">
-            {group.items.map((item) => {
-              const active =
-                item.to === '/' || item.exact
-                  ? location.pathname === item.to
-                  : item.to === '/library'
-                    ? location.pathname === '/library' ||
-                      location.pathname === '/library/new' ||
-                      location.pathname.startsWith('/library/books/') ||
-                      /^\/library\/[^/]+\/edit$/.test(location.pathname)
-                    : item.to === '/admin/wallets'
-                      ? location.pathname === '/admin/wallets' ||
-                        (location.pathname.startsWith('/admin/wallets/') &&
-                          !location.pathname.startsWith('/admin/wallets/reconcile'))
-                      : location.pathname.startsWith(item.to);
+      {groups.map((group) => {
+        const hasActiveItem = group.items.some((item) => matchesItemPath(item, location.pathname));
+        const isGroupOpen = isPlatformAdmin ? (openGroups[group.label] ?? hasActiveItem) : true;
+
+        return (
+          <div key={group.label}>
+            {!collapsed ? (
+              isPlatformAdmin ? (
+                <button
+                  type="button"
+                  aria-expanded={isGroupOpen}
+                  onClick={() =>
+                    setOpenGroups((prev) => ({
+                      ...prev,
+                      [group.label]: !isGroupOpen,
+                    }))
+                  }
+                  className="mb-1.5 flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-mint-strong/80 transition-colors hover:bg-white/8 hover:text-white"
+                >
+                  <span className="truncate">{group.label}</span>
+                  <ChevronDown
+                    className={cn(
+                      'h-3.5 w-3.5 shrink-0 text-mint-strong/70 transition-transform duration-150',
+                      !isGroupOpen && '-rotate-90'
+                    )}
+                  />
+                </button>
+              ) : (
+                <p className="mb-1.5 px-2.5 text-[11px] font-semibold uppercase tracking-wider text-mint-strong/60">
+                  {group.label}
+                </p>
+              )
+            ) : null}
+
+            {isGroupOpen || collapsed ? (
+              <ul className="space-y-0.5">
+                {group.items.map((item) => {
+              const active = matchesItemPath(item, location.pathname);
               const Icon = item.icon;
+
+              if (item.children && item.children.length > 0 && !collapsed) {
+                const isOpen = openMenus[item.label] ?? true;
+                const submenuId = `submenu-${item.label.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
+                return (
+                  <li key={item.to}>
+                    <button
+                      type="button"
+                      aria-expanded={isOpen}
+                      aria-controls={submenuId}
+                      onClick={() =>
+                        setOpenMenus((prev) => ({ ...prev, [item.label]: !isOpen }))
+                      }
+                      className={cn(
+                        'group flex h-9 w-full items-center gap-3 rounded-lg px-2.5 text-left text-sm transition-colors',
+                        active
+                          ? 'bg-white/12 font-medium text-white'
+                          : 'text-white/75 hover:bg-white/8 hover:text-white'
+                      )}
+                    >
+                      <Icon
+                        className={cn(
+                          'h-4 w-4 shrink-0 transition-colors',
+                          active ? 'text-mint-strong' : 'text-white/60 group-hover:text-white'
+                        )}
+                        strokeWidth={1.75}
+                      />
+                      <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                      <ChevronDown
+                        className={cn(
+                          'h-3.5 w-3.5 shrink-0 text-white/60 transition-transform duration-150',
+                          !isOpen && '-rotate-90'
+                        )}
+                      />
+                    </button>
+                    {isOpen ? (
+                      <ul
+                        id={submenuId}
+                        aria-label={`${item.label} menu`}
+                        className="mt-1 ml-4 space-y-0.5 border-l border-white/15 pl-2.5"
+                      >
+                        {item.children.map((sub) => {
+                          const subActive = matchesItemPath(sub, location.pathname);
+                          const SubIcon = sub.icon;
+                          return (
+                            <li key={sub.to}>
+                              <NavLink
+                                to={sub.to}
+                                onClick={onNavigate}
+                                className={cn(
+                                  'group flex h-8 items-center gap-2.5 rounded-lg px-2.5 text-xs transition-colors',
+                                  subActive
+                                    ? 'bg-white/12 font-medium text-white'
+                                    : 'text-white/70 hover:bg-white/8 hover:text-white'
+                                )}
+                              >
+                                <SubIcon
+                                  className={cn(
+                                    'h-3.5 w-3.5 shrink-0 transition-colors',
+                                    subActive
+                                      ? 'text-mint-strong'
+                                      : 'text-white/55 group-hover:text-white'
+                                  )}
+                                  strokeWidth={1.75}
+                                />
+                                <span className="min-w-0 flex-1 truncate">{sub.label}</span>
+                              </NavLink>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    ) : null}
+                  </li>
+                );
+              }
+
               return (
                 <li key={item.to}>
                   <NavLink
@@ -397,8 +595,10 @@ function NavList({
               );
             })}
           </ul>
-        </div>
-      ))}
+            ) : null}
+          </div>
+        );
+      })}
     </nav>
   );
 }

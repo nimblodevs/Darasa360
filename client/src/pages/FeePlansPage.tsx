@@ -327,6 +327,8 @@ export default function FeePlansPage() {
           letterhead={feeLetterhead}
           logoDataUrl={schoolSnapshot.logoDataUrl}
           currency={currency}
+          tenant={tenant}
+          branchId={currentBranchId === ALL_BRANCHES ? null : currentBranchId}
           onBack={() => setSelectedPlanId(null)}
           onEditAmounts={() => navigate(`/finance/fees/setup?edit=${selectedPlan.id}&step=2`)}
           onBillPlan={() => navigate('/invoices')}

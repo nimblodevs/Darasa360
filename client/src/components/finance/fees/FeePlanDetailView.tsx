@@ -12,6 +12,7 @@ import {
   Copy,
   Eye,
   Link2,
+  Mail,
   MoreHorizontal,
   Pencil,
   Printer,
@@ -20,7 +21,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import { FeeLetterLayoutSelector } from '@/components/finance/fees/FeeLetterLayoutThumb';
-import { FeeLetterPreviewDocument } from '@/components/finance/fees/FeeLetterPreviewDialog';
+import { FeeLetterPreviewDialog } from '@/components/finance/fees/FeeLetterPreviewDialog';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -52,6 +53,7 @@ import type {
   FeeLetterheadSettings,
   FeePlan,
   GradeLevel,
+  Tenant,
 } from '@/types/types';
 
 export interface FeePlanDetailViewProps {
@@ -62,6 +64,8 @@ export interface FeePlanDetailViewProps {
   letterhead: FeeLetterheadSettings;
   logoDataUrl?: string;
   currency: string;
+  tenant?: Tenant | null;
+  branchId?: string | null;
   onBack: () => void;
   onEditAmounts: () => void;
   onBillPlan: () => void;
@@ -78,6 +82,8 @@ export function FeePlanDetailView({
   letterhead,
   logoDataUrl,
   currency,
+  tenant,
+  branchId,
   onBack,
   onEditAmounts,
   onBillPlan,
@@ -88,7 +94,9 @@ export function FeePlanDetailView({
   const [innerTab, setInnerTab] = useState<'schedule' | 'classes' | 'letter'>('schedule');
   const [showSimilarDetails, setShowSimilarDetails] = useState(false);
   const [showLetterheadDetails, setShowLetterheadDetails] = useState(false);
-  const [previewExpanded, setPreviewExpanded] = useState(false);
+  const [previewModalOpen, setPreviewModalOpen] = useState(false);
+  const [previewModalEmailOpen, setPreviewModalEmailOpen] = useState(false);
+  const [previewModalGradeId, setPreviewModalGradeId] = useState<string | null>(null);
   const [selectedGradeId, setSelectedGradeId] = useState<string>(
     plan.letterConfig.defaultGradeId || plan.gradeIds[0] || gradeLevels[0]?.id || ''
   );
@@ -176,11 +184,16 @@ export function FeePlanDetailView({
     planTerms.length > 0 &&
     planTerms.every((t) => plan.letterConfig.includedTermIds.includes(t.id));
 
-  const letterGradeObj = gradeMap.get(plan.letterConfig.defaultGradeId || selectedGradeId);
+  const modalGradeObj = gradeMap.get(
+    previewModalGradeId || plan.letterConfig.defaultGradeId || selectedGradeId
+  );
 
-  const openInlinePreview = () => {
-    setInnerTab('letter');
-    setPreviewExpanded(true);
+  const openPreviewModal = (options?: { gradeId?: string; composeEmail?: boolean }) => {
+    setPreviewModalGradeId(
+      options?.gradeId ?? (plan.letterConfig.defaultGradeId || selectedGradeId)
+    );
+    setPreviewModalEmailOpen(Boolean(options?.composeEmail));
+    setPreviewModalOpen(true);
   };
 
   return (
@@ -388,10 +401,40 @@ export function FeePlanDetailView({
                       {termTotalsSame ? 'same every term' : 'varies per term'}
                     </p>
                   </div>
-                  <Button type="button" variant="outline" size="sm" onClick={onEditAmounts}>
-                    <Pencil className="mr-1.5 h-3.5 w-3.5" />
-                    Edit amounts
-                  </Button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() =>
+                        openPreviewModal({
+                          gradeId: activeGradeId || selectedGradeId,
+                          composeEmail: false,
+                        })
+                      }
+                    >
+                      <Eye className="mr-1.5 h-3.5 w-3.5" />
+                      Preview fee structure
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() =>
+                        openPreviewModal({
+                          gradeId: activeGradeId || selectedGradeId,
+                          composeEmail: true,
+                        })
+                      }
+                    >
+                      <Mail className="mr-1.5 h-3.5 w-3.5" />
+                      Send via email
+                    </Button>
+                    <Button type="button" variant="outline" size="sm" onClick={onEditAmounts}>
+                      <Pencil className="mr-1.5 h-3.5 w-3.5" />
+                      Edit amounts
+                    </Button>
+                  </div>
                 </div>
               </CardHeader>
 
@@ -677,22 +720,31 @@ export function FeePlanDetailView({
                     />
                   </div>
 
-                  <div className="flex justify-end gap-2 border-t border-border pt-3">
+                  <div className="flex flex-wrap justify-end gap-2 border-t border-border pt-3">
                     <Button
                       type="button"
                       size="sm"
-                      onClick={() => setPreviewExpanded((v) => !v)}
+                      onClick={() => openPreviewModal({ composeEmail: false })}
                       className="bg-foreground text-background hover:bg-foreground/90"
                     >
                       <Eye className="mr-1.5 h-3.5 w-3.5" />
-                      {previewExpanded ? 'Hide preview' : 'Preview letter'}
+                      Preview letter
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => openPreviewModal({ composeEmail: true })}
+                    >
+                      <Mail className="mr-1.5 h-3.5 w-3.5" />
+                      Send via email
                     </Button>
                     <Button
                       type="button"
                       variant="outline"
                       size="sm"
                       onClick={() => {
-                        setPreviewExpanded(true);
+                        openPreviewModal({ composeEmail: false });
                         setTimeout(() => window.print(), 50);
                       }}
                     >
@@ -702,18 +754,6 @@ export function FeePlanDetailView({
                   </div>
                 </CardContent>
               </Card>
-
-              {previewExpanded ? (
-                <FeeLetterPreviewDocument
-                  plan={plan}
-                  grade={letterGradeObj}
-                  terms={planTerms}
-                  letterhead={letterhead}
-                  logoDataUrl={logoDataUrl}
-                  currency={currency}
-                  onClose={() => setPreviewExpanded(false)}
-                />
-              ) : null}
             </div>
           )}
         </div>
@@ -765,7 +805,7 @@ export function FeePlanDetailView({
               <CardHeader className="pb-2">
                 <CardTitle className="text-sm font-semibold">Parent letter</CardTitle>
                 <p className="text-xs text-muted-foreground">
-                  Grade, terms, layout — Preview or Print inline
+                  Grade, terms, layout — Preview, Email, or Print
                 </p>
               </CardHeader>
               <CardContent className="space-y-3">
@@ -880,11 +920,11 @@ export function FeePlanDetailView({
                   />
                 </div>
 
-                <div className="flex gap-2 pt-1">
+                <div className="flex flex-wrap gap-2 pt-1">
                   <Button
                     type="button"
                     size="sm"
-                    onClick={openInlinePreview}
+                    onClick={() => openPreviewModal({ composeEmail: false })}
                     className="flex-1 bg-foreground text-background hover:bg-foreground/90"
                   >
                     <Eye className="mr-1.5 h-3.5 w-3.5" />
@@ -894,11 +934,20 @@ export function FeePlanDetailView({
                     type="button"
                     variant="outline"
                     size="sm"
+                    onClick={() => openPreviewModal({ composeEmail: true })}
+                    className="flex-1"
+                  >
+                    <Mail className="mr-1.5 h-3.5 w-3.5" />
+                    Send via email
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
                     onClick={() => {
-                      openInlinePreview();
+                      openPreviewModal({ composeEmail: false });
                       setTimeout(() => window.print(), 50);
                     }}
-                    className="flex-1"
                   >
                     <Printer className="mr-1.5 h-3.5 w-3.5" />
                     Print
@@ -909,6 +958,20 @@ export function FeePlanDetailView({
           </div>
         ) : null}
       </div>
+
+      <FeeLetterPreviewDialog
+        open={previewModalOpen}
+        onOpenChange={setPreviewModalOpen}
+        plan={plan}
+        grade={modalGradeObj}
+        terms={planTerms}
+        letterhead={letterhead}
+        logoDataUrl={logoDataUrl}
+        currency={currency}
+        tenant={tenant}
+        branchId={branchId}
+        initialShowEmailComposer={previewModalEmailOpen}
+      />
     </div>
   );
 }

@@ -1,25 +1,15 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, CalendarDays, CreditCard, Plus, Search, Trash2, UserMinus } from 'lucide-react';
+import { ArrowLeft, CalendarDays, Search, UserMinus } from 'lucide-react';
 import { toast } from 'sonner';
 import { EmptyState, LoadingBlock } from '@/components/common/EmptyState';
 import { PageHeader, SectionHeading } from '@/components/common/PageHeader';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { TablePagination } from '@/components/common/TablePagination';
-import { StripeCheckoutDialog } from '@/components/payments/StripeCheckoutDialog';
 import { usePagination } from '@/hooks/use-pagination';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
-import { DatePicker } from '@/components/ui/date-picker';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
@@ -29,18 +19,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { useAuth } from '@/contexts/AuthContext';
-import { useWorkspace } from '@/contexts/WorkspaceContext';
+import { ALL_BRANCHES, inScope, useWorkspace } from '@/contexts/WorkspaceContext';
 import {
-  createActivityEvent,
-  createActivityEventParticipant,
   createActivityMembership,
   createActivityTerm,
-  deleteActivityEventParticipant,
   deleteActivityTerm,
+  fetchActivities,
   fetchActivity,
-  fetchActivityEventParticipants,
-  fetchActivityEvents,
   fetchActivityMemberships,
   fetchActivityStudents,
   fetchActivityTerms,
@@ -48,14 +33,10 @@ import {
   logAudit,
   updateActivityMembership,
 } from '@/lib/api';
-import { formatCurrency, formatDate } from '@/lib/format';
+import { formatDate } from '@/lib/format';
 import type {
   AcademicTerm,
   Activity,
-  ActivityEvent,
-  ActivityEventLevel,
-  ActivityEventParticipant,
-  ActivityEventType,
   ActivityMembership,
   ActivityMembershipRole,
   ActivityTerm,
@@ -76,8 +57,10 @@ function termLabel(term: AcademicTerm): string {
 
 export default function ActivityMembersPage() {
   const { id } = useParams<{ id: string }>();
-  const { profile } = useAuth();
-  const { tenant, branchName, branches = [] } = useWorkspace();
+  const { tenant, branchName, currentBranchId } = useWorkspace();
+
+  const [activities, setActivities] = useState<Activity[]>([]);
+  const [selectedActivityId, setSelectedActivityId] = useState(id ?? '');
   const [activity, setActivity] = useState<Activity | null>(null);
   const [activityTerms, setActivityTerms] = useState<ActivityTerm[]>([]);
   const [terms, setTerms] = useState<AcademicTerm[]>([]);
@@ -94,34 +77,57 @@ export default function ActivityMembersPage() {
   const [memberSearch, setMemberSearch] = useState('');
   const [memberStatusFilter, setMemberStatusFilter] = useState<'all' | ActivityMembership['status']>('all');
 
-  const [events, setEvents] = useState<ActivityEvent[]>([]);
-  const [selectedEventId, setSelectedEventId] = useState('');
-  const [participants, setParticipants] = useState<ActivityEventParticipant[]>([]);
-  const [participantsLoading, setParticipantsLoading] = useState(false);
-  const [eventDialogOpen, setEventDialogOpen] = useState(false);
-  const [eventTitle, setEventTitle] = useState('');
-  const [eventType, setEventType] = useState<ActivityEventType>('TRIP');
-  const [eventDate, setEventDate] = useState(() => new Date().toISOString().slice(0, 10));
-  const [eventVenue, setEventVenue] = useState('');
-  const [eventLevel, setEventLevel] = useState<ActivityEventLevel>('INTER_SCHOOL');
-  const [eventFeeMajor, setEventFeeMajor] = useState('0');
-  const [creatingEvent, setCreatingEvent] = useState(false);
-  const [participantStudentId, setParticipantStudentId] = useState('');
-  const [addingParticipant, setAddingParticipant] = useState(false);
-  const [payingParticipant, setPayingParticipant] = useState<ActivityEventParticipant | null>(null);
+  useEffect(() => {
+    if (id) {
+      setSelectedActivityId(id);
+    }
+  }, [id]);
+
+  const activeActivityId = id ?? selectedActivityId;
+
+  const loadDirectory = useCallback(async () => {
+    if (id) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const list = await fetchActivities();
+      const scoped = list.filter((item) =>
+        currentBranchId ? inScope(item.branch_id, currentBranchId) : true
+      );
+      setActivities(scoped);
+      setSelectedActivityId((prev) =>
+        prev && scoped.some((item) => item.id === prev) ? prev : scoped[0]?.id ?? ''
+      );
+      if (scoped.length === 0) {
+        setActivity(null);
+        setLoading(false);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to load activities.');
+      setLoading(false);
+    }
+  }, [id, currentBranchId]);
+
+  useEffect(() => {
+    if (!id) {
+      void loadDirectory();
+    }
+  }, [id, loadDirectory]);
 
   const load = useCallback(async () => {
-    if (!id) {
-      setActivity(null);
-      setError('This activity could not be found.');
-      setLoading(false);
+    if (!activeActivityId) {
+      if (id) {
+        setActivity(null);
+        setError('This activity could not be found.');
+        setLoading(false);
+      }
       return;
     }
 
     setLoading(true);
     setError(null);
     try {
-      const nextActivity = await fetchActivity(id);
+      const nextActivity = await fetchActivity(activeActivityId);
       if (!nextActivity) {
         setActivity(null);
         setActivityTerms([]);
@@ -132,13 +138,10 @@ export default function ActivityMembersPage() {
         return;
       }
 
-      const [nextActivityTerms, nextTerms, nextStudents, nextEvents] = await Promise.all([
-        fetchActivityTerms(id),
-        fetchAvailableActivityTerms(id),
-        fetchActivityStudents(id),
-        typeof fetchActivityEvents === 'function'
-          ? fetchActivityEvents(id)
-          : Promise.resolve([]),
+      const [nextActivityTerms, nextTerms, nextStudents] = await Promise.all([
+        fetchActivityTerms(activeActivityId),
+        fetchAvailableActivityTerms(activeActivityId),
+        fetchActivityStudents(activeActivityId),
       ]);
       const linkedTermIds = new Set(nextActivityTerms.map((activityTerm) => activityTerm.term_id));
       const linkedTerms = nextTerms
@@ -151,21 +154,19 @@ export default function ActivityMembersPage() {
       setActivityTerms(nextActivityTerms);
       setTerms(nextTerms);
       setStudents(nextStudents);
-      setEvents(nextEvents);
-      setSelectedEventId((prev) =>
-        prev && nextEvents.some((evt) => evt.id === prev) ? prev : nextEvents[0]?.id ?? ''
-      );
       setSelectedTermId(defaultTerm?.id ?? '');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load activity members.');
     } finally {
       setLoading(false);
     }
-  }, [id]);
+  }, [activeActivityId, id]);
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    if (activeActivityId) {
+      void load();
+    }
+  }, [activeActivityId, load]);
 
   const activityTermOptions = useMemo(
     () => activityTerms.flatMap((activityTerm) => {
@@ -230,29 +231,6 @@ export default function ActivityMembersPage() {
       setMemberships([]);
     }
   }, [activity, loadMembers, selectedTermId]);
-
-  const loadParticipants = useCallback(async (eventId: string) => {
-    setParticipantsLoading(true);
-    try {
-      const list =
-        typeof fetchActivityEventParticipants === 'function'
-          ? await fetchActivityEventParticipants(eventId)
-          : [];
-      setParticipants(list);
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Unable to load trip participants.');
-    } finally {
-      setParticipantsLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    if (selectedEventId) {
-      void loadParticipants(selectedEventId);
-    } else {
-      setParticipants([]);
-    }
-  }, [selectedEventId, loadParticipants]);
 
   function studentName(studentId: string): string {
     const student = studentById.get(studentId);
@@ -408,83 +386,6 @@ export default function ActivityMembersPage() {
     }
   }
 
-  async function handleCreateEvent(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!activity || !tenant || !eventTitle.trim()) return;
-    const feeMajor = Number(eventFeeMajor || 0);
-    if (!Number.isFinite(feeMajor) || feeMajor < 0) {
-      toast.error('Event fee cannot be negative.');
-      return;
-    }
-    const branchCurrency =
-      branches.find((b) => b.id === activity.branch_id)?.currency ?? 'KES';
-    setCreatingEvent(true);
-    try {
-      const created = await createActivityEvent({
-        tenant_id: tenant.id,
-        branch_id: activity.branch_id,
-        activity_id: activity.id,
-        title: eventTitle.trim(),
-        type: eventType,
-        event_date: eventDate,
-        venue: eventVenue.trim() || 'Campus / Off-site',
-        opponent_host: '',
-        level: eventLevel,
-        result: '',
-        notes: '',
-        fee_amount: feeMajor,
-        currency: branchCurrency,
-      });
-      setEvents((prev) => [created, ...prev]);
-      setSelectedEventId(created.id);
-      setEventDialogOpen(false);
-      setEventTitle('');
-      setEventVenue('');
-      setEventFeeMajor('0');
-      toast.success('Activity trip / event scheduled.');
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Unable to schedule event.');
-    } finally {
-      setCreatingEvent(false);
-    }
-  }
-
-  async function handleAddParticipant(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!activity || !tenant || !selectedEventId || !participantStudentId) return;
-    setAddingParticipant(true);
-    try {
-      await createActivityEventParticipant({
-        tenant_id: tenant.id,
-        branch_id: activity.branch_id,
-        activity_id: activity.id,
-        event_id: selectedEventId,
-        student_id: participantStudentId,
-        role: 'PARTICIPANT',
-        guardian_consent: true,
-        fee_paid: false,
-      });
-      setParticipantStudentId('');
-      await loadParticipants(selectedEventId);
-      toast.success('Student registered for event.');
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Unable to register student.');
-    } finally {
-      setAddingParticipant(false);
-    }
-  }
-
-  async function handleRemoveParticipant(participantId: string) {
-    if (!selectedEventId) return;
-    try {
-      await deleteActivityEventParticipant(participantId);
-      await loadParticipants(selectedEventId);
-      toast.success('Participant removed from event.');
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Unable to remove participant.');
-    }
-  }
-
   if (loading) {
     return <LoadingBlock label="Loading activity members" />;
   }
@@ -493,7 +394,8 @@ export default function ActivityMembersPage() {
     return (
       <div className="space-y-6">
         <PageHeader
-          title="Activity members"
+          eyebrow="Student life"
+          title="Members & terms"
           description="Manage scheduled terms and student memberships."
           actions={
             <Button asChild variant="outline">
@@ -511,10 +413,35 @@ export default function ActivityMembersPage() {
     );
   }
 
+  if (!id && activities.length === 0) {
+    return (
+      <div className="space-y-6">
+        <PageHeader
+          eyebrow="Student life"
+          title="Members & terms"
+          description="Select or create an activity to schedule terms and enroll student members."
+        />
+        <EmptyState
+          title="No activities available"
+          description={
+            currentBranchId === ALL_BRANCHES || !currentBranchId
+              ? 'Create a club, sport, or arts activity first before enrolling students.'
+              : 'No activities exist for the selected branch yet.'
+          }
+          action={
+            <Button asChild variant="outline">
+              <Link to="/activities">Go to activities</Link>
+            </Button>
+          }
+        />
+      </div>
+    );
+  }
+
   if (!activity) {
     return (
       <div className="space-y-6">
-        <PageHeader title="Activity members" />
+        <PageHeader eyebrow="Student life" title="Activity members" />
         <EmptyState
           title="Activity not found"
           description="This activity may have been removed or may not be available in the current school."
@@ -536,14 +463,50 @@ export default function ActivityMembersPage() {
   return (
     <div className="space-y-6">
       <PageHeader
+        eyebrow="Student life"
         title={`${activity.name} members`}
         description={activity.description || 'Schedule terms and manage this activity’s student roster.'}
         actions={
-          <Button asChild variant="outline">
-            <Link to="/activities"><ArrowLeft className="mr-1 h-4 w-4" />Back to activities</Link>
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button asChild variant="outline" size="sm">
+              <Link to={`/activities/${activity.id}/sessions`}>Sessions</Link>
+            </Button>
+            <Button asChild variant="outline" size="sm">
+              <Link to={`/activities/${activity.id}/events`}>Trips &amp; Events</Link>
+            </Button>
+            <Button asChild variant="outline" size="sm">
+              <Link to="/activities"><ArrowLeft className="mr-1 h-4 w-4" />Back to activities</Link>
+            </Button>
+          </div>
         }
       />
+
+      {!id && activities.length > 1 ? (
+        <Card>
+          <CardContent className="flex flex-col gap-2 p-4 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <Label htmlFor="members-activity-picker" className="text-sm font-medium">
+                Selected activity
+              </Label>
+              <p className="text-xs text-muted-foreground">
+                Switch between clubs, sports, and teams to manage their terms and rosters.
+              </p>
+            </div>
+            <Select value={activity.id} onValueChange={setSelectedActivityId}>
+              <SelectTrigger id="members-activity-picker" className="sm:w-72">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {activities.map((item) => (
+                  <SelectItem key={item.id} value={item.id}>
+                    {item.name} · {branchName(item.branch_id)}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </CardContent>
+        </Card>
+      ) : null}
 
       <Card>
         <CardContent className="grid gap-4 p-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -566,7 +529,7 @@ export default function ActivityMembersPage() {
           </div>
           <div>
             <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Capacity</p>
-            <p className="mt-1 text-sm font-medium">{activity.max_members ?? 'Unlimited'}</p>
+            <p className="mt-1 text-sm font-medium tabular-nums">{activity.max_members ?? 'Unlimited'}</p>
           </div>
         </CardContent>
       </Card>
@@ -688,7 +651,7 @@ export default function ActivityMembersPage() {
                 <div className="overflow-hidden rounded-lg border border-border">
                   <div className="flex items-center justify-between gap-3 border-b border-border bg-muted/30 px-4 py-3">
                     <p className="text-sm font-medium">Member roster</p>
-                    <p className="text-xs text-muted-foreground">
+                    <p className="text-xs tabular-nums text-muted-foreground">
                       {activeMembershipCount} active · {memberships.length} total
                     </p>
                   </div>
@@ -777,7 +740,7 @@ export default function ActivityMembersPage() {
                                 <td className="whitespace-nowrap px-4 py-3">
                                   {membership.role[0] + membership.role.slice(1).toLowerCase()}
                                 </td>
-                                <td className="whitespace-nowrap px-4 py-3 text-muted-foreground">
+                                <td className="whitespace-nowrap px-4 py-3 tabular-nums text-muted-foreground">
                                   {formatDate(membership.joined_at)}
                                 </td>
                                 <td className="whitespace-nowrap px-4 py-3">
@@ -822,308 +785,6 @@ export default function ActivityMembersPage() {
           </CardContent>
         </Card>
       </section>
-
-      {(() => {
-        const selectedEvent = events.find((evt) => evt.id === selectedEventId) ?? null;
-        const selectedEventCurrency =
-          selectedEvent?.currency ||
-          branches.find((b) => b.id === activity.branch_id)?.currency ||
-          'KES';
-        const eligibleEventStudents = students.filter(
-          (student) => !participants.some((part) => part.student_id === student.id)
-        );
-        return (
-          <section className="space-y-3">
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-              <SectionHeading
-                title="Trips, competitions & event fees"
-                description="Schedule trips or fixtures and collect participant event fees online via Stripe & Link."
-              />
-              <Button size="sm" variant="outline" onClick={() => setEventDialogOpen(true)}>
-                <Plus className="mr-1 h-4 w-4" />
-                New trip / event
-              </Button>
-            </div>
-            <Card>
-              <CardContent className="space-y-4 p-4">
-                {events.length === 0 ? (
-                  <p className="rounded-lg border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">
-                    No trips or events scheduled yet. Create one to track participants and collect fees online.
-                  </p>
-                ) : (
-                  <>
-                    <div className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
-                      <div className="space-y-1.5">
-                        <Label htmlFor="activity-event-select">Selected trip / event</Label>
-                        <Select value={selectedEventId} onValueChange={setSelectedEventId}>
-                          <SelectTrigger id="activity-event-select">
-                            <SelectValue placeholder="Choose an event" />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {events.map((evt) => (
-                              <SelectItem key={evt.id} value={evt.id}>
-                                {evt.title} · {formatDate(evt.event_date)}
-                                {Number(evt.fee_amount ?? 0) > 0
-                                  ? ` · ${formatCurrency(Number(evt.fee_amount ?? 0), evt.currency || selectedEventCurrency)}`
-                                  : ' · Free'}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                      </div>
-                      {selectedEvent ? (
-                        <div className="rounded-lg border border-border bg-muted/30 px-3.5 py-2 text-xs">
-                          <p className="text-muted-foreground">
-                            {selectedEvent.venue || 'Campus'} · Event fee
-                          </p>
-                          <p className="tabular font-semibold text-foreground">
-                            {Number(selectedEvent.fee_amount ?? 0) > 0
-                              ? formatCurrency(
-                                  Number(selectedEvent.fee_amount ?? 0),
-                                  selectedEventCurrency
-                                )
-                              : 'Free'}
-                          </p>
-                        </div>
-                      ) : null}
-                    </div>
-
-                    {selectedEvent ? (
-                      <>
-                        <form className="grid gap-2 sm:grid-cols-[1fr_auto]" onSubmit={handleAddParticipant}>
-                          <Select
-                            value={participantStudentId}
-                            onValueChange={setParticipantStudentId}
-                          >
-                            <SelectTrigger
-                              aria-label="Register student for event"
-                              disabled={eligibleEventStudents.length === 0}
-                            >
-                              <SelectValue
-                                placeholder={
-                                  eligibleEventStudents.length
-                                    ? 'Add student to event roster'
-                                    : 'All students registered'
-                                }
-                              />
-                            </SelectTrigger>
-                            <SelectContent>
-                              {eligibleEventStudents.map((student) => (
-                                <SelectItem key={student.id} value={student.id}>
-                                  {student.first_name} {student.last_name} · {student.admission_number}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                          <Button
-                            type="submit"
-                            size="sm"
-                            disabled={!participantStudentId || addingParticipant}
-                          >
-                            {addingParticipant ? 'Adding…' : 'Register student'}
-                          </Button>
-                        </form>
-
-                        {participantsLoading ? (
-                          <LoadingBlock label="Loading event participants" />
-                        ) : participants.length === 0 ? (
-                          <p className="rounded-lg border border-dashed border-border px-4 py-6 text-center text-sm text-muted-foreground">
-                            No students registered for {selectedEvent.title} yet.
-                          </p>
-                        ) : (
-                          <div className="overflow-x-auto rounded-lg border border-border">
-                            <table className="w-full min-w-[600px] text-sm">
-                              <thead>
-                                <tr className="border-b border-border text-left text-xs uppercase tracking-[0.14em] text-muted-foreground">
-                                  <th className="px-4 py-2.5 font-medium">Student</th>
-                                  <th className="px-4 py-2.5 font-medium">Role</th>
-                                  <th className="px-4 py-2.5 font-medium">Fee status</th>
-                                  <th className="px-4 py-2.5 text-right font-medium">Actions</th>
-                                </tr>
-                              </thead>
-                              <tbody>
-                                {participants.map((part) => {
-                                  const feeAmount = Number(selectedEvent.fee_amount ?? 0);
-                                  const unpaidFee = feeAmount > 0 && !part.fee_paid;
-                                  return (
-                                    <tr
-                                      key={part.id}
-                                      className="border-b border-border/60 last:border-0 hover:bg-muted/30"
-                                    >
-                                      <td className="px-4 py-3 font-medium text-foreground">
-                                        {studentName(part.student_id)}
-                                        <p className="text-xs font-normal text-muted-foreground">
-                                          {studentAdmissionNumber(part.student_id)}
-                                        </p>
-                                      </td>
-                                      <td className="px-4 py-3 text-muted-foreground">{part.role}</td>
-                                      <td className="px-4 py-3">
-                                        {feeAmount <= 0 ? (
-                                          <StatusBadge label="No fee" tone="neutral" />
-                                        ) : part.fee_paid ? (
-                                          <StatusBadge label="Paid" tone="positive" />
-                                        ) : (
-                                          <StatusBadge label="Fee due" tone="caution" />
-                                        )}
-                                      </td>
-                                      <td className="px-4 py-3 text-right">
-                                        <div className="inline-flex items-center gap-1.5">
-                                          {unpaidFee ? (
-                                            <Button
-                                              size="sm"
-                                              variant="outline"
-                                              onClick={() => setPayingParticipant(part)}
-                                            >
-                                              <CreditCard className="h-3.5 w-3.5" />
-                                              Pay trip fee
-                                            </Button>
-                                          ) : null}
-                                          <Button
-                                            size="sm"
-                                            variant="ghost"
-                                            aria-label={`Remove ${studentName(part.student_id)} from event`}
-                                            onClick={() => void handleRemoveParticipant(part.id)}
-                                          >
-                                            <Trash2 className="h-3.5 w-3.5" />
-                                          </Button>
-                                        </div>
-                                      </td>
-                                    </tr>
-                                  );
-                                })}
-                              </tbody>
-                            </table>
-                          </div>
-                        )}
-                      </>
-                    ) : null}
-                  </>
-                )}
-              </CardContent>
-            </Card>
-
-            <Dialog open={eventDialogOpen} onOpenChange={setEventDialogOpen}>
-              <DialogContent className="max-w-[calc(100%-2rem)] sm:max-w-lg">
-                <DialogHeader>
-                  <DialogTitle>Schedule activity trip or event</DialogTitle>
-                  <DialogDescription>
-                    Set an optional per-student participation fee to accept online Link &amp; card payments.
-                  </DialogDescription>
-                </DialogHeader>
-                <form className="space-y-4" onSubmit={handleCreateEvent}>
-                  <div className="space-y-1.5">
-                    <Label htmlFor="event-title">Event title</Label>
-                    <Input
-                      id="event-title"
-                      placeholder="e.g. Science Congress Regional Trip"
-                      value={eventTitle}
-                      onChange={(e) => setEventTitle(e.target.value)}
-                      required
-                    />
-                  </div>
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <div className="space-y-1.5">
-                      <Label htmlFor="event-type">Event type</Label>
-                      <Select
-                        value={eventType}
-                        onValueChange={(val: ActivityEventType) => setEventType(val)}
-                      >
-                        <SelectTrigger id="event-type">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="TRIP">Trip</SelectItem>
-                          <SelectItem value="COMPETITION">Competition</SelectItem>
-                          <SelectItem value="MATCH">Match</SelectItem>
-                          <SelectItem value="PERFORMANCE">Performance</SelectItem>
-                        </SelectContent>
-                      </Select>
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label htmlFor="event-level">Level</Label>
-                      <Select
-                        value={eventLevel}
-                        onValueChange={(val: ActivityEventLevel) => setEventLevel(val)}
-                      >
-                        <SelectTrigger id="event-level">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="INTRA_SCHOOL">Intra-school</SelectItem>
-                          <SelectItem value="INTER_SCHOOL">Inter-school</SelectItem>
-                          <SelectItem value="COUNTY">County</SelectItem>
-                          <SelectItem value="NATIONAL">National</SelectItem>
-                        </SelectContent>
-                      </Select>
-                    </div>
-                  </div>
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <DatePicker
-                      label="Event date"
-                      value={eventDate}
-                      onChange={setEventDate}
-                      required
-                    />
-                    <div className="space-y-1.5">
-                      <Label htmlFor="event-fee">Fee ({selectedEventCurrency})</Label>
-                      <Input
-                        id="event-fee"
-                        type="number"
-                        min={0}
-                        step="0.01"
-                        inputMode="decimal"
-                        value={eventFeeMajor}
-                        onChange={(e) => setEventFeeMajor(e.target.value)}
-                      />
-                    </div>
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label htmlFor="event-venue">Venue / destination</Label>
-                    <Input
-                      id="event-venue"
-                      placeholder="e.g. Nairobi National Museum"
-                      value={eventVenue}
-                      onChange={(e) => setEventVenue(e.target.value)}
-                    />
-                  </div>
-                  <DialogFooter className="gap-2">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setEventDialogOpen(false)}
-                    >
-                      Cancel
-                    </Button>
-                    <Button type="submit" size="sm" disabled={creatingEvent}>
-                      {creatingEvent ? 'Saving…' : 'Save event'}
-                    </Button>
-                  </DialogFooter>
-                </form>
-              </DialogContent>
-            </Dialog>
-
-            {payingParticipant && selectedEvent && tenant ? (
-              <StripeCheckoutDialog
-                open={Boolean(payingParticipant)}
-                onOpenChange={(open) => {
-                  if (!open) setPayingParticipant(null);
-                }}
-                tenantId={tenant.id}
-                purpose="ACTIVITY_EVENT"
-                participantId={payingParticipant.id}
-                amountCents={Math.round(Number(selectedEvent.fee_amount ?? 0) * 100)}
-                email={profile?.email ?? undefined}
-                title={`Pay trip fee · ${selectedEvent.title}`}
-                description={`Participation fee for ${studentName(payingParticipant.student_id)} via Link or card.`}
-                onSuccess={() => {
-                  void loadParticipants(selectedEvent.id);
-                }}
-              />
-            ) : null}
-          </section>
-        );
-      })()}
     </div>
   );
 }

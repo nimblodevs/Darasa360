@@ -19,6 +19,7 @@ vi.mock('@/lib/api', () => ({
   createActivityTerm: vi.fn(),
   deleteActivityEventParticipant: vi.fn(),
   deleteActivityTerm: vi.fn(),
+  fetchActivities: vi.fn().mockResolvedValue([]),
   fetchActivity: mockApi.fetchActivity,
   fetchActivityEventParticipants: vi.fn().mockResolvedValue([]),
   fetchActivityEvents: vi.fn().mockResolvedValue([]),

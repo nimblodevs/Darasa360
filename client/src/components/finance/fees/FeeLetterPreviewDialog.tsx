@@ -1,5 +1,16 @@
-import { useEffect, useState } from 'react';
-import { Copy, Printer, Save, X } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Copy,
+  ExternalLink,
+  Mail,
+  Printer,
+  Save,
+  Send,
+  Users,
+  X,
+} from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import {
@@ -13,16 +24,50 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
+import { fetchAdminParents, logAudit } from '@/lib/api';
 import { getFeePlanAnnualTotal, getFeePlanTermTotal } from '@/lib/fee-plans';
 import { formatCurrency, formatDate } from '@/lib/format';
+import { getTenantApprovalGate } from '@/lib/school-approvals';
 import { schoolInitials } from '@/lib/school-profile';
 import { cn } from '@/lib/utils';
 import type {
   AcademicTerm,
+  AdminParentListItem,
   FeeLetterheadSettings,
   FeePlan,
   GradeLevel,
+  Tenant,
 } from '@/types/types';
+
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function parseRecipientEmails(raw: string): { valid: string[]; invalid: string[] } {
+  const tokens = raw
+    .split(/[\s,;]+/)
+    .map((part) => part.trim())
+    .filter(Boolean);
+  const validSet = new Set<string>();
+  const invalid: string[] = [];
+  for (const token of tokens) {
+    if (EMAIL_PATTERN.test(token)) {
+      validSet.add(token);
+    } else {
+      invalid.push(token);
+    }
+  }
+  return { valid: Array.from(validSet), invalid };
+}
+
+function buildMailtoHref(recipients: string[], subject: string, body: string): string {
+  const params = new URLSearchParams();
+  if (recipients.length > 1) {
+    params.set('bcc', recipients.join(','));
+  }
+  params.set('subject', subject);
+  params.set('body', body);
+  const target = recipients.length === 1 ? encodeURIComponent(recipients[0]) : '';
+  return `mailto:${target}?${params.toString()}`;
+}
 
 export function FeeLetterPreviewDocument({
   plan,
@@ -31,6 +76,10 @@ export function FeeLetterPreviewDocument({
   letterhead,
   logoDataUrl,
   currency,
+  tenant,
+  branchId,
+  embeddedInModal = false,
+  initialShowEmailComposer = false,
   onClose,
 }: {
   plan: FeePlan;
@@ -39,6 +88,10 @@ export function FeeLetterPreviewDocument({
   letterhead: FeeLetterheadSettings;
   logoDataUrl?: string;
   currency: string;
+  tenant?: Tenant | null;
+  branchId?: string | null;
+  embeddedInModal?: boolean;
+  initialShowEmailComposer?: boolean;
   onClose?: () => void;
 }) {
   const includedTerms = terms.filter((t) => plan.letterConfig.includedTermIds.includes(t.id));
@@ -60,25 +113,155 @@ export function FeeLetterPreviewDocument({
   );
   const fullYearTotal = getFeePlanAnnualTotal(plan, gradeId);
 
-  const handleCopyText = async () => {
-    const lines = [
-      `${letterhead.schoolName.toUpperCase()} — FEE STRUCTURE (${plan.academic_year_name})`,
-      `Grade: ${grade?.name ?? 'All Grades'}`,
-      '',
-      ...plan.lineItems.map((line) => {
-        const vals = activeTerms
-          .map((t) => `${t.name}: ${formatCurrency(lineAmount(line.key, t.id), currency)}`)
-          .join(' | ');
-        return `• ${line.label}: ${vals}`;
-      }),
-      '',
-      `Total (${activeTerms.map((t) => t.name).join(' + ')}): ${formatCurrency(selectedTermsAnnualTotal, currency)}`,
-      `M-Pesa: ${letterhead.mpesaPaybill}`,
-      `Bank: ${letterhead.bankDetails}`,
-    ].join('\n');
+  const summaryText = useMemo(
+    () =>
+      [
+        `${letterhead.schoolName.toUpperCase()} — FEE STRUCTURE (${plan.academic_year_name})`,
+        `Plan: ${plan.name}`,
+        `Grade: ${grade?.name ?? 'All Grades'}`,
+        '',
+        ...plan.lineItems.map((line) => {
+          const vals = activeTerms
+            .map((t) => `${t.name}: ${formatCurrency(lineAmount(line.key, t.id), currency)}`)
+            .join(' | ');
+          return `• ${line.label}: ${vals}`;
+        }),
+        '',
+        `Total (${activeTerms.map((t) => t.name).join(' + ')}): ${formatCurrency(selectedTermsAnnualTotal, currency)}`,
+        `M-Pesa: ${letterhead.mpesaPaybill}`,
+        `Bank: ${letterhead.bankDetails}`,
+        '',
+        letterhead.footerNote,
+        `${letterhead.signatoryName}${letterhead.signatoryTitle ? `, ${letterhead.signatoryTitle}` : ''}`,
+      ]
+        .filter((line, idx, arr) => !(line === '' && arr[idx - 1] === ''))
+        .join('\n'),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [letterhead, plan, grade, activeTerms, selectedTermsAnnualTotal, currency, gradeId]
+  );
 
+  const defaultSubject = `${letterhead.schoolName} — ${grade?.name ?? 'All Grades'} Fee Structure (${plan.academic_year_name})`;
+
+  const [emailComposerOpen, setEmailComposerOpen] = useState(initialShowEmailComposer);
+  const [recipientInput, setRecipientInput] = useState('');
+  const [emailSubject, setEmailSubject] = useState(defaultSubject);
+  const [emailMessage, setEmailMessage] = useState(
+    `Dear Parent/Guardian,\n\nPlease find attached the ${plan.academic_year_name} fee structure for ${grade?.name ?? 'your child'} (${plan.name}).`
+  );
+  const [emailError, setEmailError] = useState<string | null>(null);
+  const [sendingEmail, setSendingEmail] = useState(false);
+  const [sentResult, setSentResult] = useState<{
+    recipients: string[];
+    mailtoHref: string;
+  } | null>(null);
+  const [parentContacts, setParentContacts] = useState<AdminParentListItem[]>([]);
+  const [loadingParents, setLoadingParents] = useState(false);
+
+  const approvalGate = useMemo(() => getTenantApprovalGate(tenant), [tenant]);
+  const emailSendingBlocked = tenant ? !approvalGate.canPerform('SEND_PARENT_MESSAGES') : false;
+
+  useEffect(() => {
+    setEmailComposerOpen(initialShowEmailComposer);
+    setSentResult(null);
+    setEmailError(null);
+  }, [initialShowEmailComposer, plan.id, gradeId]);
+
+  useEffect(() => {
+    setEmailSubject(
+      `${letterhead.schoolName} — ${grade?.name ?? 'All Grades'} Fee Structure (${plan.academic_year_name})`
+    );
+    setEmailMessage(
+      `Dear Parent/Guardian,\n\nPlease find attached the ${plan.academic_year_name} fee structure for ${grade?.name ?? 'your child'} (${plan.name}).`
+    );
+  }, [letterhead.schoolName, grade?.name, plan.academic_year_name, plan.name]);
+
+  useEffect(() => {
+    if (!emailComposerOpen) return;
+    let cancelled = false;
+    setLoadingParents(true);
+    fetchAdminParents({ limit: 100 })
+      .then((res) => {
+        if (cancelled) return;
+        const withEmail = res.items.filter((item) => Boolean(item.email?.trim()));
+        setParentContacts(withEmail);
+      })
+      .catch(() => {
+        if (!cancelled) setParentContacts([]);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingParents(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [emailComposerOpen]);
+
+  const handleAddParentEmails = (emailsToAdd: string[]) => {
+    const existing = parseRecipientEmails(recipientInput).valid;
+    const merged = Array.from(new Set([...existing, ...emailsToAdd.filter(Boolean)]));
+    setRecipientInput(merged.join(', '));
+    setEmailError(null);
+    setSentResult(null);
+  };
+
+  const handleSendViaEmail = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (sendingEmail) return;
+    setEmailError(null);
+
+    if (emailSendingBlocked) {
+      setEmailError(
+        approvalGate.blockReason('SEND_PARENT_MESSAGES') ??
+          'Sending parent emails is held until school verification is approved.'
+      );
+      return;
+    }
+
+    const parsed = parseRecipientEmails(recipientInput);
+    if (parsed.invalid.length > 0) {
+      setEmailError(`Invalid email address: ${parsed.invalid.join(', ')}`);
+      return;
+    }
+    if (parsed.valid.length === 0) {
+      setEmailError('Enter at least one valid recipient email address.');
+      return;
+    }
+
+    const trimmedSubject = emailSubject.trim() || defaultSubject;
+    const fullBody = [emailMessage.trim(), '', summaryText].filter(Boolean).join('\n');
+    const mailtoHref = buildMailtoHref(parsed.valid, trimmedSubject, fullBody);
+
+    setSendingEmail(true);
     try {
-      await navigator.clipboard.writeText(lines);
+      if (tenant?.id) {
+        await logAudit({
+          branch_id: branchId ?? null,
+          action: 'FEE_LETTER_EMAILED',
+          entity_type: 'fee_plan',
+          entity_id: plan.id,
+          new_values: {
+            plan_name: plan.name,
+            grade: grade?.name ?? 'All grades',
+            recipient_count: parsed.valid.length,
+            recipients: parsed.valid,
+            subject: trimmedSubject,
+          },
+        }).catch(() => undefined);
+      }
+      setSentResult({ recipients: parsed.valid, mailtoHref });
+      toast.success(
+        `Fee structure email ready for ${parsed.valid.length} ${
+          parsed.valid.length === 1 ? 'recipient' : 'recipients'
+        }.`
+      );
+    } finally {
+      setSendingEmail(false);
+    }
+  };
+
+  const handleCopyText = async () => {
+    try {
+      await navigator.clipboard.writeText(summaryText);
       toast.success('Fee structure summary copied to clipboard.');
     } catch {
       toast.info('Use Print to save or share this fee letter as PDF.');
@@ -91,21 +274,42 @@ export function FeeLetterPreviewDocument({
     <div
       role="region"
       aria-label="Parent fee structure letter preview"
-      className="space-y-4 rounded-xl border border-border bg-card p-5"
+      className={cn(
+        'space-y-4',
+        embeddedInModal ? 'bg-card' : 'rounded-xl border border-border bg-card p-5'
+      )}
     >
       <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border pb-3 print:hidden">
-        <div>
-          <h4 className="text-sm font-semibold text-foreground">
-            Parent fee structure letter preview
-          </h4>
+        {!embeddedInModal ? (
+          <div>
+            <h4 className="text-sm font-semibold text-foreground">
+              Parent fee structure letter preview
+            </h4>
+            <p className="text-xs text-muted-foreground">
+              {plan.name} · {grade?.name ?? 'All grades'} · Print, save as PDF, or send via email.
+            </p>
+          </div>
+        ) : (
           <p className="text-xs text-muted-foreground">
-            {plan.name} · {grade?.name ?? 'All grades'} · Print or save as PDF for parents.
+            Choose Copy text, Print / Save PDF, or Send via email to share with parents.
           </p>
-        </div>
+        )}
         <div className="flex flex-wrap items-center gap-2">
           <Button type="button" variant="outline" size="sm" onClick={() => void handleCopyText()}>
             <Copy className="mr-1.5 h-3.5 w-3.5" />
             Copy text
+          </Button>
+          <Button
+            type="button"
+            variant={emailComposerOpen ? 'secondary' : 'outline'}
+            size="sm"
+            onClick={() => {
+              setEmailComposerOpen((prev) => !prev);
+              setEmailError(null);
+            }}
+          >
+            <Mail className="mr-1.5 h-3.5 w-3.5" />
+            Send via email
           </Button>
           <Button
             type="button"
@@ -130,6 +334,161 @@ export function FeeLetterPreviewDocument({
           ) : null}
         </div>
       </div>
+
+      {emailComposerOpen ? (
+        <form
+          onSubmit={(e) => void handleSendViaEmail(e)}
+          className="space-y-3 rounded-xl border border-mint-strong/80 bg-page/70 p-4 print:hidden"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h5 className="text-sm font-semibold text-foreground">
+                Send fee structure via email
+              </h5>
+              <p className="text-xs text-muted-foreground">
+                Send the {grade?.name ?? 'all-grade'} fee schedule &amp; payment details to parents or guardians.
+              </p>
+            </div>
+            {parentContacts.length > 0 ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() =>
+                  handleAddParentEmails(
+                    parentContacts
+                      .map((p) => p.email)
+                      .filter((em): em is string => Boolean(em?.trim()))
+                  )
+                }
+              >
+                <Users className="mr-1.5 h-3.5 w-3.5" />
+                Add linked parents ({parentContacts.length})
+              </Button>
+            ) : loadingParents ? (
+              <span className="text-xs text-muted-foreground">Loading parent emails…</span>
+            ) : null}
+          </div>
+
+          {emailSendingBlocked ? (
+            <div
+              role="alert"
+              className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950"
+            >
+              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600" />
+              <span>
+                {approvalGate.blockReason('SEND_PARENT_MESSAGES') ??
+                  'Parent email dispatch is held until school verification is approved.'}
+              </span>
+            </div>
+          ) : null}
+
+          <div className="space-y-1.5">
+            <Label htmlFor="fee-letter-email-recipients" className="text-xs font-medium">
+              Recipient email(s)
+            </Label>
+            <Input
+              id="fee-letter-email-recipients"
+              type="text"
+              placeholder="parent@example.com, guardian@example.com"
+              value={recipientInput}
+              onChange={(e) => {
+                setRecipientInput(e.target.value);
+                setEmailError(null);
+                setSentResult(null);
+              }}
+            />
+            {parentContacts.length > 0 ? (
+              <div className="flex flex-wrap gap-1.5 pt-1">
+                {parentContacts.slice(0, 5).map((parent) => (
+                  <button
+                    key={parent.id}
+                    type="button"
+                    onClick={() => handleAddParentEmails([parent.email])}
+                    className="rounded-md border border-border bg-card px-2 py-0.5 text-[11px] font-medium text-foreground transition-colors hover:border-forest hover:bg-mint-soft hover:text-forest"
+                  >
+                    + {parent.first_name} {parent.last_name} ({parent.email})
+                  </button>
+                ))}
+              </div>
+            ) : null}
+          </div>
+
+          <div className="space-y-1.5">
+            <Label htmlFor="fee-letter-email-subject" className="text-xs font-medium">
+              Email subject
+            </Label>
+            <Input
+              id="fee-letter-email-subject"
+              type="text"
+              value={emailSubject}
+              onChange={(e) => {
+                setEmailSubject(e.target.value);
+                setSentResult(null);
+              }}
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <Label htmlFor="fee-letter-email-message" className="text-xs font-medium">
+              Cover note (fee breakdown &amp; payment instructions are included automatically)
+            </Label>
+            <Textarea
+              id="fee-letter-email-message"
+              rows={2}
+              value={emailMessage}
+              onChange={(e) => {
+                setEmailMessage(e.target.value);
+                setSentResult(null);
+              }}
+            />
+          </div>
+
+          {emailError ? (
+            <p role="alert" className="text-xs font-medium text-destructive">
+              {emailError}
+            </p>
+          ) : null}
+
+          {sentResult ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-mint-strong bg-mint-soft px-3 py-2 text-xs text-forest">
+              <span className="inline-flex items-center gap-1.5 font-medium">
+                <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                Prepared &amp; logged fee structure email for {sentResult.recipients.length}{' '}
+                {sentResult.recipients.length === 1 ? 'recipient' : 'recipients'} (
+                {sentResult.recipients.join(', ')}).
+              </span>
+              <a
+                href={sentResult.mailtoHref}
+                className="inline-flex items-center gap-1 font-semibold text-forest underline underline-offset-2 hover:text-forest-dark"
+              >
+                Open in email app
+                <ExternalLink className="h-3 w-3" />
+              </a>
+            </div>
+          ) : null}
+
+          <div className="flex justify-end gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setEmailComposerOpen(false)}
+            >
+              Hide email options
+            </Button>
+            <Button
+              type="submit"
+              size="sm"
+              disabled={sendingEmail || emailSendingBlocked}
+              className="bg-forest text-on-forest hover:bg-forest-dark"
+            >
+              <Send className="mr-1.5 h-3.5 w-3.5" />
+              {sendingEmail ? 'Preparing…' : 'Send email'}
+            </Button>
+          </div>
+        </form>
+      ) : null}
 
       <div
         className={cn(
@@ -521,6 +880,9 @@ export function FeeLetterPreviewDialog({
   letterhead,
   logoDataUrl,
   currency,
+  tenant,
+  branchId,
+  initialShowEmailComposer = false,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -530,6 +892,9 @@ export function FeeLetterPreviewDialog({
   letterhead: FeeLetterheadSettings;
   logoDataUrl?: string;
   currency: string;
+  tenant?: Tenant | null;
+  branchId?: string | null;
+  initialShowEmailComposer?: boolean;
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -537,7 +902,7 @@ export function FeeLetterPreviewDialog({
         <DialogHeader className="print:hidden">
           <DialogTitle>Parent fee structure letter preview</DialogTitle>
           <DialogDescription>
-            {plan.name} · {grade?.name ?? 'All grades'} · Print or save as PDF for parents.
+            {plan.name} · {grade?.name ?? 'All grades'} · Print, save as PDF, or send via email.
           </DialogDescription>
         </DialogHeader>
         <FeeLetterPreviewDocument
@@ -547,6 +912,10 @@ export function FeeLetterPreviewDialog({
           letterhead={letterhead}
           logoDataUrl={logoDataUrl}
           currency={currency}
+          tenant={tenant}
+          branchId={branchId}
+          embeddedInModal
+          initialShowEmailComposer={initialShowEmailComposer}
         />
         <DialogFooter className="print:hidden">
           <Button type="button" variant="outline" size="sm" onClick={() => onOpenChange(false)}>

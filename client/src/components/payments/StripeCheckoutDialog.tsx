@@ -70,12 +70,36 @@ export interface StripeCheckoutDialogProps {
   phone?: string;
   invoiceId?: string;
   amountCents?: number;
+  allowPartial?: boolean;
   guardianId?: string;
   participantId?: string;
   loanId?: string;
   tier?: SubscriptionTier;
   billingInterval?: BillingInterval;
   onSuccess?: (order: StripePaymentOrder) => void;
+}
+
+function generateIdempotencyKey(): string {
+  return typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+    ? crypto.randomUUID()
+    : `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function formatEditableMajor(cents: number): string {
+  const major = cents / 100;
+  return Number.isInteger(major) ? String(major) : major.toFixed(2);
+}
+
+function formatCheckoutCurrency(amount: number, currency = 'KES'): string {
+  if (Number.isInteger(Math.round(amount * 100) / 100)) {
+    return formatCurrency(amount, currency);
+  }
+  return new Intl.NumberFormat('en-KE', {
+    style: 'currency',
+    currency,
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(Number.isFinite(amount) ? amount : 0);
 }
 
 function toOrderSnapshotFromJenga(req: JengaPaymentRequest): StripePaymentOrder {
@@ -256,7 +280,7 @@ function LiveStripeCheckoutForm({
         <Lock className="h-4 w-4" />
         {submitting
           ? 'Processing payment…'
-          : `Pay ${formatCurrency(order.gross_amount_cents / 100, order.currency)}`}
+          : `Pay ${formatCheckoutCurrency(order.gross_amount_cents / 100, order.currency)}`}
       </Button>
     </form>
   );
@@ -273,6 +297,7 @@ export function StripeCheckoutDialog({
   phone,
   invoiceId,
   amountCents,
+  allowPartial,
   guardianId,
   participantId,
   loanId,
@@ -285,6 +310,10 @@ export function StripeCheckoutDialog({
   const supportsJenga = purpose !== 'TENANT_SUBSCRIPTION';
 
   const [rail, setRail] = useState<'stripe' | 'jenga' | 'daraja'>('stripe');
+  const [baseAmountCents, setBaseAmountCents] = useState<number>(amountCents ?? 0);
+  const [paymentMode, setPaymentMode] = useState<'full' | 'partial'>('full');
+  const [partialAmountInput, setPartialAmountInput] = useState('');
+
   const [session, setSession] = useState<StripeCheckoutSessionResponse | null>(null);
   const [settledOrder, setSettledOrder] = useState<StripePaymentOrder | null>(null);
   const [loadingSession, setLoadingSession] = useState(false);
@@ -292,6 +321,8 @@ export function StripeCheckoutDialog({
   const [mockMethod, setMockMethod] = useState<'link' | 'card'>('link');
   const [mockSubmitting, setMockSubmitting] = useState(false);
   const idempotencyRef = useRef<string>('');
+  const lastStripeRequestKeyRef = useRef<string>('');
+  const stripeRequestSeqRef = useRef(0);
 
   // Jenga M-Pesa STK / USSD state
   const [mobileNumber, setMobileNumber] = useState(phone ?? '');
@@ -302,6 +333,7 @@ export function StripeCheckoutDialog({
   const [jengaSubmitting, setJengaSubmitting] = useState(false);
   const [jengaError, setJengaError] = useState<string | null>(null);
   const jengaIdempotencyRef = useRef<string>('');
+  const jengaAmountRef = useRef<number>(0);
 
   // Safaricom Daraja STK Push state
   const [darajaPhone, setDarajaPhone] = useState(phone ?? '');
@@ -310,66 +342,136 @@ export function StripeCheckoutDialog({
   const [darajaSubmitting, setDarajaSubmitting] = useState(false);
   const [darajaError, setDarajaError] = useState<string | null>(null);
   const darajaIdempotencyRef = useRef<string>('');
+  const darajaAmountRef = useRef<number>(0);
 
-  const initializeSession = useCallback(async () => {
-    if (!open || !tenantId || rail !== 'stripe') return;
-    if (!idempotencyRef.current) {
-      idempotencyRef.current =
-        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-          ? crypto.randomUUID()
-          : `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+  const prevOpenRef = useRef(false);
+  const prevTargetKeyRef = useRef('');
+  const targetKey = `${purpose}:${invoiceId ?? guardianId ?? participantId ?? loanId ?? tier ?? ''}:${billingInterval ?? ''}`;
+
+  const canPartialPay =
+    (allowPartial ?? purpose === 'INVOICE') && baseAmountCents > 1;
+  const minPartialCents = baseAmountCents >= 100 ? 100 : 1;
+
+  const partialEvaluation = useMemo(() => {
+    if (paymentMode === 'full' || !canPartialPay) {
+      return {
+        effectiveCents: baseAmountCents,
+        error: null as string | null,
+      };
     }
 
-    setLoadingSession(true);
-    setSessionError(null);
-    setSettledOrder(null);
-    try {
-      const created = await createStripeCheckoutSession({
-        purpose,
-        tenantId,
-        invoiceId,
-        amountCents,
-        guardianId,
-        participantId,
-        loanId,
-        tier,
-        billingInterval,
-        idempotencyKey: idempotencyRef.current,
-        returnUrl:
-          typeof window !== 'undefined'
-            ? `${window.location.origin}${window.location.pathname}?stripe=return`
-            : undefined,
-      });
-      setSession(created);
-    } catch (err) {
-      setSessionError(err instanceof Error ? err.message : 'Unable to start Stripe checkout.');
-    } finally {
-      setLoadingSession(false);
+    const trimmed = partialAmountInput.trim();
+    if (!trimmed) {
+      return {
+        effectiveCents: 0,
+        error: null as string | null,
+      };
     }
-  }, [
-    amountCents,
-    billingInterval,
-    guardianId,
-    invoiceId,
-    loanId,
-    open,
-    participantId,
-    purpose,
-    rail,
-    tenantId,
-    tier,
-  ]);
+
+    const parsed = Number(trimmed);
+    if (!Number.isFinite(parsed) || parsed <= 0) {
+      return {
+        effectiveCents: 0,
+        error: 'Enter a payment amount greater than zero.',
+      };
+    }
+
+    const cents = Math.round(parsed * 100);
+    if (cents < minPartialCents) {
+      return {
+        effectiveCents: 0,
+        error: 'Minimum partial payment is 1.00.',
+      };
+    }
+
+    if (cents > baseAmountCents) {
+      return {
+        effectiveCents: 0,
+        error: 'Amount exceeds the outstanding balance.',
+      };
+    }
+
+    return {
+      effectiveCents: cents,
+      error: null as string | null,
+    };
+  }, [baseAmountCents, canPartialPay, minPartialCents, partialAmountInput, paymentMode]);
+
+  const effectiveAmountCents = partialEvaluation.effectiveCents;
+  const partialAmountError = partialEvaluation.error;
+
+  const initializeSession = useCallback(
+    async (requestedAmountCents: number | undefined, forceFreshKey = false) => {
+      if (!open || !tenantId || rail !== 'stripe') return;
+      if (!idempotencyRef.current || forceFreshKey) {
+        idempotencyRef.current = generateIdempotencyKey();
+      }
+
+      const requestSeq = ++stripeRequestSeqRef.current;
+      setLoadingSession(true);
+      setSessionError(null);
+      setSettledOrder(null);
+      try {
+        const created = await createStripeCheckoutSession({
+          purpose,
+          tenantId,
+          invoiceId,
+          amountCents: requestedAmountCents,
+          guardianId,
+          participantId,
+          loanId,
+          tier,
+          billingInterval,
+          idempotencyKey: idempotencyRef.current,
+          returnUrl:
+            typeof window !== 'undefined'
+              ? `${window.location.origin}${window.location.pathname}?stripe=return`
+              : undefined,
+        });
+        if (requestSeq !== stripeRequestSeqRef.current) return;
+        setSession(created);
+      } catch (err) {
+        if (requestSeq !== stripeRequestSeqRef.current) return;
+        lastStripeRequestKeyRef.current = '';
+        setSessionError(err instanceof Error ? err.message : 'Unable to start Stripe checkout.');
+      } finally {
+        if (requestSeq === stripeRequestSeqRef.current) {
+          setLoadingSession(false);
+        }
+      }
+    },
+    [
+      billingInterval,
+      guardianId,
+      invoiceId,
+      loanId,
+      open,
+      participantId,
+      purpose,
+      rail,
+      tenantId,
+      tier,
+    ]
+  );
 
   useEffect(() => {
-    if (open) {
-      void initializeSession();
-    } else {
+    if (!open) {
+      prevOpenRef.current = false;
+      prevTargetKeyRef.current = '';
       idempotencyRef.current = '';
+      lastStripeRequestKeyRef.current = '';
+      stripeRequestSeqRef.current += 1;
       jengaIdempotencyRef.current = '';
+      jengaAmountRef.current = 0;
       darajaIdempotencyRef.current = '';
+      darajaAmountRef.current = 0;
       setRail('stripe');
+      setBaseAmountCents(amountCents ?? 0);
+      setPaymentMode('full');
+      setPartialAmountInput('');
       setSession(null);
       setSettledOrder(null);
+      setLoadingSession(false);
       setSessionError(null);
       setMockSubmitting(false);
       setJengaResponse(null);
@@ -382,8 +484,93 @@ export function StripeCheckoutDialog({
       setDarajaError(null);
       setDarajaSubmitting(false);
       setDarajaPhone(phone ?? '');
+      return;
     }
-  }, [open, initializeSession, phone]);
+
+    if (!prevOpenRef.current || prevTargetKeyRef.current !== targetKey) {
+      prevOpenRef.current = true;
+      prevTargetKeyRef.current = targetKey;
+      idempotencyRef.current = '';
+      lastStripeRequestKeyRef.current = '';
+      stripeRequestSeqRef.current += 1;
+      jengaIdempotencyRef.current = '';
+      jengaAmountRef.current = 0;
+      darajaIdempotencyRef.current = '';
+      darajaAmountRef.current = 0;
+      setBaseAmountCents(amountCents ?? 0);
+      setPaymentMode('full');
+      setPartialAmountInput('');
+      setSession(null);
+      setSettledOrder(null);
+      setLoadingSession(false);
+      setSessionError(null);
+      setJengaResponse(null);
+      setJengaSettled(null);
+      setJengaError(null);
+      setDarajaResponse(null);
+      setDarajaSettled(null);
+      setDarajaError(null);
+      setMobileNumber(phone ?? '');
+      setDarajaPhone(phone ?? '');
+    } else if (
+      baseAmountCents === 0 &&
+      (amountCents ?? 0) > 0 &&
+      !settledOrder &&
+      !jengaSettled &&
+      !darajaSettled
+    ) {
+      setBaseAmountCents(amountCents ?? 0);
+    }
+  }, [
+    amountCents,
+    baseAmountCents,
+    darajaSettled,
+    jengaSettled,
+    open,
+    phone,
+    settledOrder,
+    targetKey,
+  ]);
+
+  useEffect(() => {
+    if (!open || !tenantId || rail !== 'stripe' || settledOrder) return;
+    if (paymentMode === 'partial' && effectiveAmountCents <= 0) {
+      stripeRequestSeqRef.current += 1;
+      setLoadingSession(false);
+      return;
+    }
+
+    const sessionAmountArg =
+      paymentMode === 'partial'
+        ? effectiveAmountCents
+        : baseAmountCents > 0
+          ? baseAmountCents
+          : amountCents;
+    const requestKey = `${targetKey}:${paymentMode}:${sessionAmountArg ?? 'auto'}`;
+    if (lastStripeRequestKeyRef.current === requestKey) {
+      return;
+    }
+
+    const isInitialLoad = lastStripeRequestKeyRef.current === '';
+    const delayMs = isInitialLoad ? 0 : 250;
+    const timer = setTimeout(() => {
+      lastStripeRequestKeyRef.current = requestKey;
+      void initializeSession(sessionAmountArg, !isInitialLoad);
+    }, delayMs);
+
+    return () => clearTimeout(timer);
+  }, [
+    amountCents,
+    baseAmountCents,
+    effectiveAmountCents,
+    initializeSession,
+    open,
+    paymentMode,
+    rail,
+    settledOrder,
+    targetKey,
+    tenantId,
+  ]);
 
   const stripePromise = useMemo(() => (hasLiveStripeConfig() ? getStripePromise() : null), []);
 
@@ -492,6 +679,9 @@ export function StripeCheckoutDialog({
 
   const handleMockConfirm = async () => {
     if (!session || mockSubmitting) return;
+    if (paymentMode === 'partial' && session.paymentOrder.gross_amount_cents !== effectiveAmountCents) {
+      return;
+    }
     setMockSubmitting(true);
     try {
       const fulfilled = await confirmMockStripePaymentOrder(session.paymentOrder.id, mockMethod);
@@ -506,11 +696,15 @@ export function StripeCheckoutDialog({
   const handleInitiateJenga = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!supportsJenga || jengaSubmitting) return;
-    if (!jengaIdempotencyRef.current) {
-      jengaIdempotencyRef.current =
-        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-          ? crypto.randomUUID()
-          : `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    if (canPartialPay && paymentMode === 'partial' && effectiveAmountCents <= 0) {
+      setJengaError(partialAmountError ?? 'Enter a valid partial payment amount.');
+      return;
+    }
+    const sendAmountCents =
+      paymentMode === 'partial' ? effectiveAmountCents : (baseAmountCents || amountCents);
+    if (!jengaIdempotencyRef.current || jengaAmountRef.current !== (sendAmountCents ?? 0)) {
+      jengaIdempotencyRef.current = generateIdempotencyKey();
+      jengaAmountRef.current = sendAmountCents ?? 0;
     }
     setJengaSubmitting(true);
     setJengaError(null);
@@ -522,7 +716,7 @@ export function StripeCheckoutDialog({
         telco,
         pushType,
         invoiceId,
-        amountCents,
+        amountCents: sendAmountCents,
         guardianId,
         participantId,
         loanId,
@@ -576,11 +770,15 @@ export function StripeCheckoutDialog({
   const handleInitiateDaraja = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!supportsJenga || darajaSubmitting) return;
-    if (!darajaIdempotencyRef.current) {
-      darajaIdempotencyRef.current =
-        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-          ? crypto.randomUUID()
-          : `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    if (canPartialPay && paymentMode === 'partial' && effectiveAmountCents <= 0) {
+      setDarajaError(partialAmountError ?? 'Enter a valid partial payment amount.');
+      return;
+    }
+    const sendAmountCents =
+      paymentMode === 'partial' ? effectiveAmountCents : (baseAmountCents || amountCents);
+    if (!darajaIdempotencyRef.current || darajaAmountRef.current !== (sendAmountCents ?? 0)) {
+      darajaIdempotencyRef.current = generateIdempotencyKey();
+      darajaAmountRef.current = sendAmountCents ?? 0;
     }
     setDarajaSubmitting(true);
     setDarajaError(null);
@@ -590,7 +788,7 @@ export function StripeCheckoutDialog({
         tenantId,
         phoneNumber: darajaPhone.trim(),
         invoiceId,
-        amountCents,
+        amountCents: sendAmountCents,
         guardianId,
         participantId,
         loanId,
@@ -644,14 +842,43 @@ export function StripeCheckoutDialog({
   const activeOrder = settledOrder ?? session?.paymentOrder ?? null;
   const activeJenga = jengaSettled ?? jengaResponse?.paymentRequest ?? null;
   const activeDaraja = darajaSettled ?? darajaResponse?.stkRequest ?? null;
-  const amountMajor =
-    rail === 'daraja' && activeDaraja
-      ? activeDaraja.amount_cents / 100
-      : rail === 'jenga' && activeJenga
-        ? activeJenga.amount_cents / 100
-        : activeOrder
-          ? activeOrder.gross_amount_cents / 100
-          : (amountCents ?? 0) / 100;
+
+  const isSettled = Boolean(settledOrder || jengaSettled || darajaSettled);
+  const hasActiveMpesaPrompt = Boolean(
+    (rail === 'jenga' && jengaResponse && !jengaError) ||
+      (rail === 'daraja' && darajaResponse && !darajaError)
+  );
+  const canEditPaymentAmount = canPartialPay && !isSettled && !hasActiveMpesaPrompt;
+
+  const settledCents =
+    rail === 'daraja' && darajaSettled
+      ? darajaSettled.amount_cents
+      : rail === 'jenga' && jengaSettled
+        ? jengaSettled.amount_cents
+        : settledOrder
+          ? settledOrder.gross_amount_cents
+          : null;
+
+  const amountCentsToDisplay =
+    settledCents !== null
+      ? settledCents
+      : rail === 'daraja' && activeDaraja
+        ? activeDaraja.amount_cents
+        : rail === 'jenga' && activeJenga
+          ? activeJenga.amount_cents
+          : paymentMode === 'partial'
+            ? effectiveAmountCents
+            : activeOrder
+              ? activeOrder.gross_amount_cents
+              : baseAmountCents;
+
+  const amountMajor = amountCentsToDisplay / 100;
+  const outstandingMajor = baseAmountCents / 100;
+  const remainingAfterCents =
+    canPartialPay && amountCentsToDisplay > 0
+      ? Math.max(0, baseAmountCents - amountCentsToDisplay)
+      : baseAmountCents;
+
   const currency =
     rail === 'daraja' && activeDaraja
       ? activeDaraja.currency
@@ -670,6 +897,17 @@ export function StripeCheckoutDialog({
     stripePromise && session?.clientSecret && !session.mockMode && hasLiveStripeConfig()
   );
 
+  const stripeAmountSynced =
+    paymentMode === 'full'
+      ? !baseAmountCents || session?.paymentOrder.gross_amount_cents === baseAmountCents
+      : effectiveAmountCents > 0 && session?.paymentOrder.gross_amount_cents === effectiveAmountCents;
+
+  const handleSelectQuickFraction = (fraction: number) => {
+    const rawCents = Math.round(baseAmountCents * fraction);
+    const clampedCents = Math.min(baseAmountCents, Math.max(minPartialCents, rawCents));
+    setPartialAmountInput(formatEditableMajor(clampedCents));
+  };
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[92dvh] max-w-[calc(100%-2rem)] overflow-y-auto sm:max-w-lg">
@@ -686,7 +924,7 @@ export function StripeCheckoutDialog({
           </DialogDescription>
         </DialogHeader>
 
-        {supportsJenga && !settledOrder && !jengaSettled && !darajaSettled ? (
+        {supportsJenga && !isSettled ? (
           <div className="grid grid-cols-3 gap-1.5 rounded-lg border border-border bg-muted/20 p-1">
             <button
               type="button"
@@ -727,18 +965,120 @@ export function StripeCheckoutDialog({
           </div>
         ) : null}
 
-        {amountMajor > 0 ? (
-          <div className="flex items-center justify-between rounded-lg border border-border bg-muted/25 px-4 py-3 text-sm">
-            <div>
-              <p className="text-xs text-muted-foreground">Total due</p>
-              <p className="tabular mt-0.5 text-lg font-semibold text-foreground">
-                {formatCurrency(amountMajor, currency)}
-              </p>
+        {outstandingMajor > 0 || amountMajor > 0 ? (
+          <div className="space-y-3 rounded-lg border border-border bg-muted/25 px-4 py-3 text-sm">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <p className="text-xs text-muted-foreground">
+                  {paymentMode === 'partial' && canPartialPay ? 'Paying now' : 'Total due'}
+                </p>
+                <p className="tabular mt-0.5 text-lg font-semibold text-foreground">
+                  {paymentMode === 'partial' && effectiveAmountCents <= 0
+                    ? `— / ${formatCheckoutCurrency(outstandingMajor, currency)}`
+                    : formatCheckoutCurrency(amountMajor, currency)}
+                </p>
+                {paymentMode === 'partial' && canPartialPay && effectiveAmountCents > 0 ? (
+                  <p className="text-xs text-muted-foreground">
+                    of {formatCheckoutCurrency(outstandingMajor, currency)} outstanding
+                  </p>
+                ) : null}
+              </div>
+              {displayRef ? (
+                <div className="text-right">
+                  <p className="text-xs text-muted-foreground">Order reference</p>
+                  <p className="mt-0.5 font-mono text-xs text-foreground">{displayRef}</p>
+                </div>
+              ) : null}
             </div>
-            {displayRef ? (
-              <div className="text-right">
-                <p className="text-xs text-muted-foreground">Order reference</p>
-                <p className="mt-0.5 font-mono text-xs text-foreground">{displayRef}</p>
+
+            {canEditPaymentAmount ? (
+              <div className="space-y-2.5 border-t border-border/70 pt-3">
+                <div
+                  role="group"
+                  aria-label="Payment amount option"
+                  className="grid grid-cols-2 gap-1.5 rounded-md border border-border bg-muted/30 p-1"
+                >
+                  <button
+                    type="button"
+                    aria-pressed={paymentMode === 'full'}
+                    onClick={() => setPaymentMode('full')}
+                    className={`rounded-sm px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                      paymentMode === 'full'
+                        ? 'bg-background text-foreground shadow-xs'
+                        : 'text-muted-foreground hover:text-foreground'
+                    }`}
+                  >
+                    Pay full balance
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={paymentMode === 'partial'}
+                    onClick={() => setPaymentMode('partial')}
+                    className={`rounded-sm px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                      paymentMode === 'partial'
+                        ? 'bg-background text-foreground shadow-xs'
+                        : 'text-muted-foreground hover:text-foreground'
+                    }`}
+                  >
+                    Partial payment
+                  </button>
+                </div>
+
+                {paymentMode === 'partial' ? (
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <Label htmlFor="checkout-partial-amount" className="text-xs font-medium">
+                        Amount to pay ({currency})
+                      </Label>
+                      <div className="flex items-center gap-1">
+                        {[
+                          { label: '25%', fraction: 0.25 },
+                          { label: '50%', fraction: 0.5 },
+                          { label: '75%', fraction: 0.75 },
+                        ].map((preset) => (
+                          <button
+                            key={preset.label}
+                            type="button"
+                            onClick={() => handleSelectQuickFraction(preset.fraction)}
+                            className="rounded-md border border-border bg-background px-2 py-0.5 text-[11px] font-medium text-foreground transition-colors hover:bg-muted"
+                          >
+                            {preset.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <Input
+                      id="checkout-partial-amount"
+                      type="number"
+                      min={minPartialCents / 100}
+                      max={outstandingMajor}
+                      step="0.01"
+                      inputMode="decimal"
+                      value={partialAmountInput}
+                      onChange={(e) => setPartialAmountInput(e.target.value)}
+                      placeholder={`Up to ${formatEditableMajor(baseAmountCents)}`}
+                      aria-invalid={Boolean(partialAmountError)}
+                      className="bg-background"
+                    />
+                    {partialAmountError ? (
+                      <p role="alert" className="text-xs text-destructive">
+                        {partialAmountError}
+                      </p>
+                    ) : effectiveAmountCents > 0 ? (
+                      <p className="text-xs text-muted-foreground">
+                        Remaining balance after payment:{' '}
+                        <span className="font-medium text-foreground">
+                          {formatCheckoutCurrency(remainingAfterCents / 100, currency)}
+                        </span>
+                      </p>
+                    ) : (
+                      <p className="text-xs text-muted-foreground">
+                        Enter any amount between {formatCheckoutCurrency(minPartialCents / 100, currency)} and{' '}
+                        {formatCheckoutCurrency(outstandingMajor, currency)}.
+                      </p>
+                    )}
+                  </div>
+                ) : null}
               </div>
             ) : null}
           </div>
@@ -756,6 +1096,11 @@ export function StripeCheckoutDialog({
                     {darajaSettled.mpesa_receipt_number ?? darajaSettled.checkout_request_id}
                   </span>
                 </p>
+                {canPartialPay && remainingAfterCents > 0 ? (
+                  <p className="text-xs text-muted-foreground">
+                    Remaining invoice balance: {formatCheckoutCurrency(remainingAfterCents / 100, currency)}
+                  </p>
+                ) : null}
               </div>
               <DialogFooter>
                 <Button className="w-full" onClick={() => onOpenChange(false)}>
@@ -797,7 +1142,7 @@ export function StripeCheckoutDialog({
                     <Lock className="h-4 w-4" />
                     {darajaSubmitting
                       ? 'Confirming M-Pesa PIN…'
-                      : `Simulate Safaricom PIN Confirm (${formatCurrency(amountMajor, currency)})`}
+                      : `Simulate Safaricom PIN Confirm (${formatCheckoutCurrency(amountMajor, currency)})`}
                   </Button>
                   <Button
                     type="button"
@@ -855,9 +1200,17 @@ export function StripeCheckoutDialog({
                 </div>
               ) : null}
 
-              <Button type="submit" className="w-full" disabled={darajaSubmitting}>
+              <Button
+                type="submit"
+                className="w-full"
+                disabled={darajaSubmitting || (paymentMode === 'partial' && effectiveAmountCents <= 0)}
+              >
                 <Smartphone className="h-4 w-4" />
-                {darajaSubmitting ? 'Sending Safaricom STK…' : 'Send Safaricom STK Push'}
+                {darajaSubmitting
+                  ? 'Sending Safaricom STK…'
+                  : paymentMode === 'partial' && effectiveAmountCents > 0
+                    ? `Send Safaricom STK Push (${formatCheckoutCurrency(amountMajor, currency)})`
+                    : 'Send Safaricom STK Push'}
               </Button>
             </form>
           )
@@ -873,6 +1226,11 @@ export function StripeCheckoutDialog({
                     {jengaSettled.telco_reference ?? jengaSettled.payment_ref}
                   </span>
                 </p>
+                {canPartialPay && remainingAfterCents > 0 ? (
+                  <p className="text-xs text-muted-foreground">
+                    Remaining invoice balance: {formatCheckoutCurrency(remainingAfterCents / 100, currency)}
+                  </p>
+                ) : null}
               </div>
               <DialogFooter>
                 <Button className="w-full" onClick={() => onOpenChange(false)}>
@@ -915,7 +1273,7 @@ export function StripeCheckoutDialog({
                     <Lock className="h-4 w-4" />
                     {jengaSubmitting
                       ? 'Confirming M-Pesa PIN…'
-                      : `Simulate M-Pesa PIN Confirm (${formatCurrency(amountMajor, currency)})`}
+                      : `Simulate M-Pesa PIN Confirm (${formatCheckoutCurrency(amountMajor, currency)})`}
                   </Button>
                   <Button
                     type="button"
@@ -992,18 +1350,46 @@ export function StripeCheckoutDialog({
                 </div>
               ) : null}
 
-              <Button type="submit" className="w-full" disabled={jengaSubmitting}>
+              <Button
+                type="submit"
+                className="w-full"
+                disabled={jengaSubmitting || (paymentMode === 'partial' && effectiveAmountCents <= 0)}
+              >
                 <Smartphone className="h-4 w-4" />
                 {jengaSubmitting
                   ? 'Sending STK prompt…'
-                  : `Send M-Pesa ${pushType} Push`}
+                  : paymentMode === 'partial' && effectiveAmountCents > 0
+                    ? `Send M-Pesa ${pushType} Push (${formatCheckoutCurrency(amountMajor, currency)})`
+                    : `Send M-Pesa ${pushType} Push`}
               </Button>
             </form>
           )
-        ) : loadingSession ? (
-          <div className="space-y-3 py-2" aria-busy="true">
-            <Skeleton className="h-12 w-full rounded-lg" />
-            <Skeleton className="h-32 w-full rounded-lg" />
+        ) : settledOrder ? (
+          <div className="space-y-4">
+            <div className="flex flex-col items-center gap-2 rounded-xl border border-primary/30 bg-primary/5 p-5 text-center">
+              <CheckCircle2 className="h-9 w-9 text-primary" />
+              <p className="text-base font-semibold text-foreground">Payment settled</p>
+              <p className="text-xs text-muted-foreground">
+                Settled via {settledOrder.payment_method_type === 'link' ? 'Link one-click' : 'Card'} · Ref{' '}
+                <span className="font-mono">{settledOrder.stripe_payment_intent_id ?? settledOrder.id.slice(0, 10)}</span>
+              </p>
+              {canPartialPay && remainingAfterCents > 0 ? (
+                <p className="text-xs text-muted-foreground">
+                  Remaining invoice balance: {formatCheckoutCurrency(remainingAfterCents / 100, currency)}
+                </p>
+              ) : null}
+            </div>
+            <DialogFooter>
+              <Button className="w-full" onClick={() => onOpenChange(false)}>
+                Done
+              </Button>
+            </DialogFooter>
+          </div>
+        ) : paymentMode === 'partial' && effectiveAmountCents <= 0 ? (
+          <div className="rounded-lg border border-border bg-muted/20 p-4 text-center text-xs text-muted-foreground">
+            {partialAmountError
+              ? 'Adjust the partial payment amount above to continue with Card & Link.'
+              : 'Enter a valid partial payment amount above to continue with Card & Link.'}
           </div>
         ) : sessionError ? (
           <div className="space-y-3">
@@ -1014,45 +1400,57 @@ export function StripeCheckoutDialog({
               <Button variant="outline" size="sm" onClick={() => onOpenChange(false)}>
                 Close
               </Button>
-              <Button size="sm" onClick={() => void initializeSession()}>
+              <Button
+                size="sm"
+                onClick={() => {
+                  lastStripeRequestKeyRef.current = '';
+                  void initializeSession(
+                    paymentMode === 'partial'
+                      ? effectiveAmountCents
+                      : baseAmountCents > 0
+                        ? baseAmountCents
+                        : amountCents,
+                    true
+                  );
+                }}
+              >
                 Try again
               </Button>
             </DialogFooter>
           </div>
-        ) : settledOrder ? (
-          <div className="space-y-4">
-            <div className="flex flex-col items-center gap-2 rounded-xl border border-primary/30 bg-primary/5 p-5 text-center">
-              <CheckCircle2 className="h-9 w-9 text-primary" />
-              <p className="text-base font-semibold text-foreground">Payment settled</p>
-              <p className="text-xs text-muted-foreground">
-                Settled via {settledOrder.payment_method_type === 'link' ? 'Link one-click' : 'Card'} · Ref{' '}
-                <span className="font-mono">{settledOrder.stripe_payment_intent_id ?? settledOrder.id.slice(0, 10)}</span>
-              </p>
-            </div>
-            <DialogFooter>
-              <Button className="w-full" onClick={() => onOpenChange(false)}>
-                Done
-              </Button>
-            </DialogFooter>
+        ) : !session && loadingSession ? (
+          <div className="space-y-3 py-2" aria-busy="true">
+            <Skeleton className="h-12 w-full rounded-lg" />
+            <Skeleton className="h-32 w-full rounded-lg" />
           </div>
         ) : useLiveStripe && session && stripePromise ? (
-          <CheckoutElementsProvider
-            stripe={stripePromise}
-            options={{
-              clientSecret: session.clientSecret,
-              elementsOptions: {
-                appearance: getStripeAppearance(isDark),
-                loader: 'auto',
-              },
-              ...(email ? { defaultValues: { email } } : {}),
-            }}
-          >
-            <LiveStripeCheckoutForm
-              order={session.paymentOrder}
-              email={email}
-              onConfirmed={handleFulfilled}
-            />
-          </CheckoutElementsProvider>
+          loadingSession || !stripeAmountSynced ? (
+            <div className="space-y-3 py-2" aria-busy="true">
+              <p className="text-center text-xs text-muted-foreground">
+                Updating Card &amp; Link checkout for {formatCheckoutCurrency(amountMajor, currency)}…
+              </p>
+              <Skeleton className="h-32 w-full rounded-lg" />
+            </div>
+          ) : (
+            <CheckoutElementsProvider
+              key={session.checkoutSessionId}
+              stripe={stripePromise}
+              options={{
+                clientSecret: session.clientSecret,
+                elementsOptions: {
+                  appearance: getStripeAppearance(isDark),
+                  loader: 'auto',
+                },
+                ...(email ? { defaultValues: { email } } : {}),
+              }}
+            >
+              <LiveStripeCheckoutForm
+                order={session.paymentOrder}
+                email={email}
+                onConfirmed={handleFulfilled}
+              />
+            </CheckoutElementsProvider>
+          )
         ) : session ? (
           <div className="space-y-4">
             <div className="grid grid-cols-2 gap-2">
@@ -1096,18 +1494,25 @@ export function StripeCheckoutDialog({
                   <p>Card payment element checkout routed directly to the school payout balance.</p>
                 </>
               )}
+              {loadingSession || !stripeAmountSynced ? (
+                <p className="font-medium text-foreground/80" aria-live="polite">
+                  Syncing checkout amount…
+                </p>
+              ) : null}
             </div>
 
             <Button
               type="button"
               className="w-full"
-              disabled={mockSubmitting}
+              disabled={mockSubmitting || loadingSession || !stripeAmountSynced}
               onClick={() => void handleMockConfirm()}
             >
               <Lock className="h-4 w-4" />
               {mockSubmitting
                 ? 'Confirming settlement…'
-                : `Confirm ${formatCurrency(amountMajor, currency)}`}
+                : loadingSession || !stripeAmountSynced
+                  ? `Updating ${formatCheckoutCurrency(amountMajor, currency)}…`
+                  : `Confirm ${formatCheckoutCurrency(amountMajor, currency)}`}
             </Button>
           </div>
         ) : null}

@@ -5040,7 +5040,10 @@ export function createMockSupabaseClient(): SupabaseClient {
             const inv = tableRows('invoices').find((i) => i.id === order.target_entity_id);
             if (inv) {
               const amountMajor = Math.round(amountCents) / 100;
-              const nextPaid = Math.min(Number(inv.total_amount ?? 0), Number(inv.paid_amount ?? 0) + amountMajor);
+              const nextPaid = Math.min(
+                Number(inv.total_amount ?? 0),
+                Math.round((Number(inv.paid_amount ?? 0) + amountMajor) * 100) / 100
+              );
               inv.paid_amount = nextPaid;
               inv.status = nextPaid >= Number(inv.total_amount ?? 0) ? 'PAID' : 'PARTIALLY_PAID';
               const journalId = nextId('f4000001');
@@ -5245,7 +5248,7 @@ export function createMockSupabaseClient(): SupabaseClient {
               const amountMajor = Math.round(amountCents) / 100;
               const nextPaid = Math.min(
                 Number(inv.total_amount ?? 0),
-                Number(inv.paid_amount ?? 0) + amountMajor
+                Math.round((Number(inv.paid_amount ?? 0) + amountMajor) * 100) / 100
               );
               inv.paid_amount = nextPaid;
               inv.status = nextPaid >= Number(inv.total_amount ?? 0) ? 'PAID' : 'PARTIALLY_PAID';
@@ -5421,7 +5424,7 @@ export function createMockSupabaseClient(): SupabaseClient {
               const amountMajor = Math.round(amountCents) / 100;
               const nextPaid = Math.min(
                 Number(inv.total_amount ?? 0),
-                Number(inv.paid_amount ?? 0) + amountMajor
+                Math.round((Number(inv.paid_amount ?? 0) + amountMajor) * 100) / 100
               );
               inv.paid_amount = nextPaid;
               inv.status = nextPaid >= Number(inv.total_amount ?? 0) ? 'PAID' : 'PARTIALLY_PAID';
@@ -5855,7 +5858,20 @@ export function createMockSupabaseClient(): SupabaseClient {
               0,
               Math.round((Number(inv.total_amount ?? 0) - Number(inv.paid_amount ?? 0)) * 100)
             );
-            grossAmountCents = Number(body.amountCents ?? outstandingCents);
+            const requestedCents =
+              typeof body.amountCents === 'number' && Number.isFinite(body.amountCents)
+                ? Math.round(body.amountCents)
+                : outstandingCents;
+            if (requestedCents <= 0 || requestedCents > outstandingCents) {
+              return {
+                data: null,
+                error: {
+                  message:
+                    'Payment amount must be positive and cannot exceed the outstanding balance.',
+                },
+              };
+            }
+            grossAmountCents = requestedCents;
             metadata.invoice_number = inv.invoice_number;
           } else if (purpose === 'WALLET_TOPUP') {
             const guardian =
@@ -6087,7 +6103,20 @@ export function createMockSupabaseClient(): SupabaseClient {
               0,
               Math.round((Number(inv.total_amount ?? 0) - Number(inv.paid_amount ?? 0)) * 100)
             );
-            amountCents = Number(body.amountCents ?? outstandingCents);
+            const requestedCents =
+              typeof body.amountCents === 'number' && Number.isFinite(body.amountCents)
+                ? Math.round(body.amountCents)
+                : outstandingCents;
+            if (requestedCents <= 0 || requestedCents > outstandingCents) {
+              return {
+                data: null,
+                error: {
+                  message:
+                    'Payment amount must be positive and cannot exceed the outstanding balance.',
+                },
+              };
+            }
+            amountCents = requestedCents;
             metadata.invoice_number = inv.invoice_number;
           } else if (purpose === 'WALLET_TOPUP') {
             const guardian =
@@ -6874,7 +6903,20 @@ export function createMockSupabaseClient(): SupabaseClient {
               0,
               Math.round((Number(inv.total_amount ?? 0) - Number(inv.paid_amount ?? 0)) * 100)
             );
-            amountCents = Number(body.amountCents ?? outstandingCents);
+            const requestedCents =
+              typeof body.amountCents === 'number' && Number.isFinite(body.amountCents)
+                ? Math.round(body.amountCents)
+                : outstandingCents;
+            if (requestedCents <= 0 || requestedCents > outstandingCents) {
+              return {
+                data: null,
+                error: {
+                  message:
+                    'Payment amount must be positive and cannot exceed the outstanding balance.',
+                },
+              };
+            }
+            amountCents = requestedCents;
             accountReference = String(inv.invoice_number).slice(0, 12);
             transactionDesc = `Fee ${accountReference}`.slice(0, 13);
             metadata.invoice_number = inv.invoice_number;

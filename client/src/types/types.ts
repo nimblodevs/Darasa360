@@ -25,6 +25,7 @@ export type ModuleKey =
   | 'finance'
   | 'communications'
   | 'boarding'
+  | 'transport'
   | 'audit';
 
 export type PermissionAction = 'view' | 'add' | 'edit' | 'delete';
@@ -2567,4 +2568,268 @@ export interface FeeBillingBatch {
   note: string;
   invoice_ids: string[];
   created_at: string;
+}
+
+export interface TransportSettings {
+  tenant_id: string;
+  isEnabled: boolean;
+  defaultSeatBuffer: number;
+  lateTripThresholdMinutes: number;
+  complianceEnforcementPolicy: 'BLOCK_TRIP' | 'WARN_ONLY';
+  notifyParentsOnBoarding: boolean;
+  notifyParentsOnAlighting: boolean;
+  requireAlightingConfirmation: boolean;
+  updated_at: string;
+}
+
+export type VehicleType = 'BUS' | 'MINIBUS' | 'VAN' | 'OTHER';
+export type VehicleStatus = 'ACTIVE' | 'UNDER_MAINTENANCE' | 'RETIRED';
+export type VehicleComplianceStatus = 'COMPLIANT' | 'EXPIRING_SOON' | 'EXPIRED';
+
+export interface Vehicle {
+  id: string;
+  tenant_id: string;
+  branch_id: string | null;
+  registrationNumber: string;
+  type: VehicleType;
+  capacity: number;
+  status: VehicleStatus;
+  gpsDeviceId: string | null;
+  complianceStatus: VehicleComplianceStatus;
+  created_at: string;
+}
+
+export type VehicleDocType = 'INSURANCE' | 'INSPECTION' | 'LICENCE' | 'SPEED_GOVERNOR';
+
+export interface VehicleDocument {
+  id: string;
+  tenant_id: string;
+  vehicleId: string;
+  type: VehicleDocType;
+  documentNumber: string;
+  expiryDate: string;
+  issuer: string;
+  notes: string | null;
+  fileUrl: string | null;
+}
+
+export type VehicleMaintType = 'SERVICE' | 'REPAIR' | 'TYRES' | 'INSPECTION' | 'OTHER';
+
+export interface VehicleMaintenance {
+  id: string;
+  tenant_id: string;
+  vehicleId: string;
+  type: VehicleMaintType;
+  title: string;
+  description: string;
+  cost: number;
+  odometer: number;
+  serviceDate: string;
+  nextDueDate: string | null;
+  nextDueOdometer: number | null;
+  serviceProvider: string;
+}
+
+export interface VehicleFuel {
+  id: string;
+  tenant_id: string;
+  vehicleId: string;
+  date: string;
+  litres: number;
+  amount: number;
+  odometer: number;
+  filledBy: string;
+  station: string;
+}
+
+export type CrewRole = 'DRIVER' | 'CONDUCTOR' | 'ATTENDANT';
+export type CrewStatus = 'ACTIVE' | 'SUSPENDED' | 'EXPIRED';
+
+export interface TransportCrew {
+  id: string;
+  tenant_id: string;
+  branch_id: string | null;
+  staffId: string | null;
+  name: string;
+  phone: string;
+  role: CrewRole;
+  licenceNo: string | null;
+  licenceClass: string | null;
+  licenceExpiry: string | null;
+  psvBadgeNo: string | null;
+  psvExpiry: string | null;
+  goodConductExpiry: string | null;
+  status: CrewStatus;
+}
+
+export interface Route {
+  id: string;
+  tenant_id: string;
+  branch_id: string | null;
+  name: string;
+  code: string;
+  description: string;
+  defaultVehicleId: string | null;
+  defaultDriverId: string | null;
+  defaultAttendantId: string | null;
+  is_active: boolean;
+}
+
+export interface RouteStop {
+  id: string;
+  tenant_id: string;
+  routeId: string;
+  name: string;
+  landmark: string;
+  sequenceOrder: number;
+  pickupTime: string;
+  dropoffTime: string;
+  lat: number | null;
+  lng: number | null;
+}
+
+export type TripType = 'MORNING' | 'AFTERNOON' | 'BOTH';
+
+export interface RouteSchedule {
+  id: string;
+  tenant_id: string;
+  routeId: string;
+  tripType: TripType;
+  departureTime: string;
+  days: string[];
+}
+
+export type EnrolmentStatus = 'ACTIVE' | 'WAITING_LIST' | 'SUSPENDED' | 'ENDED';
+
+export interface TransportEnrolment {
+  id: string;
+  tenant_id: string;
+  studentId: string;
+  studentName?: string;
+  routeId: string;
+  routeName?: string;
+  stopId: string;
+  stopName?: string;
+  status: EnrolmentStatus;
+  enrolmentDate: string;
+  endDate: string | null;
+  notes: string | null;
+}
+
+export type TripStatus = 'SCHEDULED' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED';
+
+export interface TransportTrip {
+  id: string;
+  tenant_id: string;
+  branch_id: string | null;
+  routeId: string;
+  routeName?: string;
+  vehicleId: string;
+  vehicleReg?: string;
+  driverId: string;
+  driverName?: string;
+  attendantId: string | null;
+  attendantName?: string | null;
+  tripDate: string;
+  tripType: 'MORNING' | 'AFTERNOON';
+  status: TripStatus;
+  odometerStart: number | null;
+  odometerEnd: number | null;
+  passengerCount: number;
+}
+
+export type PassengerStatus =
+  | 'PENDING'
+  | 'BOARDED'
+  | 'ABSENT'
+  | 'ALIGHTED'
+  | 'NOT_COLLECTED'
+  | 'RETURNED_TO_SCHOOL';
+
+export interface TripPassenger {
+  id: string;
+  tenant_id: string;
+  tripId: string;
+  studentId: string;
+  studentName: string;
+  admissionNumber: string;
+  gradeName?: string;
+  photoUrl?: string | null;
+  stopId: string;
+  stopName: string;
+  stopSequence: number;
+  status: PassengerStatus;
+  absentInClass: boolean;
+  authorizedPersonId: string | null;
+  receivedByName: string | null;
+  receivedByRelationship: string | null;
+  timeBoarded: string | null;
+  timeAlighted: string | null;
+}
+
+export interface TransportAuthorizedPerson {
+  id: string;
+  tenant_id: string;
+  studentId: string;
+  fullName: string;
+  relationship: string;
+  idNumber: string;
+  phone: string;
+  isPrimary: boolean;
+}
+
+export type ChangeRequestType = 'ROUTE_CHANGE' | 'STOP_CHANGE' | 'CANCELLATION' | 'NEW_ENROLMENT';
+export type ChangeRequestStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
+
+export interface TransportChangeRequest {
+  id: string;
+  tenant_id: string;
+  studentId: string;
+  studentName?: string;
+  requestedById: string;
+  requestedByName?: string;
+  type: ChangeRequestType;
+  currentDetails: string;
+  requestedDetails: string;
+  reason: string;
+  status: ChangeRequestStatus;
+  reviewedById: string | null;
+  reviewedAt: string | null;
+  created_at: string;
+}
+
+export type IncidentSeverity = 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
+export type IncidentType = 'BREAKDOWN' | 'ACCIDENT' | 'DELAY' | 'BEHAVIOUR' | 'LOST_CHILD' | 'OTHER';
+export type IncidentStatus = 'OPEN' | 'INVESTIGATING' | 'RESOLVED';
+
+export interface TransportIncident {
+  id: string;
+  tenant_id: string;
+  branch_id: string | null;
+  tripId: string | null;
+  vehicleId: string | null;
+  reportedById: string;
+  reportedByName?: string;
+  severity: IncidentSeverity;
+  type: IncidentType;
+  description: string;
+  status: IncidentStatus;
+  resolutionNotes: string | null;
+  created_at: string;
+}
+
+export interface TransportReportData {
+  tenant_id: string;
+  activeEnrolmentsCount: number;
+  waitingListCount: number;
+  totalVehicles: number;
+  compliantVehicles: number;
+  totalTripsToday: number;
+  completedTripsToday: number;
+  routeOccupancy: Array<{ routeName: string; assignedCount: number; capacity: number; percentage: number }>;
+  punctualityAudit: Array<{ tripId: string; routeName: string; date: string; status: string; punctuality: string }>;
+  expiringDocuments: Array<{ vehicleReg: string; docType: string; expiryDate: string }>;
+  totalFuelCostKes: number;
+  totalMaintenanceCostKes: number;
+  openIncidentsCount: number;
 }

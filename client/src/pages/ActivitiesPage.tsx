@@ -101,8 +101,6 @@ export default function ActivitiesPage() {
   }, []);
 
   useEffect(() => {
-    // Load server data when the page mounts and refresh is requested.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     void load();
   }, [load]);
 
@@ -421,6 +419,30 @@ export default function ActivitiesPage() {
                             >
                               <UsersRound className="mr-1 h-4 w-4" />
                               Members
+                            </Link>
+                          </Button>
+                          <Button
+                            asChild
+                            variant="outline"
+                            size="sm"
+                          >
+                            <Link
+                              to={`/activities/${activity.id}/sessions`}
+                              aria-label={`Manage ${activity.name} sessions`}
+                            >
+                              Sessions
+                            </Link>
+                          </Button>
+                          <Button
+                            asChild
+                            variant="outline"
+                            size="sm"
+                          >
+                            <Link
+                              to={`/activities/${activity.id}/events`}
+                              aria-label={`Manage ${activity.name} trips and events`}
+                            >
+                              Events
                             </Link>
                           </Button>
                           <Button

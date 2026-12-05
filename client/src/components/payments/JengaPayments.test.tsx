@@ -422,5 +422,45 @@ describe('Jenga API M-Pesa STK / USSD Payment Flows', () => {
       .eq('payment_ref', pendingRef);
     expect(recoveredReqs?.[0]?.status).toBe('SUCCEEDED');
   });
+
+  it('supports partial invoice payment via Jenga M-Pesa STK push', async () => {
+    const user = userEvent.setup();
+    const onSuccess = vi.fn();
+    const INVOICE_3_ID = 'a0000001-0000-4000-8000-000000000003';
+
+    renderWithQuery(
+      <StripeCheckoutDialog
+        open
+        onOpenChange={vi.fn()}
+        tenantId={TENANT_ID}
+        purpose="INVOICE"
+        invoiceId={INVOICE_3_ID}
+        amountCents={11200000}
+        title="Pay INV-2026-0003"
+        onSuccess={onSuccess}
+      />
+    );
+
+    await user.click(await screen.findByRole('button', { name: /Partial payment/i }));
+    await user.click(screen.getByRole('button', { name: '25%' }));
+
+    await user.click(screen.getByRole('button', { name: /M-Pesa \(Jenga STK\)/i }));
+    await user.type(await screen.findByLabelText(/M-Pesa mobile number/i), '0722000000');
+    await user.click(screen.getByRole('button', { name: /Send M-Pesa STK Push \(Ksh\s*28,000\)/i }));
+
+    await screen.findByText(/Prompt sent to 254722000000/i);
+    await user.click(screen.getByRole('button', { name: /Simulate M-Pesa PIN Confirm \(Ksh\s*28,000\)/i }));
+
+    await screen.findByText('M-Pesa payment settled');
+    expect(screen.getByText(/Remaining invoice balance: Ksh\s*84,000/i)).toBeInTheDocument();
+
+    const { data: invoiceRow } = await supabase
+      .from('invoices')
+      .select('status, paid_amount')
+      .eq('id', INVOICE_3_ID)
+      .single();
+    expect(invoiceRow?.status).toBe('PARTIALLY_PAID');
+    expect(Number(invoiceRow?.paid_amount)).toBe(28000);
+  });
 });
 

@@ -2,7 +2,9 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
+import BulkSmsHistoryPage from '@/pages/BulkSmsHistoryPage';
 import BulkSmsPage from '@/pages/BulkSmsPage';
+import BulkSmsSettingsPage from '@/pages/BulkSmsSettingsPage';
 import {
   fetchBrilioSmsConfig,
   fetchBrilioSmsState,
@@ -80,9 +82,7 @@ describe('Brilio Technologies Bulk SMS Integration', () => {
       tenantId: TENANT_ID,
       senderId: 'ACACIA',
       defaultSmsType: 'transactional',
-      savedContactGroups: [
-        { id: 'grp_parents_all', name: 'Acacia All Parents' },
-      ],
+      savedContactGroups: [{ id: 'grp_parents_all', name: 'Acacia All Parents' }],
       isEnabled: true,
     });
 
@@ -168,7 +168,7 @@ describe('Brilio Technologies Bulk SMS Integration', () => {
     expect(overdueRes.totalRecipients).toBeGreaterThan(0);
   });
 
-  it('renders BulkSmsPage and dispatches a live-simulated campaign from UI', async () => {
+  it('renders BulkSmsPage compose view and dispatches a live-simulated campaign from UI', async () => {
     const user = userEvent.setup();
     render(
       <MemoryRouter initialEntries={['/communications/sms?audience=OVERDUE_FEES']}>
@@ -182,6 +182,15 @@ describe('Brilio Technologies Bulk SMS Integration', () => {
     const docsLink = screen.getByRole('link', { name: /Brilio API Docs/i });
     expect(docsLink).toHaveAttribute('href', 'https://developer.briliotechnologies.com/docs/overview');
 
+    expect(screen.getByRole('link', { name: /Campaign History/i })).toHaveAttribute(
+      'href',
+      '/communications/sms/history'
+    );
+    expect(screen.getByRole('link', { name: /Sender ID & Groups/i })).toHaveAttribute(
+      'href',
+      '/communications/sms/settings'
+    );
+
     const templateBtn = await screen.findByRole('button', { name: /Fee Balance Reminder/i });
     await user.click(templateBtn);
 
@@ -191,13 +200,9 @@ describe('Brilio Technologies Bulk SMS Integration', () => {
     await waitFor(() => {
       expect(screen.getByText(/Latest Brilio Dispatch Receipt/i)).toBeInTheDocument();
     });
-
-    const historyTab = screen.getByRole('tab', { name: /Campaign History/i });
-    await user.click(historyTab);
-    expect(await screen.findByText(/Overdue & Unpaid Fee Balances/i)).toBeInTheDocument();
   });
 
-  it("supports switching to Africa's Talking SDK gateway and dispatching direct SMS", async () => {
+  it("supports switching to Africa's Talking SDK gateway and inspecting split history/settings pages", async () => {
     const user = userEvent.setup();
 
     await expect(
@@ -213,7 +218,7 @@ describe('Brilio Technologies Bulk SMS Integration', () => {
       })
     ).rejects.toThrow(/direct recipient sends/i);
 
-    render(
+    const { unmount } = render(
       <MemoryRouter initialEntries={['/communications/sms?audience=OVERDUE_FEES']}>
         <BulkSmsPage />
       </MemoryRouter>
@@ -238,8 +243,27 @@ describe('Brilio Technologies Bulk SMS Integration', () => {
       expect(screen.getByText(/Latest Africa's Talking Dispatch Receipt/i)).toBeInTheDocument();
     });
 
-    const historyTab = screen.getByRole('tab', { name: /Campaign History/i });
-    await user.click(historyTab);
+    unmount();
+
+    const historyRender = render(
+      <MemoryRouter initialEntries={['/communications/sms/history']}>
+        <BulkSmsHistoryPage />
+      </MemoryRouter>
+    );
+    expect(await screen.findByRole('heading', { name: /SMS Campaign History/i })).toBeInTheDocument();
+    expect((await screen.findAllByText(/Overdue & Unpaid Fee Balances/i)).length).toBeGreaterThan(0);
     expect(await screen.findByText(/^Africa's Talking$/i)).toBeInTheDocument();
+    historyRender.unmount();
+
+    render(
+      <MemoryRouter initialEntries={['/communications/sms/settings']}>
+        <BulkSmsSettingsPage />
+      </MemoryRouter>
+    );
+    expect(
+      await screen.findByRole('heading', { name: /Sender ID & Contact Groups/i })
+    ).toBeInTheDocument();
+    expect(await screen.findByDisplayValue('ACACIA')).toBeInTheDocument();
+    expect(await screen.findByText('Acacia All Parents')).toBeInTheDocument();
   });
 });

@@ -35,8 +35,15 @@ import FeeBalancesPage from './pages/FeeBalancesPage';
 import FeeLinksPage from './pages/FeeLinksPage';
 import AuditLogsPage from './pages/AuditLogsPage';
 import ActivitiesPage from './pages/ActivitiesPage';
+import ActivityEventsPage from './pages/ActivityEventsPage';
 import ActivityMembersPage from './pages/ActivityMembersPage';
+import ActivitySessionsPage from './pages/ActivitySessionsPage';
 import BoardingPage from './pages/BoardingPage';
+import BoardingAllocationsPage from './pages/boarding/BoardingAllocationsPage';
+import BoardingHostelsPage from './pages/boarding/BoardingHostelsPage';
+import BoardingProfilesPage from './pages/boarding/BoardingProfilesPage';
+import BoardingRoomsPage from './pages/boarding/BoardingRoomsPage';
+import BoardingStaffPage from './pages/boarding/BoardingStaffPage';
 import WalletPage from './pages/wallet/WalletPage';
 import WalletTransactionsPage from './pages/wallet/WalletTransactionsPage';
 import WalletSettlePage from './pages/wallet/WalletSettlePage';
@@ -55,6 +62,8 @@ import AdminDemoRequestsPage from './pages/admin/AdminDemoRequestsPage';
 import AdminSchoolApprovalsPage from './pages/admin/AdminSchoolApprovalsPage';
 import AdminRegistrationInvitesPage from './pages/admin/AdminRegistrationInvitesPage';
 import BulkSmsPage from './pages/BulkSmsPage';
+import BulkSmsHistoryPage from './pages/BulkSmsHistoryPage';
+import BulkSmsSettingsPage from './pages/BulkSmsSettingsPage';
 import SmsMessagesPage from './pages/SmsMessagesPage';
 import LibraryPage from './pages/library/LibraryPage';
 import LibraryBookFormPage from './pages/library/LibraryBookFormPage';
@@ -67,6 +76,17 @@ import LibraryReservationsFinesPage from './pages/library/LibraryReservationsFin
 import LibraryStocktakePage from './pages/library/LibraryStocktakePage';
 import LibraryClassSetsPage from './pages/library/LibraryClassSetsPage';
 import LibraryReportsPage from './pages/library/LibraryReportsPage';
+import TransportSettingsPage from './pages/transport/TransportSettingsPage';
+import TransportTripsPage from './pages/transport/TransportTripsPage';
+import TripManifestRunnerPage from './pages/transport/TripManifestRunnerPage';
+import DriverMyTripsPage from './pages/transport/DriverMyTripsPage';
+import TransportChangeRequestsPage from './pages/transport/TransportChangeRequestsPage';
+import TransportEnrolmentsPage from './pages/transport/TransportEnrolmentsPage';
+import TransportRoutesPage from './pages/transport/TransportRoutesPage';
+import TransportVehiclesPage from './pages/transport/TransportVehiclesPage';
+import TransportCrewPage from './pages/transport/TransportCrewPage';
+import TransportIncidentsPage from './pages/transport/TransportIncidentsPage';
+import TransportReportsPage from './pages/transport/TransportReportsPage';
 
 export interface RouteConfig {
   name: string;
@@ -127,7 +147,12 @@ export const routes: RouteConfig[] = [
     visible: false,
   },
   { name: 'Enrollments', path: '/enrollments', element: <EnrollmentsPage /> },
+  { name: 'Activity Members Directory', path: '/activities/members', element: <ActivityMembersPage /> },
   { name: 'Activity Members', path: '/activities/:id/members', element: <ActivityMembersPage /> },
+  { name: 'Activity Sessions Directory', path: '/activities/sessions', element: <ActivitySessionsPage /> },
+  { name: 'Activity Sessions', path: '/activities/:id/sessions', element: <ActivitySessionsPage /> },
+  { name: 'Activity Events Directory', path: '/activities/events', element: <ActivityEventsPage /> },
+  { name: 'Activity Events', path: '/activities/:id/events', element: <ActivityEventsPage /> },
   { name: 'Co-curricular Activities', path: '/activities', element: <ActivitiesPage /> },
   { name: 'Invoices', path: '/invoices', element: <InvoicesPage /> },
   { name: 'Invoice View', path: '/invoices/:id', element: <InvoiceDetailPage />, visible: false },
@@ -176,6 +201,11 @@ export const routes: RouteConfig[] = [
     visible: false,
   },
   { name: 'Boarding', path: '/boarding', element: <BoardingPage /> },
+  { name: 'Boarding Hostels', path: '/boarding/hostels', element: <BoardingHostelsPage /> },
+  { name: 'Boarding Rooms & Beds', path: '/boarding/rooms', element: <BoardingRoomsPage /> },
+  { name: 'Boarding Student Profiles', path: '/boarding/profiles', element: <BoardingProfilesPage /> },
+  { name: 'Boarding Bed Allocations', path: '/boarding/allocations', element: <BoardingAllocationsPage /> },
+  { name: 'Boarding Hostel Staff', path: '/boarding/staff', element: <BoardingStaffPage /> },
   { name: 'Library Setup', path: '/library/setup', element: <LibrarySetupPage /> },
   { name: 'Library', path: '/library', element: <LibraryPage /> },
   { name: 'Circulation & Loans', path: '/library/loans', element: <LibraryLoansPage /> },
@@ -190,6 +220,19 @@ export const routes: RouteConfig[] = [
   { name: 'Edit Library Book', path: '/library/books/:bookId/edit', element: <LibraryBookFormPage /> },
   { name: 'Edit Library Book Legacy', path: '/library/:bookId/edit', element: <LibraryBookFormPage />, visible: false },
   { name: 'Bulk SMS', path: '/communications/sms', element: <BulkSmsPage /> },
+  { name: 'Bulk SMS History', path: '/communications/sms/history', element: <BulkSmsHistoryPage /> },
+  { name: 'Bulk SMS Settings', path: '/communications/sms/settings', element: <BulkSmsSettingsPage /> },
   { name: 'SMS Messages', path: '/communications/messages', element: <SmsMessagesPage /> },
+  { name: 'Transport Settings', path: '/transport/settings', element: <TransportSettingsPage /> },
+  { name: 'Live Trips & Dispatch', path: '/transport/trips', element: <TransportTripsPage /> },
+  { name: 'Trip Manifest Runner', path: '/transport/trips/:id', element: <TripManifestRunnerPage /> },
+  { name: 'Driver My Trips', path: '/transport/driver/my-trips', element: <DriverMyTripsPage /> },
+  { name: 'Transport Change Requests', path: '/transport/change-requests', element: <TransportChangeRequestsPage /> },
+  { name: 'Student Enrolments', path: '/transport/enrolments', element: <TransportEnrolmentsPage /> },
+  { name: 'Routes & Stops', path: '/transport/routes', element: <TransportRoutesPage /> },
+  { name: 'Vehicles & Fleet Logs', path: '/transport/vehicles', element: <TransportVehiclesPage /> },
+  { name: 'Drivers & Attendants', path: '/transport/crew', element: <TransportCrewPage /> },
+  { name: 'Incidents & Safety Logs', path: '/transport/incidents', element: <TransportIncidentsPage /> },
+  { name: 'Transport Reports', path: '/reports/transport', element: <TransportReportsPage /> },
   { name: 'Audit Logs', path: '/audit-logs', element: <AuditLogsPage /> },
 ];

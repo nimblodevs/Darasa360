@@ -45,6 +45,7 @@ export const ALL_MODULES: ModuleKey[] = [
   'finance',
   'communications',
   'boarding',
+  'transport',
   'audit',
 ];
 
