@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom';
+import { PageContainer } from '@/components/common/PageContainer';
 import { useWorkspace } from '@/contexts/WorkspaceContext';
 
 export function Footer() {
@@ -6,8 +7,11 @@ export function Footer() {
   const year = new Date().getFullYear();
 
   return (
-    <footer className="border-t border-line-soft bg-surface/70 px-4 py-3.5 text-xs text-muted-foreground md:px-8 print:hidden">
-      <div className="mx-auto flex max-w-7xl flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+    <footer className="border-t border-line-soft bg-surface/70 px-3 py-3.5 text-xs text-muted-foreground sm:px-4 md:px-5 print:hidden">
+      <PageContainer
+        width="wide"
+        className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between"
+      >
         <div className="flex flex-wrap items-center gap-2">
           <span className="font-medium text-ink">
             {tenant?.name ?? 'Darasa360°'}
@@ -29,7 +33,7 @@ export function Footer() {
           </Link>
           <span className="text-muted-foreground/80">© {year} Darasa360°</span>
         </div>
-      </div>
+      </PageContainer>
     </footer>
   );
 }

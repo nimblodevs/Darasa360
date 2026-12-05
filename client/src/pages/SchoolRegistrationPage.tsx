@@ -19,6 +19,7 @@ import {
   DocumentPreviewDialog,
   type PreviewableDocument,
 } from '@/components/common/DocumentPreviewDialog';
+import { PageContainer } from '@/components/common/PageContainer';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -47,6 +48,7 @@ import { cn } from '@/lib/utils';
 import type {
   SchoolApprovalRecord,
   SchoolDocumentType,
+  SchoolOwnershipType,
   SchoolPlanModuleKey,
 } from '@/types/types';
 
@@ -94,6 +96,7 @@ export default function SchoolRegistrationPage() {
   const [schoolName, setSchoolName] = useState(prefillSchoolName);
   const [moeRegistrationNo, setMoeRegistrationNo] = useState('');
   const [schoolType, setSchoolType] = useState<'STANDALONE' | 'MULTI_BRANCH'>('STANDALONE');
+  const [ownershipType, setOwnershipType] = useState<SchoolOwnershipType>('private');
   const [branchCount, setBranchCount] = useState('1');
   const [schoolLevel, setSchoolLevel] = useState('Primary & Junior School (CBC)');
   const [county, setCounty] = useState('Nairobi');
@@ -250,6 +253,7 @@ export default function SchoolRegistrationPage() {
         token: inviteCheck.status === 'VALID' ? inviteCheck.invite.token : undefined,
         schoolName: effectiveSchoolName,
         schoolType,
+        ownershipType,
         branchCount: schoolType === 'MULTI_BRANCH' ? Math.max(2, Number(branchCount) || 2) : 1,
         moeRegistrationNo,
         schoolLevel,
@@ -278,7 +282,7 @@ export default function SchoolRegistrationPage() {
 
   return (
     <div className="min-h-dvh bg-page text-ink">
-      <header className="sticky top-0 z-20 flex items-center justify-between border-b border-line bg-surface/95 px-6 py-4 backdrop-blur-md sm:px-10">
+      <header className="sticky top-0 z-20 flex items-center justify-between border-b border-line bg-surface/95 px-3 py-4 backdrop-blur-md sm:px-5">
         <Link to="/landing" className="flex items-center gap-2.5">
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-line bg-page text-forest">
             <BookOpen aria-hidden="true" className="h-4 w-4" strokeWidth={1.75} />
@@ -300,7 +304,7 @@ export default function SchoolRegistrationPage() {
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-5xl px-4 py-8 sm:px-8 sm:py-10">
+      <PageContainer as="main" width="wide" className="px-3 py-8 sm:px-5 sm:py-10">
         {submittedRecord ? (
           <Card className="border-line bg-surface shadow-xs">
             <CardContent className="space-y-6 p-6 sm:p-10">
@@ -534,6 +538,22 @@ export default function SchoolRegistrationPage() {
                       <SelectContent>
                         <SelectItem value="STANDALONE">Standalone campus</SelectItem>
                         <SelectItem value="MULTI_BRANCH">Multi-branch group</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <Label htmlFor="reg-ownership">Ownership</Label>
+                    <Select
+                      value={ownershipType}
+                      onValueChange={(value) => setOwnershipType(value as SchoolOwnershipType)}
+                    >
+                      <SelectTrigger id="reg-ownership">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="private">Private</SelectItem>
+                        <SelectItem value="public">Public</SelectItem>
                       </SelectContent>
                     </Select>
                   </div>
@@ -915,7 +935,7 @@ export default function SchoolRegistrationPage() {
             </form>
           </div>
         )}
-      </main>
+      </PageContainer>
 
       <DocumentPreviewDialog
         document={previewDoc}

@@ -1,4 +1,10 @@
 import type { Session, SupabaseClient, User } from '@supabase/supabase-js';
+import {
+  isApprovedOrActiveStatus,
+  listRegistrationInvites,
+  listSchoolApprovals,
+  normalizeApprovalStatus,
+} from '@/lib/school-approvals';
 
 type Row = Record<string, unknown>;
 
@@ -64,7 +70,21 @@ function createInitialDb(): Record<string, Row[]> {
         domain: 'acaciaridge.edu',
         status: 'ACTIVE',
         school_type: 'MULTI_BRANCH',
-        settings: { academic_currency: 'KES' },
+        settings: {
+          academic_currency: 'KES',
+          ownershipType: 'private',
+          ownerships: [
+            {
+              id: 'own-1',
+              isPrimary: true,
+              ownershipType: 'private',
+              schoolAdminName: 'Amara Wanjiku',
+              schoolAdminEmail: 'admin@darasa360.edu',
+              schoolAdminMobile: '+254711000111',
+              alternativeMobile: '',
+            },
+          ],
+        },
         created_at: NOW,
         updated_at: NOW,
       },
@@ -2023,12 +2043,234 @@ export function createMockSupabaseClient(): SupabaseClient {
     return db[name];
   }
 
+  function inferInstitutionalDomain(email: string | null | undefined): string | null {
+    const clean = (email ?? '').trim().toLowerCase();
+    const parts = clean.split('@');
+    if (parts.length !== 2 || !parts[1]) return null;
+    const generic = new Set(['gmail.com', 'yahoo.com', 'outlook.com', 'hotmail.com', 'icloud.com']);
+    return generic.has(parts[1]) ? null : parts[1];
+  }
+
+  function syncApprovedApprovalsToMockDb(): void {
+    const approvals = listSchoolApprovals();
+    const invites = listRegistrationInvites();
+    const inviteById = new Map(invites.map((inv) => [inv.id, inv]));
+
+    const tenants = tableRows('tenants');
+    const branches = tableRows('branches');
+    const roles = tableRows('roles');
+    const profiles = tableRows('profiles');
+    const subscriptions = tableRows('tenant_subscriptions');
+
+    for (const approval of approvals) {
+      const linkedInvite = approval.invite_id ? inviteById.get(approval.invite_id) : undefined;
+      const inviteAccepted = !linkedInvite || Boolean(linkedInvite.usedAt);
+      const normStatus = normalizeApprovalStatus(approval.status);
+      const isApproved = isApprovedOrActiveStatus(approval.status) && inviteAccepted;
+
+      const existingIdx = tenants.findIndex(
+        (t) => t.id === approval.tenant_id || (approval.school_slug && t.slug === approval.school_slug)
+      );
+
+      if (!isApproved) {
+        if (existingIdx >= 0 && normStatus === 'SUSPENDED') {
+          const existingTenant = tenants[existingIdx];
+          const existingSettings = ((existingTenant.settings ?? {}) as Row);
+          if (existingSettings.lastSyncedApprovalStatus !== normStatus) {
+            existingTenant.status = 'SUSPENDED';
+            existingSettings.approvalStatus = approval.status;
+            existingSettings.lastSyncedApprovalStatus = normStatus;
+            existingTenant.settings = existingSettings;
+            existingTenant.updated_at = NOW;
+          }
+        }
+        continue;
+      }
+
+      const tenantId = existingIdx >= 0 ? String(tenants[existingIdx].id) : approval.tenant_id;
+      const domain =
+        inferInstitutionalDomain(approval.school_email) ??
+        inferInstitutionalDomain(approval.admin_email);
+      const trialStart =
+        approval.trial_starts_at ?? approval.provisioned_at ?? approval.decided_at ?? NOW;
+      const trialEnd =
+        approval.trial_ends_at ??
+        new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
+
+      if (existingIdx < 0) {
+        const onboardedAt =
+          approval.provisioned_at ?? approval.decided_at ?? approval.submitted_at ?? NOW;
+        const ownershipType = approval.ownership_type ?? 'private';
+        tenants.push({
+          id: tenantId,
+          name: approval.school_name,
+          slug: approval.school_slug,
+          domain,
+          status: 'ACTIVE',
+          school_type: approval.school_type,
+          settings: {
+            academic_currency: 'KES',
+            ownershipType,
+            ownerships: [
+              {
+                id: 'own-1',
+                isPrimary: true,
+                ownershipType,
+                schoolAdminName: approval.admin_name,
+                schoolAdminEmail: approval.admin_email,
+                schoolAdminMobile: approval.official_phone,
+                alternativeMobile: '',
+              },
+            ],
+            approvalId: approval.id,
+            approvalStatus: approval.status,
+            lastSyncedApprovalStatus: normStatus,
+            schoolCode: approval.school_code,
+            moeNumber: approval.moe_registration_no ?? '',
+            county: approval.county,
+            physicalAddress: approval.physical_address ?? '',
+            onboarded_at: onboardedAt,
+            trial_starts_at: trialStart,
+            trial_ends_at: trialEnd,
+          },
+          created_at: onboardedAt,
+          updated_at: approval.updated_at ?? NOW,
+        });
+      } else {
+        const existingTenant = tenants[existingIdx];
+        const existingSettings = ((existingTenant.settings ?? {}) as Row);
+        if (
+          existingSettings.approvalId &&
+          existingSettings.lastSyncedApprovalStatus !== normStatus
+        ) {
+          existingTenant.status = 'ACTIVE';
+          existingSettings.approvalStatus = approval.status;
+          existingSettings.lastSyncedApprovalStatus = normStatus;
+          existingSettings.trial_starts_at = trialStart;
+          existingSettings.trial_ends_at = trialEnd;
+          if (!existingSettings.ownershipType && approval.ownership_type) {
+            existingSettings.ownershipType = approval.ownership_type;
+          }
+          existingTenant.settings = existingSettings;
+          existingTenant.updated_at = NOW;
+        }
+      }
+
+      if (!roles.some((r) => r.tenant_id === tenantId)) {
+        roles.push({
+          id: nextId('40000001'),
+          tenant_id: tenantId,
+          name: 'School Administrator',
+          scope_level: 'TENANT',
+          permissions: [
+            'dashboard',
+            'organization',
+            'users',
+            'roles',
+            'curricula',
+            'grade_levels',
+            'calendar',
+            'classrooms',
+            'students',
+            'enrollments',
+            'cocurricular',
+            'library',
+            'timetable',
+            'invoices',
+            'finance',
+            'communications',
+            'boarding',
+            'audit',
+          ],
+          is_system: true,
+          created_at: NOW,
+        });
+      }
+
+      if (!branches.some((b) => b.tenant_id === tenantId)) {
+        const totalBranches = Math.max(1, approval.branch_count || 1);
+        const codeBase = (approval.school_code || 'SCH').replace(/[^A-Z0-9]/gi, '').slice(0, 6).toUpperCase();
+        for (let idx = 0; idx < totalBranches; idx += 1) {
+          branches.push({
+            id: nextId('20000001'),
+            tenant_id: tenantId,
+            name: idx === 0 ? `${approval.school_name} Main Campus` : `${approval.school_name} Campus ${idx + 1}`,
+            code: `BR-${codeBase}-${String(idx + 1).padStart(2, '0')}`,
+            timezone: 'Africa/Nairobi',
+            currency: 'KES',
+            address: {
+              county: approval.county,
+              city: approval.county,
+              line1: approval.physical_address || approval.county,
+            },
+            is_active: true,
+            created_at: NOW,
+            updated_at: NOW,
+          });
+        }
+      }
+
+      if (!profiles.some((p) => p.tenant_id === tenantId && p.role === 'admin')) {
+        const nameParts = approval.admin_name.trim().split(/\s+/);
+        const firstName = nameParts[0] || 'School';
+        const lastName = nameParts.slice(1).join(' ') || 'Administrator';
+        profiles.push({
+          id: nextId('30000001'),
+          tenant_id: tenantId,
+          email: approval.admin_email,
+          first_name: firstName,
+          last_name: lastName,
+          role: 'admin',
+          is_platform_admin: false,
+          is_active: true,
+          last_login_at: null,
+          created_at: NOW,
+          updated_at: NOW,
+        });
+      }
+
+      const subIdx = subscriptions.findIndex((s) => s.tenant_id === tenantId);
+      const desiredSubStatus =
+        normStatus === 'ACTIVE' && approval.requested_status === 'ACTIVE' ? 'ACTIVE' : 'TRIALING';
+      const tier =
+        approval.school_type === 'MULTI_BRANCH' ? 'MULTI_BRANCH_GROWTH' : 'CAMPUS_CORE';
+
+      if (subIdx < 0) {
+        subscriptions.push({
+          id: nextId('f9000001'),
+          tenant_id: tenantId,
+          tier,
+          billing_interval: 'month',
+          status: desiredSubStatus,
+          stripe_customer_account_id: null,
+          stripe_subscription_id: null,
+          stripe_price_id: null,
+          current_period_start: trialStart,
+          current_period_end: trialEnd,
+          cancel_at_period_end: false,
+          created_at: NOW,
+          updated_at: NOW,
+        });
+      } else if (
+        desiredSubStatus === 'ACTIVE' &&
+        subscriptions[subIdx].status === 'TRIALING' &&
+        approval.requested_status === 'ACTIVE'
+      ) {
+        subscriptions[subIdx].status = 'ACTIVE';
+        subscriptions[subIdx].updated_at = NOW;
+      }
+    }
+  }
+
+  syncApprovedApprovalsToMockDb();
+
   function makeQueryBuilder(tableName: string) {
     type Op = 'select' | 'insert' | 'update' | 'upsert' | 'delete';
     let op: Op = 'select';
     let writePayload: Row | Row[] | null = null;
     let onConflictCols: string[] = [];
     const filters: Array<(r: Row) => boolean> = [];
+    const filterCols = new Set<string>();
     const orders: Array<{ col: string; ascending: boolean }> = [];
     let maxRows: number | null = null;
     let expectSingle = false;
@@ -2036,6 +2278,9 @@ export function createMockSupabaseClient(): SupabaseClient {
     let returnSelected = false;
 
     function execute(): { data: unknown; error: { message: string; code?: string } | null } {
+      if (tableName === 'tenants' || tableName === 'branches' || tableName === 'tenant_subscriptions') {
+        syncApprovedApprovalsToMockDb();
+      }
       const rows = tableRows(tableName);
 
       if (op === 'insert' && writePayload) {
@@ -2091,7 +2336,18 @@ export function createMockSupabaseClient(): SupabaseClient {
       }
 
       // select
-      let result = rows.filter((r) => filters.every((fn) => fn(r)));
+      const effectiveFilters = [...filters];
+      if (tableName === 'tenants' && !filterCols.has('id') && activeTenantId) {
+        effectiveFilters.push((r) => r.id === activeTenantId);
+      } else if (
+        tableName === 'branches' &&
+        !filterCols.has('tenant_id') &&
+        !filterCols.has('id') &&
+        activeTenantId
+      ) {
+        effectiveFilters.push((r) => r.tenant_id === activeTenantId);
+      }
+      let result = rows.filter((r) => effectiveFilters.every((fn) => fn(r)));
       if (orders.length > 0) {
         result = [...result].sort((a, b) => {
           for (const { col, ascending } of orders) {
@@ -2148,14 +2404,17 @@ export function createMockSupabaseClient(): SupabaseClient {
         return builder;
       },
       eq(col: string, val: unknown) {
+        filterCols.add(col);
         filters.push((r) => r[col] === val);
         return builder;
       },
       neq(col: string, val: unknown) {
+        filterCols.add(col);
         filters.push((r) => r[col] !== val);
         return builder;
       },
       in(col: string, vals: unknown[]) {
+        filterCols.add(col);
         filters.push((r) => vals.includes(r[col]));
         return builder;
       },
@@ -2285,27 +2544,59 @@ export function createMockSupabaseClient(): SupabaseClient {
     async rpc(fn: string, params: Row = {}) {
       switch (fn) {
         case 'switch_school': {
+          syncApprovedApprovalsToMockDb();
           activeTenantId = (params.p_tenant_id as string | null) ?? DEMO_TENANT_ID;
           return { data: activeTenantId, error: null };
         }
         case 'list_school_directory': {
-          const entries = tableRows('tenants').map((t) => ({
-            school_id: t.id,
-            school_name: t.name,
-            school_slug: t.slug,
-            school_domain: t.domain,
-            school_status: t.status,
-            structure: t.school_type,
-            onboarded_at: t.created_at,
-            branch_count: tableRows('branches').filter((b) => b.tenant_id === t.id).length,
-            active_branch_count: tableRows('branches').filter(
-              (b) => b.tenant_id === t.id && b.is_active
-            ).length,
-            admin_count: tableRows('profiles').filter(
-              (p) => p.tenant_id === t.id && p.role === 'admin'
-            ).length,
-            student_count: tableRows('students').filter((s) => s.tenant_id === t.id).length,
-          }));
+          syncApprovedApprovalsToMockDb();
+          const entries = tableRows('tenants').map((t) => {
+            const sub = tableRows('tenant_subscriptions').find((s) => s.tenant_id === t.id);
+            const settings = (t.settings ?? {}) as Row;
+            const rawOwnerships = Array.isArray(settings.ownerships) ? settings.ownerships : [];
+            const firstOwnership =
+              rawOwnerships.length > 0 && rawOwnerships[0] && typeof rawOwnerships[0] === 'object'
+                ? ((rawOwnerships[0] as Row).ownershipType as string | undefined)
+                : undefined;
+            const rawOwnership =
+              (settings.ownershipType as string | undefined) || firstOwnership || '';
+            const ownershipType =
+              rawOwnership === 'public' || rawOwnership === 'private' ? rawOwnership : null;
+            const subscriptionStatus =
+              (sub?.status as string | undefined) ??
+              (t.status === 'TRIAL' ? 'TRIALING' : t.status === 'ACTIVE' ? 'ACTIVE' : 'INCOMPLETE');
+            const subscriptionTier =
+              (sub?.tier as string | undefined) ??
+              (t.school_type === 'MULTI_BRANCH' ? 'MULTI_BRANCH_GROWTH' : 'CAMPUS_CORE');
+            const trialEndsAt =
+              subscriptionStatus === 'TRIALING'
+                ? ((settings.trial_ends_at as string | undefined) ??
+                  (sub?.current_period_end as string | undefined) ??
+                  null)
+                : null;
+            return {
+              school_id: t.id,
+              school_name: t.name,
+              school_code: (settings.schoolCode as string | undefined) ?? null,
+              school_slug: t.slug,
+              school_domain: t.domain,
+              school_status: t.status,
+              ownership_type: ownershipType,
+              structure: t.school_type,
+              onboarded_at: t.created_at,
+              branch_count: tableRows('branches').filter((b) => b.tenant_id === t.id).length,
+              active_branch_count: tableRows('branches').filter(
+                (b) => b.tenant_id === t.id && b.is_active
+              ).length,
+              admin_count: tableRows('profiles').filter(
+                (p) => p.tenant_id === t.id && p.role === 'admin'
+              ).length,
+              student_count: tableRows('students').filter((s) => s.tenant_id === t.id).length,
+              subscription_status: subscriptionStatus,
+              subscription_tier: subscriptionTier,
+              trial_ends_at: trialEndsAt,
+            };
+          });
           return { data: entries, error: null };
         }
         case 'set_current_academic_year': {
@@ -6271,6 +6562,21 @@ export function createMockSupabaseClient(): SupabaseClient {
               updated_at: NOW,
             });
           }
+          tableRows('tenant_subscriptions').push({
+            id: nextId('f9000001'),
+            tenant_id: tenantId,
+            tier: school.school_type === 'MULTI_BRANCH' ? 'MULTI_BRANCH_GROWTH' : 'CAMPUS_CORE',
+            billing_interval: 'month',
+            status: school.status === 'TRIAL' ? 'TRIALING' : 'ACTIVE',
+            stripe_customer_account_id: null,
+            stripe_subscription_id: null,
+            stripe_price_id: null,
+            current_period_start: NOW,
+            current_period_end: new Date(Date.now() + 30 * 86_400_000).toISOString(),
+            cancel_at_period_end: false,
+            created_at: NOW,
+            updated_at: NOW,
+          });
           return {
             data: {
               tenant_id: tenantId,

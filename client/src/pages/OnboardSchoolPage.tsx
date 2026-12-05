@@ -5,6 +5,7 @@ import { ArrowLeft, ArrowRight, LoaderCircle } from 'lucide-react';
 import { toast } from 'sonner';
 import { DocumentPreviewDialog } from '@/components/common/DocumentPreviewDialog';
 import { EmptyState } from '@/components/common/EmptyState';
+import { PageContainer } from '@/components/common/PageContainer';
 import { OnboardingSidebar } from '@/components/onboarding/OnboardingSidebar';
 import { OnboardingSuccess } from '@/components/onboarding/OnboardingSuccess';
 import { ProgressIndicator } from '@/components/onboarding/ProgressIndicator';
@@ -418,6 +419,7 @@ export function SchoolOnboardingPage() {
         schoolSlug: created.slug,
         schoolCode,
         schoolType: mappedSchoolType,
+        ownershipType: primaryOwnership.ownershipType || undefined,
         requestedStatus: submittedValues.status,
         branchCount: created.branch_count,
         adminName: primaryOwnership.schoolAdminName.trim(),
@@ -444,7 +446,7 @@ export function SchoolOnboardingPage() {
   const progress = Math.round(((step + 1) / STEPS.length) * 100);
 
   return (
-    <section className="mx-auto w-full max-w-6xl">
+    <PageContainer as="section" width="wide">
       <div className="overflow-hidden rounded-2xl border border-line bg-card shadow-sm lg:grid lg:grid-cols-[310px_minmax(0,1fr)] xl:grid-cols-[340px_minmax(0,1fr)]">
         <OnboardingSidebar
           steps={STEPS}
@@ -584,7 +586,7 @@ export function SchoolOnboardingPage() {
         document={previewDocument}
         onClose={() => setPreviewDocument(null)}
       />
-    </section>
+    </PageContainer>
   );
 }
 

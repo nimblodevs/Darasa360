@@ -14,16 +14,12 @@ import {
   Link2,
   Mail,
   MessageSquare,
-  PauseCircle,
-  Play,
   Plus,
   RefreshCw,
-  RotateCcw,
   Search,
   Send,
   ShieldAlert,
   ShieldCheck,
-  UserCheck,
   X,
   XCircle,
 } from 'lucide-react';
@@ -74,12 +70,9 @@ import {
   listSchoolApprovals,
   logApprovalDocumentView,
   normalizeApprovalStatus,
-  ONBOARDING_CHECKLIST_ITEMS,
-  PLAN_MODULE_OPTIONS,
   runSchoolProvisioning,
   SCHOOL_APPROVAL_STATUS_LABEL,
   SCHOOL_APPROVAL_STATUS_TONE,
-  sendInviteReminder,
   updateReviewerChecklist,
   verifySchoolDocument,
 } from '@/lib/school-approvals';
@@ -94,11 +87,10 @@ import type {
 } from '@/types/types';
 
 type StageFilter = CanonicalSchoolApprovalStatus | 'all' | 'CLOSED';
-type PageViewTab = 'queue' | 'invites';
 type ReviewModalTab = 'checklist' | 'provisioning' | 'audit';
 
 const STAGE_FILTER_OPTIONS: Array<{ key: StageFilter; label: string }> = [
-  { key: 'all', label: 'All' },
+  { key: 'all', label: 'All stages' },
   { key: 'INVITED', label: 'Invited' },
   { key: 'REGISTERED', label: 'Registered' },
   { key: 'UNDER_REVIEW', label: 'Under review' },
@@ -151,10 +143,9 @@ export default function AdminSchoolApprovalsPage() {
   }, [profile]);
 
   const [records, setRecords] = useState<SchoolApprovalRecord[]>(() => listSchoolApprovals());
-  const [invites, setInvites] = useState(() => listRegistrationInvites());
-  const [demoRequests, setDemoRequests] = useState(() => listDemoRequests());
+  const [invites] = useState(() => listRegistrationInvites());
+  const [demoRequests] = useState(() => listDemoRequests());
 
-  const [viewTab, setViewTab] = useState<PageViewTab>('queue');
   const [search, setSearch] = useState('');
   const [stageFilter, setStageFilter] = useState<StageFilter>('all');
 
@@ -171,7 +162,6 @@ export default function AdminSchoolApprovalsPage() {
   const [modalTab, setModalTab] = useState<ReviewModalTab>('checklist');
   const [decisionNotes, setDecisionNotes] = useState('');
   const [decisionReason, setDecisionReason] = useState('');
-  const [canReapply, setCanReapply] = useState(true);
   const [adminOverrideReason, setAdminOverrideReason] = useState('');
   const [docRejectTargetId, setDocRejectTargetId] = useState<string | null>(null);
   const [docRejectNote, setDocRejectNote] = useState('');
@@ -191,8 +181,6 @@ export default function AdminSchoolApprovalsPage() {
 
   const reloadAll = useCallback(() => {
     setRecords(listSchoolApprovals());
-    setInvites(listRegistrationInvites());
-    setDemoRequests(listDemoRequests());
   }, []);
 
   const reviewTarget = useMemo(
@@ -265,21 +253,17 @@ export default function AdminSchoolApprovalsPage() {
     record: SchoolApprovalRecord,
     nextStatus: SchoolApprovalRecord['status']
   ) {
-    if (!directoryIds.has(record.tenant_id)) return;
-
     const nextTenantStatus: TenantStatus = isApprovedOrActiveStatus(nextStatus)
-      ? normalizeApprovalStatus(nextStatus) === 'ACTIVE'
-        ? 'ACTIVE'
-        : record.requested_status === 'TRIAL'
-          ? 'TRIAL'
-          : 'ACTIVE'
+      ? 'ACTIVE'
       : 'SUSPENDED';
 
     try {
-      if (tenant?.id !== record.tenant_id) {
-        await switchSchool(record.tenant_id);
+      if (directoryIds.has(record.tenant_id)) {
+        if (tenant?.id !== record.tenant_id) {
+          await switchSchool(record.tenant_id);
+        }
+        await updateTenant(record.tenant_id, { status: nextTenantStatus });
       }
-      await updateTenant(record.tenant_id, { status: nextTenantStatus });
       await refresh();
     } catch {
       // Keep approval workflow resilient even if tenant switching is unavailable
@@ -368,7 +352,7 @@ export default function AdminSchoolApprovalsPage() {
       label: doc.label,
       originalName: doc.fileName,
       contentType: doc.mimeType ?? 'image/png',
-      size: doc.size,
+      size: doc.size ?? 0,
       url: doc.fileUrl,
     });
   }
@@ -393,7 +377,7 @@ export default function AdminSchoolApprovalsPage() {
         reviewerRole,
         reason: decisionReason,
         notes: decisionNotes,
-        canReapply,
+        canReapply: true,
         adminOverrideReason,
         simulateProvisionFailureStepKey:
           simulateFailureStep !== 'none' ? simulateFailureStep : null,
@@ -431,7 +415,7 @@ export default function AdminSchoolApprovalsPage() {
     }
   }
 
-  function handleRetryProvisioning() {
+  async function handleRetryProvisioning() {
     if (!reviewTarget) return;
     setSubmitting(true);
     try {
@@ -440,6 +424,7 @@ export default function AdminSchoolApprovalsPage() {
         actorRole: reviewerRole,
         simulateFailureStepKey: null,
       });
+      await syncTenantStatusIfPresent(updated, updated.status);
       reloadAll();
       toast.success(
         updated.provisioning_job?.status === 'COMPLETED'
@@ -491,6 +476,18 @@ export default function AdminSchoolApprovalsPage() {
               variant="outline"
               size="sm"
               className="whitespace-nowrap"
+              asChild
+            >
+              <Link to="/admin/registration-invites">
+                <Mail className="h-4 w-4" />
+                Registration invites ({invites.length})
+              </Link>
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="whitespace-nowrap"
               onClick={() => {
                 setSelectedDemoIdForInvite(invitableDemos[0]?.id ?? '');
                 setInviteDialogOpen(true);
@@ -510,7 +507,7 @@ export default function AdminSchoolApprovalsPage() {
       />
 
       {/* Reviewer Role & Governance Strip */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3 text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3 text-xs shadow-sm">
         <div className="flex flex-wrap items-center gap-3">
           <div className="flex items-center gap-2">
             <Label htmlFor="reviewer-identity" className="text-xs text-muted-foreground">
@@ -596,339 +593,204 @@ export default function AdminSchoolApprovalsPage() {
         </div>
       ) : null}
 
-      {/* Main Queue vs Invites Switcher */}
-      <Tabs value={viewTab} onValueChange={(v) => setViewTab(v as PageViewTab)} className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <TabsList>
-            <TabsTrigger value="queue">
-              Approval Queue ({records.length})
-            </TabsTrigger>
-            <TabsTrigger value="invites">
-              Registration Invites ({invites.length})
-            </TabsTrigger>
-          </TabsList>
-        </div>
+      {/* Redesigned School Approvals Table Section */}
+      <Card className="paper-surface overflow-hidden shadow-sm">
+        <CardContent className="p-0">
+          <div className="flex flex-col gap-3 border-b border-border bg-muted/20 p-4 md:flex-row md:items-center">
+            <div className="relative w-full md:max-w-md">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                aria-label="Search school approval queue"
+                className="pl-9 pr-3 h-9 text-sm bg-card"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder="Search by school name, MOE no., code, admin, county, or lead owner..."
+              />
+            </div>
+            <Select
+              value={stageFilter}
+              onValueChange={(value) => setStageFilter(value as StageFilter)}
+            >
+              <SelectTrigger
+                aria-label="Filter pipeline stage"
+                className="h-9 w-full px-3 md:w-60 bg-card"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {STAGE_FILTER_OPTIONS.map((opt) => (
+                  <SelectItem key={opt.key} value={opt.key}>
+                    {opt.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <div className="flex items-center gap-2 md:ml-auto">
+              <span className="inline-flex items-center rounded-full bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary tabular-nums">
+                {filtered.length} of {records.length} schools
+              </span>
+            </div>
+          </div>
 
-        <TabsContent value="queue" className="space-y-4">
-          <Card className="paper-surface min-w-0">
-            <CardContent className="p-0">
-              <div className="flex flex-col gap-3 border-b border-border p-4 md:flex-row md:items-center">
-                <div className="relative w-full md:max-w-sm">
-                  <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                  <Input
-                    aria-label="Search school approval queue"
-                    className="pl-8 pr-2"
-                    value={search}
-                    onChange={(event) => setSearch(event.target.value)}
-                    placeholder="Search school, MOE no., code, admin, county, or lead owner"
-                  />
-                </div>
-                <Select
-                  value={stageFilter}
-                  onValueChange={(value) => setStageFilter(value as StageFilter)}
-                >
-                  <SelectTrigger
-                    aria-label="Filter pipeline stage"
-                    className="h-9 w-full px-3 md:w-56"
-                  >
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {STAGE_FILTER_OPTIONS.map((opt) => (
-                      <SelectItem key={opt.key} value={opt.key}>
-                        {opt.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <p className="text-xs tabular-nums text-muted-foreground md:ml-auto">
-                  {filtered.length} of {records.length} schools
-                </p>
-              </div>
-
-              {filtered.length === 0 ? (
-                <div className="p-6">
-                  <EmptyState
-                    title="No schools match this pipeline stage"
-                    description="Adjust the stage filter or issue a new single-use registration invite."
-                  />
-                </div>
-              ) : (
-                <>
-                  <div className="w-full max-w-full overflow-x-auto">
-                    <table className="w-full min-w-max text-sm">
-                      <thead>
-                        <tr className="border-b border-border text-left text-xs uppercase tracking-[0.14em] text-muted-foreground">
-                          <th className="whitespace-nowrap px-4 py-3 font-medium">School</th>
-                          <th className="whitespace-nowrap px-4 py-3 font-medium">
-                            Contact & Verification
-                          </th>
-                          <th className="whitespace-nowrap px-4 py-3 font-medium">
-                            Lead & Reviewer
-                          </th>
-                          <th className="whitespace-nowrap px-4 py-3 font-medium">
-                            Pipeline Stage
-                          </th>
-                          <th className="whitespace-nowrap px-4 py-3 text-right font-medium">
-                            Actions
-                          </th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {pagination.pageItems.map((record) => {
-                          const norm = normalizeApprovalStatus(record.status);
-                          const docsVerifiedCount = (record.documents ?? []).filter(
-                            (d) => d.status === 'VERIFIED'
-                          ).length;
-                          const totalDocs = (record.documents ?? []).length;
-                          const rowConflict = checkReviewerConflictOfInterest(
-                            record,
-                            actingReviewer,
-                            reviewerRole
-                          );
-                          const hasDirectoryEntry = directoryIds.has(record.tenant_id);
-                          const linkedInvite = record.invite_id
-                            ? invites.find((i) => i.id === record.invite_id)
-                            : null;
-
-                          return (
-                            <tr
-                              key={record.id}
-                              className="border-b border-border/60 last:border-0 hover:bg-page/40"
-                            >
-                              <td className="whitespace-nowrap px-4 py-3.5 align-top">
-                                <div className="flex items-start gap-3">
-                                  <span className="seal-stamp h-8 w-8 shrink-0 text-[11px]">
-                                    {schoolInitials(record.school_name)}
-                                  </span>
-                                  <div className="min-w-0">
-                                    <p className="font-medium text-foreground">
-                                      {record.school_name}
-                                    </p>
-                                    <p className="mt-0.5 text-xs tabular-nums text-muted-foreground">
-                                      <span className="font-mono">{record.school_code}</span> ·{' '}
-                                      {record.moe_registration_no || 'MOE no. pending'} ·{' '}
-                                      {record.county}
-                                    </p>
-                                  </div>
-                                </div>
-                              </td>
-
-                              <td className="whitespace-nowrap px-4 py-3.5 align-top">
-                                <p className="font-medium text-foreground">{record.admin_name}</p>
-                                <p className="text-xs text-muted-foreground">{record.admin_email}</p>
-                                <p className="mt-0.5 text-xs tabular-nums text-muted-foreground">
-                                  OTP: {record.email_verified ? 'Email' : 'No email'} ·{' '}
-                                  {record.phone_verified ? 'Phone' : 'No phone'} · Docs{' '}
-                                  {docsVerifiedCount}/{totalDocs}
-                                </p>
-                              </td>
-
-                              <td className="whitespace-nowrap px-4 py-3.5 align-top">
-                                <p className="text-xs text-foreground">
-                                  Lead: {record.sales_owner || record.submitted_by || 'Direct'}
-                                </p>
-                                <p className="mt-0.5 text-xs text-muted-foreground">
-                                  Reviewer: {record.reviewer_name || 'Unassigned'}
-                                </p>
-                                {rowConflict.hasConflict ? (
-                                  <p className="mt-0.5 flex items-center gap-1 text-[11px] font-medium text-amber-700 dark:text-amber-400">
-                                    <ShieldAlert className="h-3 w-3 shrink-0" />
-                                    {reviewerRole === 'PLATFORM_ADMIN'
-                                      ? 'Admin override needed'
-                                      : 'Self-approval blocked'}
-                                  </p>
-                                ) : null}
-                              </td>
-
-                              <td className="whitespace-nowrap px-4 py-3.5 align-top">
-                                <StatusBadge
-                                  label={SCHOOL_APPROVAL_STATUS_LABEL[record.status]}
-                                  tone={SCHOOL_APPROVAL_STATUS_TONE[record.status]}
-                                />
-                                <p className="mt-1 text-xs tabular-nums text-muted-foreground">
-                                  {norm === 'INFO_REQUESTED'
-                                    ? 'SLA clock paused · 7d reply'
-                                    : formatDateTime(record.updated_at)}
-                                </p>
-                              </td>
-
-                              <td className="whitespace-nowrap px-4 py-3.5 text-right align-top">
-                                <div className="flex items-center justify-end gap-1.5">
-                                  {norm === 'INVITED' && linkedInvite && !linkedInvite.usedAt ? (
-                                    <Button
-                                      type="button"
-                                      variant="ghost"
-                                      size="sm"
-                                      className="h-8 gap-1 whitespace-nowrap text-xs"
-                                      onClick={() => {
-                                        const link = `${window.location.origin}/register?token=${linkedInvite.token}`;
-                                        void navigator.clipboard?.writeText(link);
-                                        toast.success(`Copied invite link (${linkedInvite.token}).`);
-                                      }}
-                                    >
-                                      <Copy className="h-3.5 w-3.5" />
-                                      Copy invite
-                                    </Button>
-                                  ) : null}
-                                  <Button
-                                    type="button"
-                                    variant="outline"
-                                    size="sm"
-                                    className="h-8 gap-1.5 whitespace-nowrap"
-                                    onClick={() => openReviewModal(record)}
-                                  >
-                                    <ClipboardCheck className="h-3.5 w-3.5" />
-                                    Open review
-                                  </Button>
-                                  {hasDirectoryEntry ? (
-                                    <Button
-                                      type="button"
-                                      variant="ghost"
-                                      size="icon"
-                                      className="h-8 w-8 text-muted-foreground"
-                                      aria-label={`Open profile for ${record.school_name}`}
-                                      asChild
-                                    >
-                                      <Link
-                                        to={`/school-profile?schoolId=${encodeURIComponent(record.tenant_id)}`}
-                                      >
-                                        <ExternalLink className="h-4 w-4" />
-                                      </Link>
-                                    </Button>
-                                  ) : null}
-                                </div>
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                  <TablePagination
-                    page={pagination.page}
-                    pageSize={pagination.pageSize}
-                    totalItems={pagination.totalItems}
-                    onPageChange={pagination.setPage}
-                    onPageSizeChange={pagination.setPageSize}
-                    itemLabel="schools"
-                  />
-                </>
-              )}
-            </CardContent>
-          </Card>
-        </TabsContent>
-
-        <TabsContent value="invites">
-          <Card className="paper-surface">
-            <CardContent className="p-0">
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border p-4">
-                <div>
-                  <h2 className="text-sm font-semibold text-foreground">
-                    Single-use expiring registration invites (30-day expiry)
-                  </h2>
-                  <p className="text-xs text-muted-foreground">
-                    Track Day 3 and Day 7 reminder dispatches and link redemption status.
-                  </p>
-                </div>
-                <Button
-                  type="button"
-                  size="sm"
-                  onClick={() => {
-                    setSelectedDemoIdForInvite(invitableDemos[0]?.id ?? '');
-                    setInviteDialogOpen(true);
-                  }}
-                >
-                  <Plus className="h-4 w-4" />
-                  New invite
-                </Button>
-              </div>
+          {filtered.length === 0 ? (
+            <div className="p-12 text-center">
+              <EmptyState
+                title="No schools match this pipeline stage"
+                description="Adjust the search query or stage filter, or issue a new single-use registration invite."
+              />
+            </div>
+          ) : (
+            <>
               <div className="w-full overflow-x-auto">
                 <table className="w-full min-w-max text-sm">
                   <thead>
-                    <tr className="border-b border-border text-left text-xs uppercase tracking-[0.14em] text-muted-foreground">
-                      <th className="px-4 py-3 font-medium">School & Token</th>
-                      <th className="px-4 py-3 font-medium">Recipient</th>
-                      <th className="px-4 py-3 font-medium">Expiry & Reminders</th>
-                      <th className="px-4 py-3 font-medium">State</th>
-                      <th className="px-4 py-3 text-right font-medium">Actions</th>
+                    <tr className="border-b border-border bg-muted/10 text-left text-xs uppercase tracking-[0.14em] text-muted-foreground font-semibold">
+                      <th className="px-5 py-3.5">School Identity</th>
+                      <th className="px-5 py-3.5">Administrator & Verification</th>
+                      <th className="px-5 py-3.5">Lead & Reviewer</th>
+                      <th className="px-5 py-3.5">Pipeline Stage & SLA</th>
+                      <th className="px-5 py-3.5 text-right">Actions</th>
                     </tr>
                   </thead>
-                  <tbody>
-                    {invites.map((invite) => {
-                      const isUsed = Boolean(invite.usedAt);
-                      const isExpired =
-                        !isUsed &&
-                        (Boolean(invite.expiredAt) ||
-                          new Date(invite.expiresAt).getTime() < Date.now());
+                  <tbody className="divide-y divide-border/60">
+                    {pagination.pageItems.map((record) => {
+                      const norm = normalizeApprovalStatus(record.status);
+                      const docsVerifiedCount = (record.documents ?? []).filter(
+                        (d) => d.status === 'VERIFIED'
+                      ).length;
+                      const totalDocs = (record.documents ?? []).length;
+                      const rowConflict = checkReviewerConflictOfInterest(
+                        record,
+                        actingReviewer,
+                        reviewerRole
+                      );
+                      const hasDirectoryEntry = directoryIds.has(record.tenant_id);
+                      const linkedInvite = record.invite_id
+                        ? invites.find((i) => i.id === record.invite_id)
+                        : null;
+
                       return (
                         <tr
-                          key={invite.id}
-                          className="border-b border-border/60 last:border-0 hover:bg-page/40"
+                          key={record.id}
+                          className="group transition-colors hover:bg-muted/30"
                         >
-                          <td className="px-4 py-3">
-                            <p className="font-medium text-foreground">{invite.schoolName}</p>
-                            <p className="font-mono text-xs text-muted-foreground">{invite.token}</p>
+                          <td className="px-5 py-4 align-top">
+                            <div className="flex items-start gap-3.5">
+                              <div className="seal-stamp flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-forest/10 text-xs font-bold text-forest shadow-xs">
+                                {schoolInitials(record.school_name)}
+                              </div>
+                              <div className="min-w-0 space-y-0.5">
+                                <p className="font-semibold text-foreground tracking-tight">
+                                  {record.school_name}
+                                </p>
+                                <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                                  <span className="font-mono font-medium text-foreground/80">
+                                    {record.school_code}
+                                  </span>
+                                  <span>·</span>
+                                  <span>{record.moe_registration_no || 'MOE pending'}</span>
+                                  <span>·</span>
+                                  <span className="font-medium text-foreground/90">{record.county}</span>
+                                </div>
+                              </div>
+                            </div>
                           </td>
-                          <td className="px-4 py-3 text-xs">
-                            <p className="font-medium text-foreground">{invite.recipientName}</p>
-                            <p className="text-muted-foreground">{invite.recipientEmail}</p>
+
+                          <td className="px-5 py-4 align-top">
+                            <div className="space-y-1">
+                              <p className="font-medium text-foreground">{record.admin_name}</p>
+                              <p className="text-xs text-muted-foreground">{record.admin_email}</p>
+                              <div className="flex flex-wrap items-center gap-2 pt-0.5 text-[11px] text-muted-foreground">
+                                <span className={cn('inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-medium', record.email_verified ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400' : 'bg-amber-500/10 text-amber-700')}>
+                                  Email OTP {record.email_verified ? '✓' : '—'}
+                                </span>
+                                <span className={cn('inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-medium', record.phone_verified ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400' : 'bg-amber-500/10 text-amber-700')}>
+                                  Phone OTP {record.phone_verified ? '✓' : '—'}
+                                </span>
+                                <span className="rounded bg-muted px-1.5 py-0.5 font-medium text-foreground">
+                                  Docs: {docsVerifiedCount}/{totalDocs} verified
+                                </span>
+                              </div>
+                            </div>
                           </td>
-                          <td className="px-4 py-3 text-xs tabular-nums text-muted-foreground">
-                            <p>Expires: {formatDateTime(invite.expiresAt)}</p>
-                            <p className="mt-0.5">
-                              Reminders sent:{' '}
-                              {invite.remindersSent.length > 0
-                                ? invite.remindersSent
-                                    .map((r) => `Day ${r.dayMilestone} (${r.channel})`)
-                                    .join(', ')
-                                : 'None yet'}
-                            </p>
+
+                          <td className="px-5 py-4 align-top">
+                            <div className="space-y-1">
+                              <p className="text-xs text-foreground">
+                                <span className="text-muted-foreground">Lead:</span>{' '}
+                                <span className="font-medium">{record.sales_owner || record.submitted_by || 'Direct'}</span>
+                              </p>
+                              <p className="text-xs text-muted-foreground">
+                                Reviewer: <span className="font-medium text-foreground">{record.reviewer_name || 'Unassigned'}</span>
+                              </p>
+                              {rowConflict.hasConflict ? (
+                                <div className="inline-flex items-center gap-1 rounded bg-amber-500/10 px-2 py-0.5 text-[11px] font-semibold text-amber-700 dark:text-amber-400">
+                                  <ShieldAlert className="h-3 w-3 shrink-0" />
+                                  {reviewerRole === 'PLATFORM_ADMIN'
+                                    ? 'Admin override required'
+                                    : 'Self-approval restricted'}
+                                </div>
+                              ) : null}
+                            </div>
                           </td>
-                          <td className="px-4 py-3">
-                            <StatusBadge
-                              label={isUsed ? 'Redeemed' : isExpired ? 'Expired' : 'Active'}
-                              tone={isUsed ? 'positive' : isExpired ? 'neutral' : 'info'}
-                            />
+
+                          <td className="px-5 py-4 align-top">
+                            <div className="space-y-1.5">
+                              <StatusBadge
+                                label={SCHOOL_APPROVAL_STATUS_LABEL[record.status]}
+                                tone={SCHOOL_APPROVAL_STATUS_TONE[record.status]}
+                              />
+                              <p className="text-[11px] tabular-nums text-muted-foreground">
+                                {norm === 'INFO_REQUESTED'
+                                  ? 'SLA paused · 7d awaiting info'
+                                  : formatDateTime(record.updated_at)}
+                              </p>
+                            </div>
                           </td>
-                          <td className="px-4 py-3 text-right">
-                            <div className="flex items-center justify-end gap-1.5">
-                              {!isUsed && !isExpired ? (
-                                <>
-                                  <Button
-                                    type="button"
-                                    variant="outline"
-                                    size="sm"
-                                    className="h-8 text-xs"
-                                    onClick={() => {
-                                      sendInviteReminder(invite.id, 3, 'EMAIL', actingReviewer);
-                                      reloadAll();
-                                      toast.success(`Sent Day 3 reminder to ${invite.recipientEmail}.`);
-                                    }}
+
+                          <td className="px-5 py-4 text-right align-top">
+                            <div className="flex items-center justify-end gap-2">
+                              {norm === 'INVITED' && linkedInvite && !linkedInvite.usedAt ? (
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  className="h-8 gap-1.5 text-xs bg-card"
+                                  onClick={() => {
+                                    const link = `${window.location.origin}/register?token=${linkedInvite.token}`;
+                                    void navigator.clipboard?.writeText(link);
+                                    toast.success(`Copied invite link (${linkedInvite.token}).`);
+                                  }}
+                                >
+                                  <Copy className="h-3.5 w-3.5 text-muted-foreground" />
+                                  Copy link
+                                </Button>
+                              ) : null}
+                              <Button
+                                type="button"
+                                size="sm"
+                                className="h-8 gap-1.5 text-xs shadow-xs"
+                                aria-label={`Open review for ${record.school_name}`}
+                                onClick={() => openReviewModal(record)}
+                              >
+                                <ClipboardCheck className="h-3.5 w-3.5" />
+                                Review
+                              </Button>
+                              {hasDirectoryEntry ? (
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon"
+                                  className="h-8 w-8 text-muted-foreground hover:text-foreground"
+                                  aria-label={`Open profile for ${record.school_name}`}
+                                  asChild
+                                >
+                                  <Link
+                                    to={`/school-profile?schoolId=${encodeURIComponent(record.tenant_id)}`}
                                   >
-                                    Day 3 email
-                                  </Button>
-                                  <Button
-                                    type="button"
-                                    variant="outline"
-                                    size="sm"
-                                    className="h-8 text-xs"
-                                    onClick={() => {
-                                      sendInviteReminder(invite.id, 7, 'WHATSAPP', actingReviewer);
-                                      reloadAll();
-                                      toast.success(
-                                        `Sent Day 7 WhatsApp reminder for ${invite.schoolName}.`
-                                      );
-                                    }}
-                                  >
-                                    Day 7 WhatsApp
-                                  </Button>
-                                  <Button type="button" size="sm" variant="ghost" className="h-8 text-xs" asChild>
-                                    <Link to={`/register?token=${encodeURIComponent(invite.token)}`}>
-                                      Open /register
-                                    </Link>
-                                  </Button>
-                                </>
+                                    <ExternalLink className="h-4 w-4" />
+                                  </Link>
+                                </Button>
                               ) : null}
                             </div>
                           </td>
@@ -938,10 +800,18 @@ export default function AdminSchoolApprovalsPage() {
                   </tbody>
                 </table>
               </div>
-            </CardContent>
-          </Card>
-        </TabsContent>
-      </Tabs>
+              <TablePagination
+                page={pagination.page}
+                pageSize={pagination.pageSize}
+                totalItems={pagination.totalItems}
+                onPageChange={pagination.setPage}
+                onPageSizeChange={pagination.setPageSize}
+                itemLabel="schools"
+              />
+            </>
+          )}
+        </CardContent>
+      </Card>
 
       {/* Issue Invite Dialog */}
       <Dialog open={inviteDialogOpen} onOpenChange={setInviteDialogOpen}>
@@ -1098,658 +968,531 @@ export default function AdminSchoolApprovalsPage() {
                   onValueChange={(v) => setModalTab(v as ReviewModalTab)}
                   className="space-y-4"
                 >
-                  <TabsList className="grid w-full grid-cols-3">
-                    <TabsTrigger value="checklist">6-Point Checklist & Decision</TabsTrigger>
+                  <TabsList>
+                    <TabsTrigger value="checklist">6-Point Checklist</TabsTrigger>
                     <TabsTrigger value="provisioning">Provisioning Job</TabsTrigger>
-                    <TabsTrigger value="audit">
-                      Audit & Comms ({reviewEvents.length})
-                    </TabsTrigger>
+                    <TabsTrigger value="audit">Audit & Comms</TabsTrigger>
                   </TabsList>
 
-                {/* TAB 1: CHECKLIST & DECISION */}
-                <TabsContent value="checklist" className="space-y-4">
-                  {/* 1. School Identity */}
-                  <div className="rounded-xl border border-border bg-card p-4">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <h3 className="text-sm font-semibold text-foreground">
-                        1. School identity & MOE / NEMIS verification
-                      </h3>
-                      <label className="flex items-center gap-2 text-xs font-medium text-foreground">
-                        <Checkbox
-                          checked={Boolean(reviewTarget.checklist?.identityVerified)}
-                          onCheckedChange={(val) =>
-                            handleChecklistToggle({ identityVerified: Boolean(val) })
-                          }
-                        />
-                        Identity verified
-                      </label>
-                    </div>
-                    <div className="mt-3 grid grid-cols-1 gap-3 text-xs sm:grid-cols-3">
-                      <div>
-                        <span className="text-muted-foreground">MOE / NEMIS No.</span>
-                        <p className="mt-0.5 font-mono font-medium text-foreground">
-                          {reviewTarget.moe_registration_no || 'Not supplied'}
-                        </p>
-                      </div>
-                      <div>
-                        <span className="text-muted-foreground">Type & Level</span>
-                        <p className="mt-0.5 font-medium text-foreground">
-                          {reviewTarget.school_type === 'MULTI_BRANCH'
-                            ? `Multi-branch (${reviewTarget.branch_count})`
-                            : 'Standalone'}{' '}
-                          · {reviewTarget.school_level || 'K-12'}
-                        </p>
-                      </div>
-                      <div>
-                        <span className="text-muted-foreground">Address & County</span>
-                        <p className="mt-0.5 font-medium text-foreground">
-                          {reviewTarget.physical_address || reviewTarget.county}
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* 2. Compliance Documents */}
-                  <div className="rounded-xl border border-border bg-card p-4">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <h3 className="text-sm font-semibold text-foreground">
-                        2. Documents (Registration cert + Proof of registrant)
-                      </h3>
-                      <span className="text-xs tabular-nums text-muted-foreground">
-                        {(reviewTarget.documents ?? []).filter((d) => d.status === 'VERIFIED').length}{' '}
-                        of {(reviewTarget.documents ?? []).length} verified
-                      </span>
-                    </div>
-
-                    <div className="mt-3 space-y-2.5">
-                      {(reviewTarget.documents ?? []).length === 0 ? (
-                        <p className="text-xs text-muted-foreground">
-                          Waiting for school to upload compliance documents via registration link.
-                        </p>
-                      ) : (
-                        (reviewTarget.documents ?? []).map((doc) => (
-                          <div
-                            key={doc.id}
-                            className="flex flex-col justify-between gap-2 rounded-lg border border-border bg-page/50 p-3 text-xs sm:flex-row sm:items-center"
-                          >
-                            <div className="min-w-0 space-y-0.5">
-                              <div className="flex flex-wrap items-center gap-2">
-                                <span className="font-medium text-foreground">{doc.fileName}</span>
-                                <StatusBadge
-                                  label={doc.status}
-                                  tone={
-                                    doc.status === 'VERIFIED'
-                                      ? 'positive'
-                                      : doc.status === 'REJECTED'
-                                        ? 'critical'
-                                        : 'caution'
-                                  }
-                                />
+                  <TabsContent value="checklist" className="space-y-5">
+                    {/* 6-Point Reviewer Verification Checklist */}
+                    <div className="rounded-xl border border-border bg-card p-4 space-y-3">
+                      <h4 className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+                        6-Point Verification Checklist
+                      </h4>
+                      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                        {[
+                          {
+                            key: 'identityVerified' as const,
+                            label: '1. School identity & MOE/NEMIS registration',
+                            hint: reviewTarget.checklist?.moeNumber || 'Confirm MOE/NEMIS record',
+                          },
+                          {
+                            key: 'documentsVerified' as const,
+                            label: '2. Supporting compliance documents verified',
+                            hint: `${(reviewTarget.documents ?? []).filter((d) => d.status === 'VERIFIED').length} of ${(reviewTarget.documents ?? []).length} verified`,
+                          },
+                          {
+                            key: 'duplicatesChecked' as const,
+                            label: '3. Duplicate school & domain check cleared',
+                            hint:
+                              duplicateMatches.length > 0
+                                ? `${duplicateMatches.length} potential match(es)`
+                                : 'No duplicate records found',
+                          },
+                          {
+                            key: 'consistencyVerified' as const,
+                            label: '4. Campus address, branch & admin consistency',
+                            hint: reviewTarget.checklist?.physicalAddress || reviewTarget.county,
+                          },
+                          {
+                            key: 'emailOtpVerified' as const,
+                            label: '5. Registrant Email & Phone OTP verified',
+                            hint: `Email ${reviewTarget.email_verified ? 'verified' : 'pending'} · Phone ${reviewTarget.phone_verified ? 'verified' : 'pending'}`,
+                          },
+                          {
+                            key: 'termsDpaVerified' as const,
+                            label: '6. Terms of Service & DPA consent recorded',
+                            hint: reviewTarget.terms_acceptance
+                              ? `DPA ${reviewTarget.terms_acceptance.dpaVersion}`
+                              : 'Consent verification pending',
+                          },
+                        ].map((item) => {
+                          const checked = Boolean(reviewTarget.checklist?.[item.key]);
+                          return (
+                            <label
+                              key={item.key}
+                              className={cn(
+                                'flex items-start gap-3 rounded-lg border p-2.5 text-xs transition-colors cursor-pointer',
+                                checked
+                                  ? 'border-primary/40 bg-primary/5'
+                                  : 'border-border bg-page/40 hover:bg-page'
+                              )}
+                            >
+                              <Checkbox
+                                checked={checked}
+                                onCheckedChange={(val) =>
+                                  handleChecklistToggle({
+                                    [item.key]: Boolean(val),
+                                    ...(item.key === 'emailOtpVerified'
+                                      ? { phoneOtpVerified: Boolean(val) }
+                                      : {}),
+                                  })
+                                }
+                                className="mt-0.5"
+                              />
+                              <div className="space-y-0.5">
+                                <p className="font-medium text-foreground">{item.label}</p>
+                                <p className="text-[11px] text-muted-foreground">{item.hint}</p>
                               </div>
-                              <p className="text-muted-foreground">
-                                {doc.label}
-                                {doc.verifiedBy ? ` · Checked by ${doc.verifiedBy}` : ''}
-                              </p>
-                              {doc.rejectionNote ? (
-                                <p className="text-destructive">{doc.rejectionNote}</p>
-                              ) : null}
-                            </div>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </div>
 
-                            <div className="flex shrink-0 flex-wrap items-center gap-1.5">
-                              <Button
-                                type="button"
-                                variant="outline"
-                                size="sm"
-                                className="h-7 px-2.5 text-xs"
-                                onClick={() => handlePreviewDocument(doc)}
-                              >
-                                <Eye className="h-3.5 w-3.5" />
-                                Preview
-                              </Button>
-                              {doc.status !== 'VERIFIED' ? (
-                                <Button
-                                  type="button"
-                                  size="sm"
-                                  className="h-7 px-2.5 text-xs"
-                                  onClick={() => handleVerifyDocument(doc.id, 'VERIFIED')}
-                                >
-                                  <Check className="h-3.5 w-3.5" />
-                                  Verify
-                                </Button>
-                              ) : null}
-                              {doc.status !== 'REJECTED' ? (
+                    {/* Documents verification */}
+                    <div className="rounded-xl border border-border bg-card p-4 space-y-3">
+                      <div className="flex items-center justify-between">
+                        <h4 className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+                          Uploaded Verification Documents ({reviewTarget.documents?.length ?? 0})
+                        </h4>
+                        <span className="text-xs text-muted-foreground">
+                          Min 2 required (Ministry Licence & Proprietor ID)
+                        </span>
+                      </div>
+
+                      {(!reviewTarget.documents || reviewTarget.documents.length === 0) ? (
+                        <p className="text-xs text-muted-foreground py-2">No documents uploaded yet.</p>
+                      ) : (
+                        <div className="space-y-2">
+                          {reviewTarget.documents.map((doc) => (
+                            <div
+                              key={doc.id}
+                              className="flex flex-col gap-2 rounded-lg border border-border bg-page/40 p-3 sm:flex-row sm:items-center sm:justify-between"
+                            >
+                              <div className="space-y-0.5">
+                                <div className="flex items-center gap-2">
+                                  <p className="text-xs font-semibold text-foreground">{doc.label}</p>
+                                  <StatusBadge
+                                    label={doc.status}
+                                    tone={doc.status === 'VERIFIED' ? 'positive' : doc.status === 'REJECTED' ? 'critical' : 'info'}
+                                  />
+                                </div>
+                                <p className="font-mono text-[11px] text-muted-foreground">
+                                  {doc.fileName} · {Math.round((doc.size ?? 0) / 1024)} KB
+                                  {doc.verifiedBy ? ` · Verified by ${doc.verifiedBy}` : ''}
+                                </p>
+                                {doc.rejectionNote ? (
+                                  <p className="text-[11px] text-error">Note: {doc.rejectionNote}</p>
+                                ) : null}
+                              </div>
+
+                              <div className="flex flex-wrap items-center gap-2">
                                 <Button
                                   type="button"
                                   variant="outline"
                                   size="sm"
-                                  className="h-7 px-2.5 text-xs text-destructive hover:text-destructive"
-                                  onClick={() => {
-                                    setDocRejectTargetId(doc.id);
-                                    setDocRejectNote('');
-                                  }}
+                                  className="h-8 gap-1 text-xs"
+                                  onClick={() => handlePreviewDocument(doc)}
                                 >
-                                  <XCircle className="h-3.5 w-3.5" />
-                                  Reject doc
+                                  <Eye className="h-3 w-3" />
+                                  Preview
                                 </Button>
-                              ) : null}
+                                {doc.status !== 'VERIFIED' ? (
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    className="h-8 gap-1 bg-emerald-600 text-white hover:bg-emerald-700 text-xs"
+                                    onClick={() => handleVerifyDocument(doc.id, 'VERIFIED')}
+                                  >
+                                    <Check className="h-3 w-3" />
+                                    Verify
+                                  </Button>
+                                ) : null}
+                                {doc.status !== 'REJECTED' ? (
+                                  <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    className="h-8 gap-1 text-xs text-error border-error-border hover:bg-error-soft"
+                                    onClick={() => {
+                                      setDocRejectTargetId(doc.id);
+                                      setDocRejectNote('Document does not match Ministry guidelines or is illegible.');
+                                    }}
+                                  >
+                                    <X className="h-3 w-3" />
+                                    Reject
+                                  </Button>
+                                ) : null}
+                              </div>
                             </div>
-                          </div>
-                        ))
+                          ))}
+                        </div>
                       )}
 
                       {docRejectTargetId ? (
-                        <div className="flex flex-wrap items-end gap-2 rounded-lg border border-error-border bg-error-soft p-3">
-                          <div className="min-w-0 flex-1 space-y-1">
-                            <Label htmlFor="doc-reject-note" className="text-xs text-error">
-                              Document rejection reason
-                            </Label>
-                            <Input
-                              id="doc-reject-note"
-                              value={docRejectNote}
-                              onChange={(e) => setDocRejectNote(e.target.value)}
-                              placeholder="e.g., Signature cut off / expired permit"
-                              className="h-8 bg-background text-xs"
-                            />
+                        <div className="space-y-2 rounded-lg border border-error-border bg-error-soft p-3">
+                          <Label htmlFor="doc-reject-note" className="text-xs text-error font-medium">
+                            Rejection reason for document
+                          </Label>
+                          <Input
+                            id="doc-reject-note"
+                            className="bg-card text-xs"
+                            value={docRejectNote}
+                            onChange={(e) => setDocRejectNote(e.target.value)}
+                            placeholder="Specify why document is rejected..."
+                          />
+                          <div className="flex justify-end gap-2 pt-1">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              className="h-7 text-xs"
+                              onClick={() => setDocRejectTargetId(null)}
+                            >
+                              Cancel
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              className="h-7 bg-error text-white hover:bg-error/90 text-xs"
+                              onClick={() => handleVerifyDocument(docRejectTargetId, 'REJECTED', docRejectNote)}
+                            >
+                              Confirm Rejection
+                            </Button>
                           </div>
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="destructive"
-                            className="h-8 text-xs"
-                            onClick={() =>
-                              handleVerifyDocument(docRejectTargetId, 'REJECTED', docRejectNote)
-                            }
-                          >
-                            Confirm doc reject
-                          </Button>
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="ghost"
-                            className="h-8 text-xs"
-                            onClick={() => setDocRejectTargetId(null)}
-                          >
-                            Cancel
-                          </Button>
                         </div>
                       ) : null}
                     </div>
-                  </div>
 
-                  {/* 3. Duplicate Detection & 4. Contact Verification */}
-                  <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                    <div className="rounded-xl border border-border bg-card p-4">
-                      <div className="flex items-center justify-between gap-2">
-                        <h3 className="text-sm font-semibold text-foreground">
-                          3. Duplicate detection
-                        </h3>
-                        <label className="flex items-center gap-2 text-xs font-medium text-foreground">
-                          <Checkbox
-                            checked={Boolean(reviewTarget.checklist?.duplicatesChecked)}
-                            onCheckedChange={(val) =>
-                              handleChecklistToggle({ duplicatesChecked: Boolean(val) })
-                            }
-                          />
-                          Checked
-                        </label>
-                      </div>
-                      {duplicateMatches.length === 0 ? (
-                        <p className="mt-2.5 flex items-center gap-1.5 text-xs text-emerald-700 dark:text-emerald-400">
-                          <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-                          No duplicate school name+county, phone, email domain, or MOE matches.
-                        </p>
-                      ) : (
-                        <ul className="mt-2.5 space-y-1.5 text-xs text-amber-700 dark:text-amber-400">
+                    {/* Duplicate detection warning */}
+                    {duplicateMatches.length > 0 ? (
+                      <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 space-y-2">
+                        <div className="flex items-center gap-2 text-amber-800 dark:text-amber-300">
+                          <AlertTriangle className="h-4 w-4 shrink-0" />
+                          <h4 className="text-xs font-semibold uppercase tracking-wider">
+                            Potential Duplicate Schools Detected ({duplicateMatches.length})
+                          </h4>
+                        </div>
+                        <ul className="space-y-1 text-xs text-foreground">
                           {duplicateMatches.map((m) => (
-                            <li key={m.matchId}>
-                              <AlertTriangle className="mr-1 inline h-3.5 w-3.5" />
-                              {m.schoolName} ({m.county}): {m.reasons.join(', ')}
+                            <li key={m.matchId} className="flex items-center justify-between">
+                              <span>
+                                <strong>{m.schoolName}</strong> ({m.reasons.join(', ')})
+                              </span>
+                              <span className="font-mono text-muted-foreground">{m.county}</span>
                             </li>
                           ))}
                         </ul>
-                      )}
-                    </div>
-
-                    <div className="rounded-xl border border-border bg-card p-4">
-                      <h3 className="text-sm font-semibold text-foreground">
-                        4. Contact & high-risk verification
-                      </h3>
-                      <div className="mt-2.5 space-y-2 text-xs">
-                        <p className="text-muted-foreground">
-                          Email OTP:{' '}
-                          <span className="font-medium text-foreground">
-                            {reviewTarget.email_verified ? 'Verified' : 'Unverified'}
-                          </span>{' '}
-                          · Phone OTP:{' '}
-                          <span className="font-medium text-foreground">
-                            {reviewTarget.phone_verified ? 'Verified' : 'Unverified'}
-                          </span>
-                        </p>
-                        <label className="flex items-center gap-2 text-foreground">
-                          <Checkbox
-                            checked={Boolean(reviewTarget.checklist?.highRiskPhoneCallCompleted)}
-                            onCheckedChange={(val) =>
-                              handleChecklistToggle({ highRiskPhoneCallCompleted: Boolean(val) })
-                            }
-                          />
-                          Called school&apos;s published phone number (high-risk check)
-                        </label>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* 5. Consistency & 6. Terms + DPA */}
-                  <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                    <div className="rounded-xl border border-border bg-card p-4">
-                      <div className="flex items-center justify-between gap-2">
-                        <h3 className="text-sm font-semibold text-foreground">
-                          5. Demo consistency
-                        </h3>
-                        <label className="flex items-center gap-2 text-xs font-medium text-foreground">
-                          <Checkbox
-                            checked={Boolean(reviewTarget.checklist?.consistencyVerified)}
-                            onCheckedChange={(val) =>
-                              handleChecklistToggle({ consistencyVerified: Boolean(val) })
-                            }
-                          />
-                          Consistent
-                        </label>
-                      </div>
-                      {linkedDemo ? (
-                        <p className="mt-2 text-xs text-muted-foreground">
-                          Demo lead: {linkedDemo.school_name} · {linkedDemo.first_name}{' '}
-                          {linkedDemo.last_name} ({linkedDemo.email})
-                        </p>
-                      ) : (
-                        <p className="mt-2 text-xs text-muted-foreground">
-                          Direct onboarding submission (no linked demo request).
-                        </p>
-                      )}
-                    </div>
-
-                    <div className="rounded-xl border border-border bg-card p-4">
-                      <div className="flex items-center justify-between gap-2">
-                        <h3 className="text-sm font-semibold text-foreground">
-                          6. Terms & Children&apos;s DPA
-                        </h3>
-                        <label className="flex items-center gap-2 text-xs font-medium text-foreground">
-                          <Checkbox
-                            checked={Boolean(reviewTarget.checklist?.termsDpaVerified)}
-                            onCheckedChange={(val) =>
-                              handleChecklistToggle({ termsDpaVerified: Boolean(val) })
-                            }
-                          />
-                          Logged
-                        </label>
-                      </div>
-                      {reviewTarget.terms_acceptance ? (
-                        <p className="mt-2 text-xs tabular-nums text-muted-foreground">
-                          Terms v{reviewTarget.terms_acceptance.termsVersion} · DPA{' '}
-                          {reviewTarget.terms_acceptance.dpaVersion} accepted by{' '}
-                          {reviewTarget.terms_acceptance.acceptedByName} at{' '}
-                          {formatDateTime(reviewTarget.terms_acceptance.acceptedAt)}
-                        </p>
-                      ) : (
-                        <p className="mt-2 text-xs text-amber-700 dark:text-amber-400">
-                          Awaiting school acceptance of Terms & DPA.
-                        </p>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Decision Console */}
-                  <div className="space-y-3 rounded-xl border border-border bg-muted/20 p-4">
-                    <h3 className="text-sm font-semibold text-foreground">Decision & Governance</h3>
-
-                    {conflictCheck.hasConflict && reviewerRole === 'PLATFORM_ADMIN' ? (
-                      <div className="space-y-1.5">
-                        <Label htmlFor="admin-override-reason" className="text-xs">
-                          Platform Admin override justification (required for own lead)
-                        </Label>
-                        <Input
-                          id="admin-override-reason"
-                          value={adminOverrideReason}
-                          onChange={(e) => setAdminOverrideReason(e.target.value)}
-                          placeholder="e.g., Secondary reviewer unavailable; verified MOE certificate independently."
-                        />
                       </div>
                     ) : null}
 
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    {/* Decision Notes & Reason */}
+                    <div className="space-y-3 rounded-xl border border-border bg-card p-4">
+                      <h4 className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+                        Review Notes & Decision Justification
+                      </h4>
                       <div className="space-y-1.5">
-                        <Label htmlFor="review-decision-reason" className="text-xs">
-                          Decision reason (required for Request Info / Return / Reject / Suspend)
-                        </Label>
+                        <Label htmlFor="decision-notes" className="text-xs">Internal reviewer notes</Label>
                         <Textarea
-                          id="review-decision-reason"
-                          rows={2}
-                          value={decisionReason}
-                          onChange={(e) => setDecisionReason(e.target.value)}
-                          placeholder="Specify exact missing document, correction, or non-approval rationale..."
-                        />
-                      </div>
-                      <div className="space-y-1.5">
-                        <Label htmlFor="review-internal-notes" className="text-xs">
-                          Internal reviewer notes
-                        </Label>
-                        <Textarea
-                          id="review-internal-notes"
-                          rows={2}
+                          id="decision-notes"
+                          className="min-h-[70px] text-xs"
                           value={decisionNotes}
                           onChange={(e) => setDecisionNotes(e.target.value)}
-                          placeholder="Audit observations, phone verification notes..."
+                          placeholder="Record findings, interview notes, or verification details..."
                         />
                       </div>
-                    </div>
 
-                    <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-                      <label className="flex items-center gap-2 text-xs text-muted-foreground">
-                        <Checkbox
-                          checked={canReapply}
-                          onCheckedChange={(val) => setCanReapply(Boolean(val))}
+                      <div className="space-y-1.5">
+                        <Label htmlFor="decision-reason" className="text-xs">Decision reason</Label>
+                        <Input
+                          id="decision-reason"
+                          className="text-xs"
+                          value={decisionReason}
+                          onChange={(e) => setDecisionReason(e.target.value)}
+                          placeholder="Required for Request info, Return, Reject, Suspend, or Expire..."
                         />
-                        Allow school to re-apply if rejected
-                      </label>
-
-                      <div className="flex flex-wrap items-center gap-2">
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          disabled={submitting}
-                          onClick={() => void handleDecision('START_REVIEW')}
-                        >
-                          Under review
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          disabled={submitting}
-                          onClick={() => void handleDecision('REQUEST_INFO')}
-                        >
-                          <PauseCircle className="h-3.5 w-3.5" />
-                          Request info
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          disabled={submitting}
-                          onClick={() => void handleDecision('RETURN')}
-                        >
-                          <RotateCcw className="h-3.5 w-3.5" />
-                          Return
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          className="text-destructive hover:text-destructive"
-                          disabled={submitting}
-                          onClick={() => void handleDecision('REJECT')}
-                        >
-                          <XCircle className="h-3.5 w-3.5" />
-                          Reject
-                        </Button>
-                        {reviewerRole === 'PLATFORM_ADMIN' ? (
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            className="text-destructive hover:text-destructive"
-                            disabled={submitting}
-                            onClick={() => void handleDecision('SUSPEND')}
-                          >
-                            Suspend
-                          </Button>
-                        ) : null}
-                        <Button
-                          type="button"
-                          size="sm"
-                          disabled={submitting || !conflictCheck.allowed}
-                          onClick={() => void handleDecision('APPROVE')}
-                        >
-                          <Check className="h-3.5 w-3.5" />
-                          Approve & provision
-                        </Button>
                       </div>
-                    </div>
-                  </div>
-                </TabsContent>
 
-                {/* TAB 2: IDEMPOTENT PROVISIONING JOB */}
-                <TabsContent value="provisioning" className="space-y-4">
-                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card p-4">
-                    <div>
-                      <p className="text-sm font-semibold text-foreground">
-                        Idempotent tenant provisioning engine
-                      </p>
-                      <p className="mt-0.5 text-xs tabular-nums text-muted-foreground">
-                        {reviewTarget.provisioning_job
-                          ? `Job status: ${reviewTarget.provisioning_job.status} · Attempts: ${reviewTarget.provisioning_job.attempts} · Last run: ${formatDateTime(reviewTarget.provisioning_job.lastRunAt)}`
-                          : 'Runs automatically on approval and records each step so partial failures can be safely retried.'}
-                      </p>
-                      {reviewTarget.trial_starts_at && reviewTarget.trial_ends_at ? (
-                        <p className="mt-1 text-xs tabular-nums text-foreground">
-                          Trial window: {formatDateTime(reviewTarget.trial_starts_at)} →{' '}
-                          {formatDateTime(reviewTarget.trial_ends_at)}
-                        </p>
+                      {conflictCheck.hasConflict && reviewerRole === 'PLATFORM_ADMIN' ? (
+                        <div className="space-y-1.5">
+                          <Label htmlFor="admin-override" className="text-xs font-semibold text-amber-700">
+                            Platform Admin override justification
+                          </Label>
+                          <Input
+                            id="admin-override"
+                            className="text-xs border-amber-500/50"
+                            value={adminOverrideReason}
+                            onChange={(e) => setAdminOverrideReason(e.target.value)}
+                            placeholder="Explain why you are overriding self-approval separation of duties..."
+                          />
+                        </div>
                       ) : null}
                     </div>
+                  </TabsContent>
 
-                    <div className="flex flex-wrap items-center gap-2">
-                      {!reviewTarget.provisioning_job &&
-                      !isApprovedOrActiveStatus(reviewTarget.status) ? (
-                        <Select
-                          value={simulateFailureStep}
-                          onValueChange={(v) =>
-                            setSimulateFailureStep(v as ProvisioningStepKey | 'none')
-                          }
-                        >
-                          <SelectTrigger className="h-8 w-52 text-xs">
-                            <SelectValue placeholder="Fault injection test" />
-                          </SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="none">Normal provisioning run</SelectItem>
-                            <SelectItem value="SEED_DEFAULTS">
-                              Test partial fail: Seed defaults
-                            </SelectItem>
-                            <SelectItem value="SEND_WELCOME_CHECKLIST">
-                              Test partial fail: Welcome email
-                            </SelectItem>
-                          </SelectContent>
-                        </Select>
-                      ) : null}
-                      {reviewTarget.provisioning_job ? (
-                        <Button
-                          type="button"
-                          size="sm"
-                          disabled={submitting}
-                          onClick={handleRetryProvisioning}
-                        >
-                          <Play className="h-3.5 w-3.5" />
-                          Re-run provisioning
-                        </Button>
-                      ) : null}
-                      {normalizeApprovalStatus(reviewTarget.status) === 'PROVISIONED' ? (
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          disabled={submitting}
-                          onClick={() => void handleDecision('MARK_ACTIVE')}
-                        >
-                          <UserCheck className="h-3.5 w-3.5" />
-                          Mark Active
-                        </Button>
-                      ) : null}
-                    </div>
-                  </div>
-
-                  {/* Step checklist */}
-                  <div className="space-y-2 rounded-xl border border-border bg-card p-4">
-                    <h3 className="text-sm font-semibold text-foreground">Provisioning steps</h3>
-                    {(reviewTarget.provisioning_job?.steps ?? []).length === 0 ? (
-                      <p className="text-xs text-muted-foreground">
-                        No provisioning job started yet. Click &quot;Approve & provision&quot; from the checklist tab to start automatic provisioning.
-                      </p>
-                    ) : (
-                      <div className="space-y-2 pt-1">
-                        {reviewTarget.provisioning_job!.steps.map((step, index) => (
-                          <div
-                            key={step.key}
-                            className="flex items-start justify-between gap-3 rounded-lg border border-border bg-page/40 p-3 text-xs"
-                          >
-                            <div className="min-w-0">
-                              <p className="font-medium text-foreground">
-                                {index + 1}. {step.label}
-                              </p>
-                              <p className="mt-0.5 text-muted-foreground">{step.description}</p>
-                              {step.error ? (
-                                <p className="mt-1 font-medium text-destructive">{step.error}</p>
-                              ) : null}
-                            </div>
+                  <TabsContent value="provisioning" className="space-y-4">
+                    <div className="rounded-xl border border-border bg-card p-4 space-y-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
+                        <div>
+                          <h4 className="text-sm font-semibold text-foreground">
+                            Automated Workspace Provisioning Pipeline
+                          </h4>
+                          <p className="text-xs text-muted-foreground">
+                            Provisions tenant access, seeded curriculum & charts of accounts, trial window, and fee defaults.
+                          </p>
+                        </div>
+                        {reviewTarget.provisioning_job ? (
+                          <div className="flex items-center gap-2">
+                            <span className="text-xs font-medium text-foreground">
+                              Job status: {reviewTarget.provisioning_job.status}
+                            </span>
                             <StatusBadge
-                              label={step.status}
+                              label={`Attempt #${reviewTarget.provisioning_job.attempts}`}
                               tone={
-                                step.status === 'COMPLETED'
+                                reviewTarget.provisioning_job.status === 'COMPLETED'
                                   ? 'positive'
-                                  : step.status === 'FAILED'
+                                  : reviewTarget.provisioning_job.status === 'PARTIAL_FAILURE'
                                     ? 'critical'
-                                    : 'neutral'
+                                    : 'info'
                               }
                             />
                           </div>
-                        ))}
+                        ) : null}
                       </div>
-                    )}
-                  </div>
 
-                  {/* Plan Modules & Onboarding Checklist */}
-                  <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                    <div className="rounded-xl border border-border bg-card p-4 text-xs">
-                      <h3 className="text-sm font-semibold text-foreground">Enabled modules</h3>
-                      <ul className="mt-2.5 space-y-1.5">
-                        {PLAN_MODULE_OPTIONS.map((mod) => {
-                          const enabled = (reviewTarget.selected_modules ?? []).includes(mod.key);
-                          return (
-                            <li key={mod.key} className="flex items-center justify-between">
-                              <span className={enabled ? 'text-foreground' : 'text-muted-foreground'}>
-                                {mod.label}
-                              </span>
-                              <span
-                                className={cn(
-                                  'font-medium',
-                                  enabled ? 'text-emerald-700 dark:text-emerald-400' : 'text-muted-foreground'
+                      {reviewTarget.provisioning_job?.steps ? (
+                        <div className="space-y-2">
+                          {reviewTarget.provisioning_job.steps.map((step) => (
+                            <div
+                              key={step.key}
+                              className="flex items-center justify-between rounded-lg border border-border bg-page/40 p-3 text-xs"
+                            >
+                              <div className="flex items-center gap-2.5">
+                                {step.status === 'COMPLETED' ? (
+                                  <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                                ) : step.status === 'FAILED' ? (
+                                  <XCircle className="h-4 w-4 text-error" />
+                                ) : (
+                                  <Clock className="h-4 w-4 text-amber-500" />
                                 )}
-                              >
-                                {enabled ? 'Enabled' : 'Off'}
+                                <div>
+                                  <p className="font-medium text-foreground">{step.label}</p>
+                                  {step.error ? (
+                                    <p className="text-error text-[11px]">{step.error}</p>
+                                  ) : null}
+                                </div>
+                              </div>
+                              <span className="font-mono text-[11px] text-muted-foreground uppercase">
+                                {step.status}
                               </span>
-                            </li>
-                          );
-                        })}
-                      </ul>
-                    </div>
-
-                    <div className="rounded-xl border border-border bg-card p-4 text-xs">
-                      <h3 className="text-sm font-semibold text-foreground">
-                        Post-approval onboarding checklist
-                      </h3>
-                      <ul className="mt-2.5 space-y-1.5">
-                        {ONBOARDING_CHECKLIST_ITEMS.map((item) => {
-                          const done = (
-                            reviewTarget.onboarding_checklist_completed ?? []
-                          ).includes(item.key);
-                          return (
-                            <li key={item.key} className="flex items-center gap-2">
-                              <CheckCircle2
-                                className={cn(
-                                  'h-3.5 w-3.5 shrink-0',
-                                  done ? 'text-emerald-600' : 'text-muted-foreground/40'
-                                )}
-                              />
-                              <span className={done ? 'text-foreground' : 'text-muted-foreground'}>
-                                {item.label}
-                              </span>
-                            </li>
-                          );
-                        })}
-                      </ul>
-                    </div>
-                  </div>
-                </TabsContent>
-
-                {/* TAB 3: AUDIT TRAIL & COMMUNICATIONS */}
-                <TabsContent value="audit" className="space-y-4">
-                  <div className="rounded-xl border border-border bg-card p-4">
-                    <h3 className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
-                      <History className="h-4 w-4 text-forest" />
-                      Immutable audit trail ({reviewEvents.length})
-                    </h3>
-                    <div className="mt-3 space-y-2.5">
-                      {reviewEvents.length === 0 ? (
-                        <p className="text-xs text-muted-foreground">No events logged yet.</p>
+                            </div>
+                          ))}
+                        </div>
                       ) : (
-                        reviewEvents.map((evt) => (
-                          <div
-                            key={evt.id}
-                            className="flex flex-col justify-between gap-1 rounded-lg border border-border bg-page/40 p-3 text-xs sm:flex-row sm:items-center"
-                          >
-                            <div className="min-w-0 space-y-0.5">
-                              <p className="font-medium text-foreground">
-                                {evt.action}{' '}
-                                {evt.fromStatus && evt.toStatus && evt.fromStatus !== evt.toStatus
-                                  ? `(${SCHOOL_APPROVAL_STATUS_LABEL[evt.fromStatus]} → ${SCHOOL_APPROVAL_STATUS_LABEL[evt.toStatus]})`
-                                  : ''}
-                              </p>
-                              <p className="text-muted-foreground">{evt.note}</p>
-                            </div>
-                            <div className="shrink-0 text-right tabular-nums text-muted-foreground">
-                              <p className="font-medium text-foreground">{evt.actor}</p>
-                              <p>{formatDateTime(evt.at)}</p>
-                            </div>
-                          </div>
-                        ))
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="rounded-xl border border-border bg-card p-4">
-                    <h3 className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
-                      <MessageSquare className="h-4 w-4 text-forest" />
-                      Multi-channel communications ({reviewComms.length})
-                    </h3>
-                    <div className="mt-3 space-y-2.5">
-                      {reviewComms.length === 0 ? (
-                        <p className="text-xs text-muted-foreground">
-                          No emails, SMS, or WhatsApp notices sent yet.
+                        <p className="text-xs text-muted-foreground py-4 text-center">
+                          Provisioning pipeline runs automatically upon approval.
                         </p>
-                      ) : (
-                        reviewComms.map((comm) => (
-                          <div
-                            key={comm.id}
-                            className="flex flex-col justify-between gap-1 rounded-lg border border-border bg-page/40 p-3 text-xs sm:flex-row sm:items-center"
-                          >
-                            <div className="min-w-0 space-y-0.5">
-                              <p className="flex items-center gap-1.5 font-medium text-foreground">
-                                <Mail className="h-3.5 w-3.5 text-forest" />
-                                [{comm.channel}] {comm.template}
-                              </p>
-                              <p className="text-muted-foreground">{comm.summary}</p>
-                            </div>
-                            <div className="shrink-0 text-right tabular-nums text-muted-foreground">
-                              <p className="font-medium text-foreground">{comm.recipient}</p>
-                              <p>{formatDateTime(comm.sentAt)}</p>
-                            </div>
-                          </div>
-                        ))
                       )}
+
+                      <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+                        <div className="flex items-center gap-2">
+                          <Label htmlFor="simulate-fail" className="text-xs text-muted-foreground">
+                            Simulate step failure for test:
+                          </Label>
+                          <Select
+                            value={simulateFailureStep}
+                            onValueChange={(val) =>
+                              setSimulateFailureStep(val as ProvisioningStepKey | 'none')
+                            }
+                          >
+                            <SelectTrigger id="simulate-fail" className="h-8 w-56 text-xs">
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="none">None (Success)</SelectItem>
+                              <SelectItem value="SEED_DEFAULTS">
+                                Test partial fail: Seed defaults
+                              </SelectItem>
+                              <SelectItem value="ENABLE_PLAN_MODULES">
+                                Test partial fail: Enable modules
+                              </SelectItem>
+                              <SelectItem value="LIFT_RESTRICTIONS">
+                                Test partial fail: Lift restrictions
+                              </SelectItem>
+                              <SelectItem value="SEND_WELCOME_CHECKLIST">
+                                Test partial fail: Welcome checklist
+                              </SelectItem>
+                            </SelectContent>
+                          </Select>
+                        </div>
+
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="h-8 gap-1.5 text-xs"
+                          disabled={submitting}
+                          onClick={() => void handleRetryProvisioning()}
+                        >
+                          <RefreshCw className="h-3.5 w-3.5" />
+                          Re-run provisioning
+                        </Button>
+                      </div>
                     </div>
-                  </div>
-                </TabsContent>
-              </Tabs>
-            )}
+                  </TabsContent>
+
+                  <TabsContent value="audit" className="space-y-4">
+                    <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                      <div className="rounded-xl border border-border bg-card p-4 space-y-3">
+                        <h4 className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground flex items-center gap-1.5">
+                          <History className="h-3.5 w-3.5" />
+                          Audit Timeline ({reviewEvents.length})
+                        </h4>
+                        <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
+                          {reviewEvents.map((evt) => (
+                            <div key={evt.id} className="border-l-2 border-primary/40 pl-3 py-1 space-y-0.5 text-xs">
+                              <p className="font-medium text-foreground">{evt.action}</p>
+                              <p className="text-[11px] text-muted-foreground">
+                                By {evt.actor} ({evt.actorRole}) · {formatDateTime(evt.at)}
+                              </p>
+                              {evt.note ? <p className="text-xs text-foreground/80">{evt.note}</p> : null}
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="rounded-xl border border-border bg-card p-4 space-y-3">
+                        <h4 className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground flex items-center gap-1.5">
+                          <MessageSquare className="h-3.5 w-3.5" />
+                          Communication Log ({reviewComms.length})
+                        </h4>
+                        <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
+                          {reviewComms.map((comm) => (
+                            <div key={comm.id} className="rounded-lg border border-border bg-page/40 p-2.5 space-y-1 text-xs">
+                              <div className="flex items-center justify-between">
+                                <span className="font-semibold text-foreground">{comm.template}</span>
+                                <span className="uppercase text-[10px] text-muted-foreground">{comm.channel}</span>
+                              </div>
+                              <p className="text-muted-foreground">{comm.summary}</p>
+                              <p className="text-[10px] text-muted-foreground">Sent {formatDateTime(comm.sentAt)}</p>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  </TabsContent>
+                </Tabs>
+              )}
+
+              <DialogFooter className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-4">
+                <div className="flex flex-wrap items-center gap-2">
+                  {['REGISTERED', 'RESUBMITTED'].includes(normalizeApprovalStatus(reviewTarget.status)) ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={submitting}
+                      onClick={() => void handleDecision('START_REVIEW')}
+                    >
+                      Start Review
+                    </Button>
+                  ) : null}
+
+                  {[
+                    'INVITED',
+                    'REGISTERED',
+                    'UNDER_REVIEW',
+                    'INFO_REQUESTED',
+                    'RESUBMITTED',
+                    'RETURNED',
+                  ].includes(normalizeApprovalStatus(reviewTarget.status)) ? (
+                    <>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={submitting}
+                        onClick={() => void handleDecision('REQUEST_INFO')}
+                      >
+                        Request Info
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={submitting}
+                        onClick={() => void handleDecision('RETURN')}
+                      >
+                        Return to School
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="text-error border-error-border hover:bg-error-soft"
+                        disabled={submitting}
+                        onClick={() => void handleDecision('REJECT')}
+                      >
+                        Reject
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={submitting}
+                        onClick={() => void handleDecision('EXPIRE')}
+                      >
+                        Expire
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        className="bg-emerald-600 text-white hover:bg-emerald-700"
+                        disabled={submitting || !conflictCheck.allowed}
+                        onClick={() => void handleDecision('APPROVE')}
+                      >
+                        <Check className="h-4 w-4" />
+                        Approve & Provision
+                      </Button>
+                    </>
+                  ) : null}
+
+                  {['APPROVED', 'PROVISIONED'].includes(normalizeApprovalStatus(reviewTarget.status)) ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={submitting}
+                      onClick={() => void handleDecision('MARK_ACTIVE')}
+                    >
+                      Mark Active (Full Go-Live)
+                    </Button>
+                  ) : null}
+
+                  {['APPROVED', 'PROVISIONED', 'ACTIVE'].includes(normalizeApprovalStatus(reviewTarget.status)) ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="text-error border-error-border hover:bg-error-soft"
+                      disabled={submitting || reviewerRole !== 'PLATFORM_ADMIN'}
+                      onClick={() => void handleDecision('SUSPEND')}
+                    >
+                      Suspend
+                    </Button>
+                  ) : null}
+                </div>
+
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={() => setReviewTargetId(null)}
+                >
+                  Close
+                </Button>
+              </DialogFooter>
             </>
           ) : null}
         </DialogContent>

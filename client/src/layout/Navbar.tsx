@@ -288,7 +288,7 @@ export function Navbar() {
   const { sidebarCollapsed, toggleSidebar, setMobileNavOpen, theme, toggleTheme } = useUiStore();
 
   return (
-    <header className="landscape-band sticky top-0 z-30 flex h-16 items-center gap-2 border-b border-border/80 px-4 md:px-6 print:hidden">
+    <header className="landscape-band sticky top-0 z-30 flex h-16 items-center gap-2 border-b border-border/80 px-3 sm:px-4 md:px-5 print:hidden">
       <Button
         variant="ghost"
         size="icon"

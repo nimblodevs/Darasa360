@@ -565,7 +565,7 @@ export function LandingPage() {
         <header className="sticky top-0 z-30 border-b border-border bg-surface/95 backdrop-blur-md">
           <nav
             aria-label="Main navigation"
-            className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-8 px-4 sm:px-8 lg:px-10"
+            className="mx-auto flex h-16 max-w-[100rem] items-center justify-between gap-8 px-3 sm:px-5 lg:px-6"
           >
             {/* Zone 1: Single text element wordmark */}
             <Link
@@ -632,7 +632,7 @@ export function LandingPage() {
         <main>
           {/* PROPOSITION: Hero Split + Full-Width Proof Strip */}
           <section className="border-b border-border bg-surface py-14 sm:py-20 lg:py-24">
-            <div className="mx-auto max-w-7xl px-4 sm:px-8 lg:px-10">
+            <div className="mx-auto max-w-[100rem] px-3 sm:px-5 lg:px-6">
               <div className="grid items-stretch gap-10 lg:grid-cols-[1.05fr_0.95fr] lg:gap-14">
                 {/* Left Column */}
                 <motion.div
@@ -791,7 +791,7 @@ export function LandingPage() {
 
           {/* CAPABILITIES: Asymmetric Bento Grid with Editorial Numbering */}
           <section id="capabilities" className="scroll-mt-16 border-b border-border bg-page py-20 sm:py-24">
-            <div className="mx-auto max-w-7xl px-4 sm:px-8 lg:px-10">
+            <div className="mx-auto max-w-[100rem] px-3 sm:px-5 lg:px-6">
               <div className="flex flex-col justify-between gap-4 border-b border-border pb-8 md:flex-row md:items-end">
                 <div className="max-w-2xl">
                   <p className="text-xs font-medium text-forest">Platform Architecture</p>
@@ -978,7 +978,7 @@ export function LandingPage() {
 
           {/* ROLE TOUR: Interactive Workspace Switcher */}
           <section id="tour" className="scroll-mt-16 border-b border-border bg-surface py-20 sm:py-24">
-            <div className="mx-auto max-w-7xl px-4 sm:px-8 lg:px-10">
+            <div className="mx-auto max-w-[100rem] px-3 sm:px-5 lg:px-6">
               <div className="mx-auto max-w-2xl text-center">
                 <p className="text-xs font-medium text-forest">Role-Based Workspaces</p>
                 <h2 className="mt-2 font-serif text-3xl font-normal tracking-tight text-ink sm:text-4xl">
@@ -1125,7 +1125,7 @@ export function LandingPage() {
 
           {/* PROOF & INSTITUTIONAL OUTCOMES (Adjacent to capabilities & tour) */}
           <section id="impact" className="scroll-mt-16 border-b border-border bg-page py-20 sm:py-24">
-            <div className="mx-auto max-w-7xl px-4 sm:px-8 lg:px-10">
+            <div className="mx-auto max-w-[100rem] px-3 sm:px-5 lg:px-6">
               <div className="max-w-2xl">
                 <p className="text-xs font-medium text-forest">Operational Evidence</p>
                 <h2 className="mt-2 font-serif text-3xl font-normal tracking-tight text-ink sm:text-4xl">
@@ -1196,7 +1196,7 @@ export function LandingPage() {
 
           {/* ROI / TERM SIMULATOR */}
           <section id="calculator" className="scroll-mt-16 border-b border-border bg-surface py-20 sm:py-24">
-            <div className="mx-auto max-w-7xl px-4 sm:px-8 lg:px-10">
+            <div className="mx-auto max-w-[100rem] px-3 sm:px-5 lg:px-6">
               <InstitutionalFeeCalculator />
             </div>
           </section>
@@ -1206,7 +1206,7 @@ export function LandingPage() {
             id="getting-started"
             className="scroll-mt-16 border-b border-border bg-mint-soft py-20 sm:py-24"
           >
-            <div className="mx-auto max-w-7xl px-4 sm:px-8 lg:px-10">
+            <div className="mx-auto max-w-[100rem] px-3 sm:px-5 lg:px-6">
               <div className="grid items-start gap-12 lg:grid-cols-[0.9fr_1.1fr] lg:gap-16">
                 <div className="max-w-xl">
                   <p className="text-xs font-medium text-forest">Guided Institutional Setup</p>
@@ -1264,7 +1264,7 @@ export function LandingPage() {
 
           {/* LEAD CAPTURE & FAQ SIDE-BY-SIDE */}
           <section id="faq" className="scroll-mt-16 border-b border-border bg-page py-20 sm:py-24">
-            <div className="mx-auto max-w-7xl px-4 sm:px-8 lg:px-10">
+            <div className="mx-auto max-w-[100rem] px-3 sm:px-5 lg:px-6">
               <div className="grid gap-12 lg:grid-cols-[1.05fr_0.95fr] lg:gap-14">
                 {/* FAQ Column */}
                 <div>
@@ -1486,7 +1486,7 @@ export function LandingPage() {
 
         {/* QUIET FOOTER */}
         <footer className="border-t border-border bg-surface py-10">
-          <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-6 px-4 sm:flex-row sm:px-8 lg:px-10">
+          <div className="mx-auto flex max-w-[100rem] flex-col items-center justify-between gap-6 px-3 sm:flex-row sm:px-5 lg:px-6">
             <div className="flex items-center gap-3">
               <Link to="/" translate="no" className="font-serif text-lg tracking-tight text-ink">
                 Darasa<span className="text-forest">360°</span>

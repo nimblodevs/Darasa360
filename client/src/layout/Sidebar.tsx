@@ -13,6 +13,7 @@ import {
   KeyRound,
   Landmark,
   LayoutDashboard,
+  Mail,
   MessageSquareText,
   Receipt,
   Scale,
@@ -80,6 +81,13 @@ const NAV_GROUPS: NavGroup[] = [
         to: '/admin/school-approvals',
         module: 'organization',
         icon: ShieldCheck,
+        platformOnly: true,
+      },
+      {
+        label: 'Registration Invites',
+        to: '/admin/registration-invites',
+        module: 'organization',
+        icon: Mail,
         platformOnly: true,
       },
       {

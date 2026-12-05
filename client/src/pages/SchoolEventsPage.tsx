@@ -168,8 +168,8 @@ export default function SchoolEventsPage() {
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
         <Card className="paper-surface">
-          <CardContent className="flex flex-col gap-2 p-5">
-            <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground">Total events</p>
+          <CardContent className="flex flex-col gap-1.5 p-5">
+            <p className="text-xs font-medium text-muted-foreground">Total events</p>
             <p className="text-2xl font-semibold leading-none text-foreground tabular-nums">
               {calendarEvents.length}
             </p>
@@ -179,8 +179,8 @@ export default function SchoolEventsPage() {
           </CardContent>
         </Card>
         <Card className="paper-surface">
-          <CardContent className="flex flex-col gap-2 p-5">
-            <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground">Examinations</p>
+          <CardContent className="flex flex-col gap-1.5 p-5">
+            <p className="text-xs font-medium text-muted-foreground">Examinations</p>
             <p className="text-2xl font-semibold leading-none text-foreground tabular-nums">
               {examCount}
             </p>
@@ -188,10 +188,8 @@ export default function SchoolEventsPage() {
           </CardContent>
         </Card>
         <Card className="paper-surface">
-          <CardContent className="flex flex-col gap-2 p-5">
-            <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground">
-              Holidays & breaks
-            </p>
+          <CardContent className="flex flex-col gap-1.5 p-5">
+            <p className="text-xs font-medium text-muted-foreground">Holidays & breaks</p>
             <p className="text-2xl font-semibold leading-none text-foreground tabular-nums">
               {holidayAndBreakCount}
             </p>
@@ -199,8 +197,8 @@ export default function SchoolEventsPage() {
           </CardContent>
         </Card>
         <Card className="paper-surface">
-          <CardContent className="flex flex-col gap-2 p-5">
-            <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground">Active term</p>
+          <CardContent className="flex flex-col gap-1.5 p-5">
+            <p className="text-xs font-medium text-muted-foreground">Active term</p>
             <p className="text-2xl font-semibold leading-none text-foreground">
               {currentTerm ? currentTerm.name : 'Unassigned'}
             </p>

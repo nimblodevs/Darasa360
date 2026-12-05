@@ -49,6 +49,7 @@ import AdminParentsPage from './pages/admin/AdminParentsPage';
 import AdminParentDetailPage from './pages/admin/AdminParentDetailPage';
 import AdminDemoRequestsPage from './pages/admin/AdminDemoRequestsPage';
 import AdminSchoolApprovalsPage from './pages/admin/AdminSchoolApprovalsPage';
+import AdminRegistrationInvitesPage from './pages/admin/AdminRegistrationInvitesPage';
 import BulkSmsPage from './pages/BulkSmsPage';
 import SmsMessagesPage from './pages/SmsMessagesPage';
 
@@ -78,6 +79,7 @@ export const routes: RouteConfig[] = [
   { name: 'School Directory', path: '/schools', element: <SchoolsPage />, platformOnly: true },
   { name: 'Onboard School', path: '/onboard', element: <OnboardSchoolPage />, platformOnly: true },
   { name: 'School Approvals', path: '/admin/school-approvals', element: <AdminSchoolApprovalsPage />, platformOnly: true },
+  { name: 'Registration Invites', path: '/admin/registration-invites', element: <AdminRegistrationInvitesPage />, platformOnly: true },
   { name: 'Demo Requests', path: '/admin/demo-requests', element: <AdminDemoRequestsPage />, platformOnly: true },
   { name: 'Users', path: '/users', element: <UsersPage /> },
   { name: 'Roles', path: '/roles', element: <RolesPage /> },

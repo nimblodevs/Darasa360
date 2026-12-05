@@ -5,21 +5,22 @@ create temporary table seed_schools (
   name text not null,
   slug text primary key,
   school_type text not null,
+  ownership_type text not null,
   branch_count integer not null,
   admin_email text not null
 ) on commit drop;
 
-insert into seed_schools (name, slug, school_type, branch_count, admin_email) values
-  ('Riverside International School', 'riverside-international-school', 'STANDALONE', 1, 'admin@riverside-intl.edu'),
-  ('Highland Academy Group', 'highland-academy-group', 'MULTI_BRANCH', 3, 'admin@highland-academy.edu'),
-  ('Coastal Bay School', 'coastal-bay-school', 'STANDALONE', 1, 'admin@coastal-bay.edu'),
-  ('Summit Learning Group', 'summit-learning-group', 'MULTI_BRANCH', 2, 'admin@summit-learning.edu'),
-  ('Lakeview Preparatory', 'lakeview-preparatory', 'STANDALONE', 1, 'admin@lakeview-prep.edu'),
-  ('Cedar Grove Schools', 'cedar-grove-schools', 'MULTI_BRANCH', 3, 'admin@cedar-grove.edu'),
-  ('Northgate College', 'northgate-college', 'STANDALONE', 1, 'admin@northgate-college.edu'),
-  ('Silverline Education Trust', 'silverline-education-trust', 'MULTI_BRANCH', 2, 'admin@silverline-trust.edu'),
-  ('Maple Court Academy', 'maple-court-academy', 'STANDALONE', 1, 'admin@maple-court.edu'),
-  ('Horizon International Group', 'horizon-international-group', 'MULTI_BRANCH', 3, 'admin@horizon-intl.edu');
+insert into seed_schools (name, slug, school_type, ownership_type, branch_count, admin_email) values
+  ('Riverside International School', 'riverside-international-school', 'STANDALONE', 'private', 1, 'admin@riverside-intl.edu'),
+  ('Highland Academy Group', 'highland-academy-group', 'MULTI_BRANCH', 'private', 3, 'admin@highland-academy.edu'),
+  ('Coastal Bay School', 'coastal-bay-school', 'STANDALONE', 'public', 1, 'admin@coastal-bay.edu'),
+  ('Summit Learning Group', 'summit-learning-group', 'MULTI_BRANCH', 'private', 2, 'admin@summit-learning.edu'),
+  ('Lakeview Preparatory', 'lakeview-preparatory', 'STANDALONE', 'private', 1, 'admin@lakeview-prep.edu'),
+  ('Cedar Grove Schools', 'cedar-grove-schools', 'MULTI_BRANCH', 'public', 3, 'admin@cedar-grove.edu'),
+  ('Northgate College', 'northgate-college', 'STANDALONE', 'public', 1, 'admin@northgate-college.edu'),
+  ('Silverline Education Trust', 'silverline-education-trust', 'MULTI_BRANCH', 'private', 2, 'admin@silverline-trust.edu'),
+  ('Maple Court Academy', 'maple-court-academy', 'STANDALONE', 'private', 1, 'admin@maple-court.edu'),
+  ('Horizon International Group', 'horizon-international-group', 'MULTI_BRANCH', 'private', 3, 'admin@horizon-intl.edu');
 
 do $$
 declare
@@ -41,7 +42,12 @@ end;
 $$;
 
 insert into public.tenants (name, slug, status, school_type, settings)
-select name, slug, 'ACTIVE', school_type, '{"seeded": true}'::jsonb
+select
+  name,
+  slug,
+  'ACTIVE',
+  school_type,
+  jsonb_build_object('seeded', true, 'ownershipType', ownership_type)
 from seed_schools
 on conflict (slug) do nothing;
 

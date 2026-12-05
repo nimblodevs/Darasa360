@@ -26,6 +26,7 @@ import type {
   SchoolDocumentStatus,
   SchoolDocumentType,
   SchoolDocumentVerification,
+  SchoolOwnershipType,
   SchoolPlanModuleKey,
   Tenant,
   TenantStatus,
@@ -263,7 +264,7 @@ function buildDefaultChecklist(
     ),
     consistencyVerified: Boolean(record.checklist?.consistencyVerified ?? isApproved),
     termsDpaVerified: Boolean(
-      record.checklist?.termsDpaVerified ?? Boolean(record.terms_acceptance) ?? isApproved
+      record.checklist?.termsDpaVerified ?? record.terms_acceptance ?? isApproved
     ),
   };
 }
@@ -434,6 +435,7 @@ const SEED_SCHOOL_APPROVALS: SchoolApprovalRecord[] = [
     school_slug: 'kilimani-heritage-school',
     school_code: 'SCH-KHS-2026',
     school_type: 'MULTI_BRANCH',
+    ownership_type: 'private',
     requested_status: 'TRIAL',
     branch_count: 2,
     admin_name: 'Grace Muthoni',
@@ -489,6 +491,7 @@ const SEED_SCHOOL_APPROVALS: SchoolApprovalRecord[] = [
     school_slug: 'eldoret-sunrise-academy',
     school_code: 'SCH-ESA-2026',
     school_type: 'STANDALONE',
+    ownership_type: 'public',
     requested_status: 'TRIAL',
     branch_count: 1,
     admin_name: 'Peter Cheruiyot',
@@ -553,6 +556,7 @@ const SEED_SCHOOL_APPROVALS: SchoolApprovalRecord[] = [
     school_slug: 'mombasa-coastal-academy',
     school_code: 'SCH-MCA-2026',
     school_type: 'STANDALONE',
+    ownership_type: 'private',
     requested_status: 'TRIAL',
     branch_count: 1,
     admin_name: 'Hassan Omar',
@@ -612,6 +616,7 @@ const SEED_SCHOOL_APPROVALS: SchoolApprovalRecord[] = [
     school_slug: 'acacia-ridge',
     school_code: 'SCH-ARA-2025',
     school_type: 'MULTI_BRANCH',
+    ownership_type: 'private',
     requested_status: 'ACTIVE',
     branch_count: 2,
     admin_name: 'Amara Wanjiku',
@@ -1180,6 +1185,7 @@ export function submitInviteRegistration(input: {
   schoolSlug?: string;
   schoolCode?: string;
   schoolType: 'STANDALONE' | 'MULTI_BRANCH';
+  ownershipType?: SchoolOwnershipType;
   branchCount?: number;
   moeRegistrationNo: string;
   schoolLevel: string;
@@ -1280,6 +1286,7 @@ export function submitInviteRegistration(input: {
       existing?.school_code ||
       `SCH-${slug.slice(0, 3).toUpperCase() || 'NEW'}-${new Date().getFullYear()}`,
     school_type: input.schoolType,
+    ownership_type: input.ownershipType ?? existing?.ownership_type ?? 'private',
     requested_status: 'TRIAL',
     branch_count: input.branchCount ?? (input.schoolType === 'MULTI_BRANCH' ? 2 : 1),
     admin_name: input.adminName.trim(),
@@ -1373,6 +1380,7 @@ export function createSchoolApproval(input: {
   schoolSlug: string;
   schoolCode: string;
   schoolType: 'STANDALONE' | 'MULTI_BRANCH';
+  ownershipType?: SchoolOwnershipType;
   requestedStatus: TenantStatus;
   branchCount: number;
   adminName: string;
@@ -1398,6 +1406,7 @@ export function createSchoolApproval(input: {
     school_slug: input.schoolSlug,
     school_code: input.schoolCode || 'PENDING',
     school_type: input.schoolType,
+    ownership_type: input.ownershipType ?? 'private',
     requested_status: input.requestedStatus,
     branch_count: input.branchCount,
     admin_name: input.adminName,

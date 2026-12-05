@@ -263,4 +263,20 @@ describe('SchoolEventsPage', () => {
     expect(within(table).queryByText('Annual Sports Day')).not.toBeInTheDocument();
     expect(within(table).getByText('End of Term Exams')).toBeInTheDocument();
   });
+
+  it('filters the monthly grid and side agenda by type and navigates via the month schedule card', async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    expect(await screen.findByText('Schedule & events')).toBeInTheDocument();
+
+    const filterList = screen.getByRole('tablist', { name: 'Filter calendar events by type' });
+    await user.click(within(filterList).getByRole('tab', { name: /Exams/i }));
+
+    expect(screen.queryByText('Annual Sports Day')).not.toBeInTheDocument();
+    expect(screen.getAllByText('End of Term Exams').length).toBeGreaterThanOrEqual(1);
+
+    await user.click(screen.getByRole('button', { name: 'View all' }));
+    expect(screen.getByRole('table')).toBeInTheDocument();
+  });
 });

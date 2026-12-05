@@ -9,6 +9,7 @@ import {
   ShieldAlert,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { PageContainer } from '@/components/common/PageContainer';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { Button } from '@/components/ui/button';
 import {
@@ -199,9 +200,12 @@ export function PendingApprovalBanner() {
       <div
         role="region"
         aria-label="Pending school approval mode"
-        className="border-b border-amber-500/30 bg-amber-500/8 px-4 py-2.5 text-xs text-foreground md:px-6 print:hidden"
+        className="border-b border-amber-500/30 bg-amber-500/8 px-3 py-2.5 text-xs text-foreground sm:px-4 md:px-5 print:hidden"
       >
-        <div className="mx-auto flex max-w-[1680px] flex-col gap-2 lg:flex-row lg:items-center lg:justify-between">
+        <PageContainer
+          width="wide"
+          className="flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between"
+        >
           <div className="flex items-start gap-2.5">
             {needsInfo ? (
               <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-700 dark:text-amber-300" />
@@ -265,7 +269,7 @@ export function PendingApprovalBanner() {
               </Button>
             ) : null}
           </div>
-        </div>
+        </PageContainer>
       </div>
 
       <Dialog open={resubmitOpen} onOpenChange={setResubmitOpen}>

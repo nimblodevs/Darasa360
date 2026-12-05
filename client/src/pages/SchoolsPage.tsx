@@ -3,19 +3,25 @@ import { Link, useNavigate } from 'react-router-dom';
 import {
   ArrowDownUp,
   Building2,
+  CreditCard,
   Eye,
-  Layers,
   Pencil,
   Plus,
   Power,
   School,
   Search,
   ShieldCheck,
+  Users,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { EmptyState, LoadingBlock } from '@/components/common/EmptyState';
 import { PageHeader } from '@/components/common/PageHeader';
-import { StatusBadge, TENANT_STATUS_TONE } from '@/components/common/StatusBadge';
+import {
+  SCHOOL_OWNERSHIP_TONE,
+  StatusBadge,
+  SUBSCRIPTION_STATUS_TONE,
+  TENANT_STATUS_TONE,
+} from '@/components/common/StatusBadge';
 import { TablePagination } from '@/components/common/TablePagination';
 import { usePagination } from '@/hooks/use-pagination';
 import { AddBranchDialog } from '@/components/schools/AddBranchDialog';
@@ -32,41 +38,94 @@ import {
 } from '@/components/ui/select';
 import { useWorkspace } from '@/contexts/WorkspaceContext';
 import { fetchSchoolDirectory, logAudit, updateTenant } from '@/lib/api';
-import { formatDate, TENANT_STATUS_LABEL } from '@/lib/format';
+import {
+  formatDate,
+  SCHOOL_OWNERSHIP_LABEL,
+  SUBSCRIPTION_STATUS_LABEL,
+  SUBSCRIPTION_TIER_LABEL,
+  TENANT_STATUS_LABEL,
+} from '@/lib/format';
 import {
   getSchoolApprovalByTenantId,
   isApprovedOrActiveStatus,
   SCHOOL_APPROVAL_STATUS_LABEL,
   SCHOOL_APPROVAL_STATUS_TONE,
 } from '@/lib/school-approvals';
-import { schoolInitials } from '@/lib/school-profile';
-import type { SchoolDirectoryEntry, SchoolType, TenantStatus } from '@/types/types';
+import { generateSchoolCode, schoolInitials } from '@/lib/school-profile';
+import type {
+  SchoolDirectoryEntry,
+  SchoolOwnershipType,
+  SchoolType,
+  SubscriptionStatus,
+  TenantStatus,
+} from '@/types/types';
 
 type StatusFilter = TenantStatus | 'all';
 type StructureFilter = SchoolType | 'all';
+type SubscriptionFilter = SubscriptionStatus | 'all';
+type OwnershipFilter = SchoolOwnershipType | 'all';
+
+function resolveOwnershipType(entry: SchoolDirectoryEntry): SchoolOwnershipType | null {
+  if (entry.ownership_type === 'public' || entry.ownership_type === 'private') {
+    return entry.ownership_type;
+  }
+  const approval = getSchoolApprovalByTenantId(entry.school_id);
+  if (approval?.ownership_type === 'public' || approval?.ownership_type === 'private') {
+    return approval.ownership_type;
+  }
+  return null;
+}
+
+function resolveSubscriptionStatus(entry: SchoolDirectoryEntry): SubscriptionStatus {
+  if (entry.subscription_status) return entry.subscription_status;
+  const approval = getSchoolApprovalByTenantId(entry.school_id);
+  if (entry.school_status === 'TRIAL') return 'TRIALING';
+  if (approval && approval.requested_status === 'TRIAL' && isApprovedOrActiveStatus(approval.status)) {
+    return 'TRIALING';
+  }
+  if (entry.school_status === 'ACTIVE') return 'ACTIVE';
+  return 'INCOMPLETE';
+}
+
+function resolveSchoolCode(entry: SchoolDirectoryEntry): string {
+  const direct = entry.school_code?.trim();
+  if (direct) return direct;
+  const approvalCode = getSchoolApprovalByTenantId(entry.school_id)?.school_code?.trim();
+  if (approvalCode) return approvalCode;
+  return generateSchoolCode(entry.school_name);
+}
 
 function MetricCard({
   label,
   value,
-  hint,
+  unit,
+  summary,
   icon: Icon,
 }: {
   label: string;
   value: string;
-  hint: string;
+  unit?: string;
+  summary: string;
   icon: typeof School;
 }) {
   return (
     <Card className="paper-surface">
-      <CardContent className="flex items-start justify-between gap-3 p-4">
-        <div className="min-w-0">
-          <p className="text-xs uppercase tracking-[0.16em] text-muted-foreground">{label}</p>
-          <p className="mt-1 text-xl font-semibold tabular-nums text-foreground">{value}</p>
-          <p className="mt-0.5 text-xs text-muted-foreground">{hint}</p>
+      <CardContent className="flex h-full flex-col justify-between gap-2.5 p-4">
+        <div className="flex items-center justify-between gap-2">
+          <p className="text-xs font-medium text-muted-foreground">{label}</p>
+          <Icon className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
         </div>
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-sm border border-border bg-muted/60 text-primary">
-          <Icon className="h-4 w-4" />
-        </span>
+        <div className="flex items-baseline gap-1.5">
+          <p className="text-2xl font-semibold tracking-tight tabular-nums text-foreground">
+            {value}
+          </p>
+          {unit ? (
+            <span className="text-xs font-normal tabular-nums text-muted-foreground">{unit}</span>
+          ) : null}
+        </div>
+        <p className="border-t border-border/60 pt-2 text-xs tabular-nums text-muted-foreground">
+          {summary}
+        </p>
       </CardContent>
     </Card>
   );
@@ -81,6 +140,8 @@ export default function SchoolsPage() {
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
+  const [subscriptionFilter, setSubscriptionFilter] = useState<SubscriptionFilter>('all');
+  const [ownershipFilter, setOwnershipFilter] = useState<OwnershipFilter>('all');
   const [structureFilter, setStructureFilter] = useState<StructureFilter>('all');
   const [sortAscending, setSortAscending] = useState(true);
 
@@ -126,9 +187,18 @@ export default function SchoolsPage() {
     const term = search.trim().toLowerCase();
     const matched = entries.filter((entry) => {
       if (statusFilter !== 'all' && entry.school_status !== statusFilter) return false;
+      if (
+        subscriptionFilter !== 'all' &&
+        resolveSubscriptionStatus(entry) !== subscriptionFilter
+      ) {
+        return false;
+      }
+      if (ownershipFilter !== 'all' && resolveOwnershipType(entry) !== ownershipFilter) {
+        return false;
+      }
       if (structureFilter !== 'all' && entry.structure !== structureFilter) return false;
       if (!term) return true;
-      return `${entry.school_name} ${entry.school_slug} ${entry.school_domain ?? ''}`
+      return `${entry.school_name} ${resolveSchoolCode(entry)} ${entry.school_slug} ${entry.school_domain ?? ''}`
         .toLowerCase()
         .includes(term);
     });
@@ -137,19 +207,62 @@ export default function SchoolsPage() {
         ? a.school_name.localeCompare(b.school_name)
         : b.school_name.localeCompare(a.school_name)
     );
-  }, [entries, search, sortAscending, statusFilter, structureFilter]);
+  }, [entries, ownershipFilter, search, sortAscending, statusFilter, structureFilter, subscriptionFilter]);
 
   const schoolsPagination = usePagination(filtered);
 
-  const totals = useMemo(
-    () => ({
-      schools: entries.length,
-      standalone: entries.filter((entry) => entry.structure === 'STANDALONE').length,
-      multi: entries.filter((entry) => entry.structure === 'MULTI_BRANCH').length,
-      activeBranches: entries.reduce((sum, entry) => sum + Number(entry.active_branch_count), 0),
-    }),
-    [entries]
-  );
+  const totals = useMemo(() => {
+    let activeSchools = 0;
+    let privateSchools = 0;
+    let publicSchools = 0;
+    let standalone = 0;
+    let multi = 0;
+    let activeBranches = 0;
+    let totalBranches = 0;
+    let students = 0;
+    let paidSubscriptions = 0;
+    let trialSubscriptions = 0;
+    let attentionSubscriptions = 0;
+
+    for (const entry of entries) {
+      if (entry.school_status === 'ACTIVE') activeSchools += 1;
+
+      const ownership = resolveOwnershipType(entry);
+      if (ownership === 'private') privateSchools += 1;
+      else if (ownership === 'public') publicSchools += 1;
+
+      if (entry.structure === 'MULTI_BRANCH') multi += 1;
+      else standalone += 1;
+
+      activeBranches += Number(entry.active_branch_count) || 0;
+      totalBranches += Number(entry.branch_count) || 0;
+      students += Number(entry.student_count) || 0;
+
+      const subStatus = resolveSubscriptionStatus(entry);
+      if (subStatus === 'ACTIVE') paidSubscriptions += 1;
+      else if (subStatus === 'TRIALING') trialSubscriptions += 1;
+      else attentionSubscriptions += 1;
+    }
+
+    const schools = entries.length;
+    const avgStudents = schools > 0 ? Math.round(students / schools) : 0;
+
+    return {
+      schools,
+      activeSchools,
+      privateSchools,
+      publicSchools,
+      standalone,
+      multi,
+      activeBranches,
+      totalBranches,
+      students,
+      avgStudents,
+      paidSubscriptions,
+      trialSubscriptions,
+      attentionSubscriptions,
+    };
+  }, [entries]);
 
   async function ensureTenantScope(schoolId: string) {
     if (tenant?.id !== schoolId) {
@@ -257,30 +370,42 @@ export default function SchoolsPage() {
         </Card>
       ) : (
         <>
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-4">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
             <MetricCard
               label="Schools"
-              value={String(totals.schools)}
-              hint="Onboarded institutions"
+              value={totals.schools.toLocaleString()}
+              unit={`${totals.activeSchools.toLocaleString()} active`}
+              summary={`${totals.privateSchools} private · ${totals.publicSchools} public`}
               icon={School}
             />
             <MetricCard
-              label="Standalone"
-              value={String(totals.standalone)}
-              hint="Single-campus schools"
+              label="Subscriptions"
+              value={totals.paidSubscriptions.toLocaleString()}
+              unit="paid"
+              summary={
+                totals.attentionSubscriptions > 0
+                  ? `${totals.trialSubscriptions} on trial · ${totals.attentionSubscriptions} need attention`
+                  : `${totals.trialSubscriptions} on trial · ${
+                      totals.schools > 0
+                        ? Math.round((totals.paidSubscriptions / totals.schools) * 100)
+                        : 0
+                    }% paid`
+              }
+              icon={CreditCard}
+            />
+            <MetricCard
+              label="Branches"
+              value={totals.activeBranches.toLocaleString()}
+              unit={`of ${totals.totalBranches.toLocaleString()} active`}
+              summary={`${totals.standalone} standalone · ${totals.multi} multi-branch`}
               icon={Building2}
             />
             <MetricCard
-              label="Multi-branch"
-              value={String(totals.multi)}
-              hint="School groups"
-              icon={Layers}
-            />
-            <MetricCard
-              label="Active branches"
-              value={String(totals.activeBranches)}
-              hint="Across the platform"
-              icon={Building2}
+              label="Students"
+              value={totals.students.toLocaleString()}
+              unit="enrolled"
+              summary={`Avg ${totals.avgStudents.toLocaleString()} per school`}
+              icon={Users}
             />
           </div>
 
@@ -314,6 +439,42 @@ export default function SchoolsPage() {
                     </SelectContent>
                   </Select>
                   <Select
+                    value={subscriptionFilter}
+                    onValueChange={(value) => setSubscriptionFilter(value as SubscriptionFilter)}
+                  >
+                    <SelectTrigger
+                      aria-label="Filter by subscription status"
+                      className="h-9 w-full px-3 md:w-44"
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">All subscriptions</SelectItem>
+                      <SelectItem value="TRIALING">Trial</SelectItem>
+                      <SelectItem value="ACTIVE">Active</SelectItem>
+                      <SelectItem value="PAST_DUE">Past Due</SelectItem>
+                      <SelectItem value="CANCELED">Canceled</SelectItem>
+                      <SelectItem value="UNPAID">Unpaid</SelectItem>
+                      <SelectItem value="INCOMPLETE">Incomplete</SelectItem>
+                    </SelectContent>
+                  </Select>
+                  <Select
+                    value={ownershipFilter}
+                    onValueChange={(value) => setOwnershipFilter(value as OwnershipFilter)}
+                  >
+                    <SelectTrigger
+                      aria-label="Filter by ownership"
+                      className="h-9 w-full px-3 md:w-40"
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">All ownership</SelectItem>
+                      <SelectItem value="private">Private</SelectItem>
+                      <SelectItem value="public">Public</SelectItem>
+                    </SelectContent>
+                  </Select>
+                  <Select
                     value={structureFilter}
                     onValueChange={(value) => setStructureFilter(value as StructureFilter)}
                   >
@@ -342,9 +503,9 @@ export default function SchoolsPage() {
               ) : (
                 <>
                   <div className="w-full max-w-full overflow-x-auto">
-                    <table className="w-full min-w-max text-sm">
+                    <table className="w-full min-w-max text-xs">
                       <thead>
-                        <tr className="border-b border-border text-left text-xs uppercase tracking-[0.16em] text-muted-foreground">
+                        <tr className="border-b border-border text-left text-[11px] uppercase tracking-[0.14em] text-muted-foreground">
                           <th className="whitespace-nowrap px-4 py-3 font-medium">
                             <button
                               type="button"
@@ -356,11 +517,12 @@ export default function SchoolsPage() {
                             </button>
                           </th>
                           <th className="whitespace-nowrap px-4 py-3 font-medium">Structure</th>
+                          <th className="whitespace-nowrap px-4 py-3 font-medium">Ownership</th>
                           <th className="whitespace-nowrap px-4 py-3 font-medium">Status</th>
+                          <th className="whitespace-nowrap px-4 py-3 font-medium">Subscription</th>
                           <th className="whitespace-nowrap px-4 py-3 font-medium">Branches</th>
-                          <th className="whitespace-nowrap px-4 py-3 font-medium">Admins</th>
                           <th className="whitespace-nowrap px-4 py-3 font-medium">Students</th>
-                          <th className="whitespace-nowrap px-4 py-3 font-medium">Onboarded</th>
+                          <th className="whitespace-nowrap px-4 py-3 font-medium">Join Date</th>
                           <th className="whitespace-nowrap px-4 py-3 text-right font-medium">Actions</th>
                         </tr>
                       </thead>
@@ -372,6 +534,13 @@ export default function SchoolsPage() {
                         const awaitingApproval = Boolean(
                           approval && !isApprovedOrActiveStatus(approval.status)
                         );
+                        const ownership = resolveOwnershipType(entry);
+                        const subStatus = resolveSubscriptionStatus(entry);
+                        const tierLabel = entry.subscription_tier
+                          ? SUBSCRIPTION_TIER_LABEL[entry.subscription_tier]
+                          : null;
+                        const trialEndsAt = entry.trial_ends_at ?? approval?.trial_ends_at ?? null;
+                        const schoolCode = resolveSchoolCode(entry);
                         return (
                           <tr
                             key={entry.school_id}
@@ -379,16 +548,15 @@ export default function SchoolsPage() {
                           >
                             <td className="whitespace-nowrap px-4 py-3">
                               <div className="flex items-center gap-3">
-                                <span className="seal-stamp h-8 w-8 text-[11px]">
+                                <span className="seal-stamp h-7 w-7 text-[10px]">
                                   {schoolInitials(entry.school_name)}
                                 </span>
                                 <div className="min-w-0">
                                   <p className="truncate font-medium text-foreground">
                                     {entry.school_name}
                                   </p>
-                                  <p className="truncate text-xs text-muted-foreground">
-                                    {entry.school_slug}
-                                    {entry.school_domain ? ` · ${entry.school_domain}` : ''}
+                                  <p className="truncate font-mono text-[11px] tabular-nums text-muted-foreground">
+                                    {schoolCode}
                                   </p>
                                 </div>
                               </div>
@@ -399,19 +567,55 @@ export default function SchoolsPage() {
                                   entry.structure === 'MULTI_BRANCH' ? 'Multi-branch' : 'Standalone'
                                 }
                                 tone={entry.structure === 'MULTI_BRANCH' ? 'ink' : 'neutral'}
+                                className="px-2 py-0.5 text-[11px]"
                               />
+                            </td>
+                            <td className="whitespace-nowrap px-4 py-3">
+                              {ownership ? (
+                                <StatusBadge
+                                  label={SCHOOL_OWNERSHIP_LABEL[ownership]}
+                                  tone={SCHOOL_OWNERSHIP_TONE[ownership] ?? 'neutral'}
+                                  className="px-2 py-0.5 text-[11px]"
+                                />
+                              ) : (
+                                <StatusBadge
+                                  label="Unspecified"
+                                  tone="neutral"
+                                  className="px-2 py-0.5 text-[11px]"
+                                />
+                              )}
                             </td>
                             <td className="whitespace-nowrap px-4 py-3">
                               <div className="flex flex-col items-start gap-1">
                                 <StatusBadge
                                   label={TENANT_STATUS_LABEL[entry.school_status]}
                                   tone={TENANT_STATUS_TONE[entry.school_status]}
+                                  className="px-2 py-0.5 text-[11px]"
                                 />
                                 {awaitingApproval && approval ? (
                                   <StatusBadge
                                     label={SCHOOL_APPROVAL_STATUS_LABEL[approval.status]}
                                     tone={SCHOOL_APPROVAL_STATUS_TONE[approval.status]}
+                                    className="px-2 py-0.5 text-[11px]"
                                   />
+                                ) : null}
+                              </div>
+                            </td>
+                            <td className="whitespace-nowrap px-4 py-3">
+                              <div className="flex flex-col items-start gap-0.5">
+                                <StatusBadge
+                                  label={SUBSCRIPTION_STATUS_LABEL[subStatus]}
+                                  tone={SUBSCRIPTION_STATUS_TONE[subStatus] ?? 'neutral'}
+                                  className="px-2 py-0.5 text-[11px]"
+                                />
+                                {subStatus === 'TRIALING' && trialEndsAt ? (
+                                  <span className="text-[11px] tabular-nums text-muted-foreground">
+                                    Ends {formatDate(trialEndsAt)}
+                                  </span>
+                                ) : tierLabel ? (
+                                  <span className="text-[11px] text-muted-foreground">
+                                    {tierLabel}
+                                  </span>
                                 ) : null}
                               </div>
                             </td>
@@ -420,12 +624,9 @@ export default function SchoolsPage() {
                               <span className="text-muted-foreground"> / {entry.branch_count}</span>
                             </td>
                             <td className="whitespace-nowrap px-4 py-3 tabular-nums text-foreground">
-                              {entry.admin_count}
-                            </td>
-                            <td className="whitespace-nowrap px-4 py-3 tabular-nums text-foreground">
                               {entry.student_count}
                             </td>
-                            <td className="whitespace-nowrap px-4 py-3 tabular-nums text-muted-foreground">
+                            <td className="whitespace-nowrap px-4 py-3 text-[11px] tabular-nums text-muted-foreground">
                               {formatDate(entry.onboarded_at)}
                             </td>
                             <td className="whitespace-nowrap px-4 py-3 text-right">

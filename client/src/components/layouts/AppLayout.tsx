@@ -1,4 +1,5 @@
 import { Outlet, useLocation } from 'react-router-dom';
+import { PageContainer } from '@/components/common/PageContainer';
 import { PendingApprovalBanner } from '@/components/common/PendingApprovalBanner';
 import { useAuth } from '@/contexts/AuthContext';
 import { useWorkspace } from '@/contexts/WorkspaceContext';
@@ -38,28 +39,27 @@ export function AppLayout() {
         <PendingApprovalBanner />
 
         {isAway ? (
-          <div className="flex items-center gap-2 border-b border-primary/20 bg-primary/5 px-4 py-1.5 text-xs text-foreground md:px-6 print:hidden">
-            <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-primary" />
-            <span className="min-w-0 truncate">
-              Viewing <span className="font-semibold">{tenant?.name}</span> — not your home school.
-            </span>
-            <button
-              type="button"
-              onClick={() => void switchSchool(null)}
-              className="ml-auto shrink-0 font-medium text-primary underline-offset-2 hover:underline"
-            >
-              Return home
-            </button>
+          <div className="border-b border-primary/20 bg-primary/5 px-3 py-1.5 text-xs text-foreground sm:px-4 md:px-5 print:hidden">
+            <PageContainer width="wide" className="flex items-center gap-2">
+              <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-primary" />
+              <span className="min-w-0 truncate">
+                Viewing <span className="font-semibold">{tenant?.name}</span> — not your home school.
+              </span>
+              <button
+                type="button"
+                onClick={() => void switchSchool(null)}
+                className="ml-auto shrink-0 font-medium text-primary underline-offset-2 hover:underline"
+              >
+                Return home
+              </button>
+            </PageContainer>
           </div>
         ) : null}
 
-        <main
-          className={`mx-auto w-full min-w-0 flex-1 px-4 py-6 md:px-8 md:py-8 ${
-            location.pathname.startsWith('/admin/demo-requests') ||
-            location.pathname.startsWith('/admin/school-approvals')
-              ? 'max-w-[1680px]'
-              : 'max-w-7xl'
-          }`}
+        <PageContainer
+          as="main"
+          width="wide"
+          className="min-w-0 flex-1 px-3 py-5 sm:px-4 md:px-5 md:py-6"
         >
           {permissions.length === 0 && !guardian ? (
             <NoAccessNotice />
@@ -68,7 +68,7 @@ export function AppLayout() {
               <Outlet />
             </div>
           )}
-        </main>
+        </PageContainer>
 
         <Footer />
       </div>

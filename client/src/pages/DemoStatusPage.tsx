@@ -17,6 +17,7 @@ import {
   Users,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { PageContainer } from '@/components/common/PageContainer';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -98,7 +99,7 @@ export default function DemoStatusPage() {
   return (
     <div className="min-h-dvh bg-page text-ink flex flex-col">
       {/* Header */}
-      <header className="border-b border-line bg-surface px-6 py-4 flex items-center justify-between sm:px-10 sticky top-0 z-20 backdrop-blur-md bg-surface/90">
+      <header className="border-b border-line bg-surface px-3 py-4 flex items-center justify-between sm:px-5 sticky top-0 z-20 backdrop-blur-md bg-surface/90">
         <Link to={user ? '/' : '/login'} className="flex items-center gap-2.5">
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-line bg-page text-forest">
             <BookOpen aria-hidden="true" className="h-4 w-4" strokeWidth={1.75} />
@@ -129,7 +130,7 @@ export default function DemoStatusPage() {
       </header>
 
       {/* Main Content */}
-      <main className="mx-auto max-w-6xl w-full px-6 py-10 sm:px-10 space-y-10 flex-1">
+      <PageContainer as="main" width="wide" className="px-3 py-8 sm:px-5 space-y-10 flex-1">
         {/* Hero Banner with Status Tracker */}
         <div className="relative overflow-hidden rounded-3xl border border-line bg-surface p-8 sm:p-10 shadow-xs">
           <div className="absolute -right-20 -top-20 h-64 w-64 rounded-full bg-mint-strong/20 blur-3xl pointer-events-none" />
@@ -548,10 +549,10 @@ export default function DemoStatusPage() {
             </Button>
           </div>
         </div>
-      </main>
+      </PageContainer>
 
       {/* Footer */}
-      <footer className="border-t border-line bg-surface px-6 py-6 text-center text-xs text-muted-foreground sm:px-10">
+      <footer className="border-t border-line bg-surface px-3 py-6 text-center text-xs text-muted-foreground sm:px-5">
         © {new Date().getFullYear()} <span translate="no">Darasa360°</span> · Comprehensive School Operations Operating System
       </footer>
     </div>

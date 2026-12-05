@@ -5,8 +5,10 @@ import type {
   InvoiceStatus,
   JournalSourceType,
   RelationshipType,
+  SchoolOwnershipType,
   StripePaymentOrderStatus,
   StudentStatus,
+  SubscriptionStatus,
   SubscriptionTier,
   TenantStatus,
 } from '@/types/types';
@@ -162,6 +164,15 @@ export const SUBSCRIPTION_TIER_LABEL: Record<SubscriptionTier, string> = {
   INSTITUTIONAL_ENTERPRISE: 'Institutional Enterprise',
 };
 
+export const SUBSCRIPTION_STATUS_LABEL: Record<SubscriptionStatus, string> = {
+  TRIALING: 'Trial',
+  ACTIVE: 'Active',
+  PAST_DUE: 'Past Due',
+  CANCELED: 'Canceled',
+  UNPAID: 'Unpaid',
+  INCOMPLETE: 'Incomplete',
+};
+
 export const STRIPE_ORDER_STATUS_LABEL: Record<StripePaymentOrderStatus, string> = {
   PENDING: 'Pending',
   PROCESSING: 'Processing',
@@ -188,6 +199,11 @@ export const TENANT_STATUS_LABEL: Record<TenantStatus, string> = {
   SUSPENDED: 'Suspended',
   TRIAL: 'Trial',
   ARCHIVED: 'Archived',
+};
+
+export const SCHOOL_OWNERSHIP_LABEL: Record<SchoolOwnershipType, string> = {
+  public: 'Public',
+  private: 'Private',
 };
 
 export const GRADING_TYPE_LABEL: Record<string, string> = {

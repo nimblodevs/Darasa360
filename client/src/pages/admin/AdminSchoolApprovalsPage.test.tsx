@@ -232,15 +232,11 @@ describe('AdminSchoolApprovalsPage & Approval Workflow', () => {
     expect(linkedDemo?.converted_at).toBeTruthy();
   }, 15000);
 
-  it('manages single-use invites and Day 3 / Day 7 reminders in the Invites tab', async () => {
-    const user = userEvent.setup({ delay: null });
+  it('links to the dedicated Registration Invites management page', () => {
     renderPage();
 
-    await user.click(screen.getByRole('tab', { name: /Registration Invites/i }));
-    expect(screen.getByText('INV-LAKEVIEW-2026')).toBeInTheDocument();
-
-    await user.click(screen.getByRole('button', { name: /Day 7 WhatsApp/i }));
-    expect(screen.getByText(/Day 7 \(WHATSAPP\)/i)).toBeInTheDocument();
+    const invitesLink = screen.getByRole('link', { name: /Registration invites/i });
+    expect(invitesLink).toHaveAttribute('href', '/admin/registration-invites');
   });
 
   it('enforces Pending-Approval Mode gate and renders PendingApprovalBanner & guard notices', () => {

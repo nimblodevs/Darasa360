@@ -665,12 +665,19 @@ export interface OnboardSchoolResult {
 }
 
 
+export type SchoolOwnershipType = 'public' | 'private';
+
 export interface SchoolDirectoryEntry {
   school_id: string;
   school_name: string;
+  school_code?: string | null;
   school_slug: string;
   school_domain: string | null;
   school_status: TenantStatus;
+  ownership_type?: SchoolOwnershipType | null;
+  subscription_status?: SubscriptionStatus | null;
+  subscription_tier?: SubscriptionTier | null;
+  trial_ends_at?: string | null;
   structure: SchoolType;
   onboarded_at: string;
   branch_count: number;
@@ -1180,6 +1187,7 @@ export interface SchoolApprovalRecord {
   school_slug: string;
   school_code: string;
   school_type: SchoolType;
+  ownership_type?: SchoolOwnershipType | null;
   requested_status: TenantStatus;
   branch_count: number;
   admin_name: string;

@@ -66,3 +66,17 @@ export const TENANT_STATUS_TONE: Record<string, BadgeTone> = {
   SUSPENDED: 'critical',
   ARCHIVED: 'neutral',
 };
+
+export const SUBSCRIPTION_STATUS_TONE: Record<string, BadgeTone> = {
+  TRIALING: 'caution',
+  ACTIVE: 'positive',
+  PAST_DUE: 'critical',
+  CANCELED: 'neutral',
+  UNPAID: 'critical',
+  INCOMPLETE: 'caution',
+};
+
+export const SCHOOL_OWNERSHIP_TONE: Record<string, BadgeTone> = {
+  public: 'positive',
+  private: 'ink',
+};

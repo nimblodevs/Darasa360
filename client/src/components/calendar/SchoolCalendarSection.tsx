@@ -328,6 +328,11 @@ export function SchoolCalendarSection({
     [terms, selectedDate]
   );
 
+  const selectedDayTermMarkers = useMemo(
+    () => termMarkersByDate.get(selectedDate) ?? [],
+    [selectedDate, termMarkersByDate]
+  );
+
   const termShortcuts = useMemo(() => {
     const currentYear = years.find((y) => y.is_current) ?? years[0];
     const pool = currentYear
@@ -338,18 +343,36 @@ export function SchoolCalendarSection({
       .slice(0, 4);
   }, [terms, years]);
 
-  const upcomingMonthEvents = useMemo(() => {
+  const monthAllTypeEvents = useMemo(() => {
     const monthPrefix = `${monthKey}-`;
-    return [...filteredEvents]
+    return [...events]
       .filter(
         (ev) =>
           ev.start_date.startsWith(monthPrefix) ||
           (ev.end_date && ev.end_date.startsWith(monthPrefix)) ||
           (ev.start_date <= `${monthKey}-01` && ev.end_date >= `${monthKey}-28`)
       )
-      .sort((a, b) => a.start_date.localeCompare(b.start_date))
-      .slice(0, 6);
-  }, [filteredEvents, monthKey]);
+      .sort((a, b) => a.start_date.localeCompare(b.start_date));
+  }, [events, monthKey]);
+
+  const monthTypeCounts = useMemo(() => {
+    const counts: Record<'ALL' | SchoolCalendarEventType, number> = {
+      ALL: monthAllTypeEvents.length,
+      EVENT: 0,
+      HOLIDAY: 0,
+      MID_TERM_BREAK: 0,
+      EXAM: 0,
+    };
+    for (const ev of monthAllTypeEvents) {
+      counts[ev.event_type] = (counts[ev.event_type] ?? 0) + 1;
+    }
+    return counts;
+  }, [monthAllTypeEvents]);
+
+  const monthEvents = useMemo(() => {
+    if (typeFilter === 'ALL') return monthAllTypeEvents;
+    return monthAllTypeEvents.filter((ev) => ev.event_type === typeFilter);
+  }, [monthAllTypeEvents, typeFilter]);
 
   const openCreateModal = (dateIso?: string) => {
     const targetDate = dateIso || selectedDate || todayIso;
@@ -549,24 +572,26 @@ export function SchoolCalendarSection({
         </div>
 
         {activeTab === 'schedule' ? (
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
             <div className="flex items-center gap-2">
               <Button
                 type="button"
                 variant="outline"
                 size="icon"
+                className="h-8 w-8"
                 aria-label="Previous month"
                 onClick={() => onMonthChange(shiftMonthKey(monthKey, -1))}
               >
                 <ChevronLeft className="h-4 w-4" />
               </Button>
-              <h3 className="min-w-[160px] text-center text-base font-semibold text-foreground">
+              <h3 className="min-w-[152px] text-center text-sm font-semibold tracking-tight text-foreground sm:text-base">
                 {formatMonthTitle(monthKey)}
               </h3>
               <Button
                 type="button"
                 variant="outline"
                 size="icon"
+                className="h-8 w-8"
                 aria-label="Next month"
                 onClick={() => onMonthChange(shiftMonthKey(monthKey, 1))}
               >
@@ -574,9 +599,9 @@ export function SchoolCalendarSection({
               </Button>
               <Button
                 type="button"
-                variant="ghost"
+                variant="outline"
                 size="sm"
-                className="whitespace-nowrap"
+                className="h-8 whitespace-nowrap px-2.5 text-xs"
                 onClick={() => {
                   onMonthChange(todayIso.slice(0, 7));
                   onSelectDate(todayIso);
@@ -593,14 +618,19 @@ export function SchoolCalendarSection({
             >
               {(
                 [
-                  { key: 'ALL', label: 'All' },
-                  { key: 'EVENT', label: 'Events' },
-                  { key: 'HOLIDAY', label: 'Holidays' },
-                  { key: 'MID_TERM_BREAK', label: 'Mid-term' },
-                  { key: 'EXAM', label: 'Exams' },
+                  { key: 'ALL', label: 'All', dotClass: null },
+                  { key: 'EVENT', label: 'Events', dotClass: EVENT_TYPE_META.EVENT.dotClass },
+                  { key: 'HOLIDAY', label: 'Holidays', dotClass: EVENT_TYPE_META.HOLIDAY.dotClass },
+                  {
+                    key: 'MID_TERM_BREAK',
+                    label: 'Mid-term',
+                    dotClass: EVENT_TYPE_META.MID_TERM_BREAK.dotClass,
+                  },
+                  { key: 'EXAM', label: 'Exams', dotClass: EVENT_TYPE_META.EXAM.dotClass },
                 ] as const
               ).map((item) => {
                 const active = typeFilter === item.key;
+                const count = monthTypeCounts[item.key];
                 return (
                   <button
                     key={item.key}
@@ -609,13 +639,19 @@ export function SchoolCalendarSection({
                     aria-selected={active}
                     onClick={() => setTypeFilter(item.key)}
                     className={cn(
-                      'whitespace-nowrap rounded-md px-2.5 py-1 text-xs font-medium transition-colors',
+                      'inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1 text-xs font-medium transition-colors',
                       active
                         ? 'bg-surface text-foreground shadow-xs'
                         : 'text-muted-foreground hover:text-foreground'
                     )}
                   >
-                    {item.label}
+                    {item.dotClass ? (
+                      <span className={cn('h-1.5 w-1.5 rounded-full', item.dotClass)} />
+                    ) : null}
+                    <span>{item.label}</span>
+                    <span className="text-[11px] tabular-nums text-muted-foreground">
+                      {count}
+                    </span>
                   </button>
                 );
               })}
@@ -689,263 +725,357 @@ export function SchoolCalendarSection({
       </CardHeader>
 
       {activeTab === 'schedule' ? (
-        <CardContent className="grid grid-cols-1 gap-6 p-5 lg:grid-cols-[minmax(0,1fr)_320px]">
+        <CardContent className="grid grid-cols-1 p-0 lg:grid-cols-[minmax(0,1fr)_360px] xl:grid-cols-[minmax(0,1fr)_390px]">
           {/* ------------------------------ monthly grid ------------------------------ */}
-          <div>
-            <div className="grid grid-cols-7 gap-1 pb-2 text-center text-xs font-semibold uppercase tracking-[0.12em] text-muted-foreground">
-              {WEEKDAY_LABELS.map((day) => (
-                <div key={day} className="py-1">
-                  {day}
-                </div>
-              ))}
-            </div>
-
-            <div role="grid" aria-label={formatMonthTitle(monthKey)} className="grid grid-cols-7 gap-1.5">
-              {cells.map((cell) => {
-                const dayEvents = eventsByDate.get(cell.iso) ?? [];
-                const termMarkers = termMarkersByDate.get(cell.iso) ?? [];
-                const isSelected = cell.iso === selectedDate;
-                const isToday = cell.iso === todayIso;
-
-                return (
+          <div className="p-3.5 sm:p-5">
+            <div className="overflow-hidden rounded-xl border border-border bg-border">
+              <div className="grid grid-cols-7 gap-px border-b border-border bg-border text-center text-[11px] font-medium text-muted-foreground">
+                {WEEKDAY_LABELS.map((day, idx) => (
                   <div
-                    key={cell.iso}
-                    role="gridcell"
-                    aria-selected={isSelected}
-                    onClick={() => onSelectDate(cell.iso)}
+                    key={day}
                     className={cn(
-                      'group flex min-h-[84px] cursor-pointer flex-col items-stretch justify-between rounded-lg border p-1.5 text-left transition-colors',
-                      cell.inCurrentMonth
-                        ? 'border-border/80 bg-surface hover:border-forest/50'
-                        : 'border-border/40 bg-soft/30 text-muted-foreground/70 hover:bg-soft/50',
-                      isSelected && 'border-forest ring-1 ring-forest bg-mint-soft/20'
+                      'py-2 tracking-wide',
+                      idx >= 5 ? 'bg-muted/60' : 'bg-muted/35'
                     )}
                   >
-                    <div className="flex items-center justify-between">
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onSelectDate(cell.iso);
-                        }}
-                        aria-label={`${formatDate(cell.iso)}${dayEvents.length ? `, ${dayEvents.length} events` : ''}`}
-                        aria-pressed={isSelected}
-                        className={cn(
-                          'inline-flex h-6 w-6 items-center justify-center rounded-md text-xs font-semibold tabular-nums focus-visible:ring-2 focus-visible:ring-forest focus-visible:outline-none',
-                          isToday
-                            ? 'bg-forest text-on-forest'
-                            : cell.inCurrentMonth
-                              ? 'text-foreground hover:bg-soft'
-                              : 'text-muted-foreground hover:bg-soft'
-                        )}
-                      >
-                        {cell.dayNumber}
-                      </button>
-                      {termMarkers.length > 0 ? (
-                        <span
-                          title={termMarkers.join(' · ')}
-                          className="h-1.5 w-1.5 rounded-full bg-forest"
-                        />
-                      ) : null}
-                    </div>
+                    {day}
+                  </div>
+                ))}
+              </div>
 
-                    <div className="mt-1 space-y-1">
-                      {termMarkers.slice(0, 1).map((marker) => (
-                        <div
-                          key={marker}
-                          className="truncate rounded px-1 py-0.5 text-[10px] font-medium bg-soft text-deep"
-                        >
-                          {marker}
-                        </div>
-                      ))}
-                      {dayEvents.slice(0, 2).map((ev) => {
-                        const meta = EVENT_TYPE_META[ev.event_type] ?? EVENT_TYPE_META.EVENT;
-                        return (
-                          <button
-                            key={ev.id}
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onSelectDate(cell.iso);
-                              setInspectedEvent(ev);
-                            }}
-                            className={cn(
-                              'block w-full truncate rounded px-1 py-0.5 text-left text-[10px] font-medium transition-opacity hover:opacity-85 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-forest',
-                              meta.chipClass
-                            )}
-                          >
-                            {ev.title}
-                          </button>
-                        );
-                      })}
-                      {dayEvents.length > 2 ? (
+              <div
+                role="grid"
+                aria-label={formatMonthTitle(monthKey)}
+                className="grid grid-cols-7 gap-px bg-border"
+              >
+                {cells.map((cell, cellIdx) => {
+                  const dayEvents = eventsByDate.get(cell.iso) ?? [];
+                  const termMarkers = termMarkersByDate.get(cell.iso) ?? [];
+                  const isSelected = cell.iso === selectedDate;
+                  const isToday = cell.iso === todayIso;
+                  const isWeekend = cellIdx % 7 >= 5;
+                  const maxVisibleEvents = termMarkers.length > 0 ? 1 : 2;
+                  const visibleEvents = dayEvents.slice(0, maxVisibleEvents);
+                  const hiddenCount = dayEvents.length - visibleEvents.length;
+
+                  return (
+                    <div
+                      key={cell.iso}
+                      role="gridcell"
+                      aria-selected={isSelected}
+                      onClick={() => onSelectDate(cell.iso)}
+                      className={cn(
+                        'group relative flex min-h-[100px] cursor-pointer flex-col justify-between p-1.5 text-left transition-colors sm:min-h-[112px] sm:p-2',
+                        cell.inCurrentMonth
+                          ? isWeekend
+                            ? 'bg-muted/20 hover:bg-mint-soft/15'
+                            : 'bg-surface hover:bg-mint-soft/15'
+                          : 'bg-muted/35 text-muted-foreground/60 hover:bg-muted/45',
+                        isSelected && 'z-10 bg-mint-soft/20 ring-2 ring-inset ring-forest'
+                      )}
+                    >
+                      <div className="flex items-center justify-between gap-1">
                         <button
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
                             onSelectDate(cell.iso);
-                            setDayModalDate(cell.iso);
                           }}
-                          className="px-1 text-left text-[10px] font-semibold text-forest tabular-nums hover:underline focus-visible:outline-none"
+                          aria-label={`${formatDate(cell.iso)}${dayEvents.length ? `, ${dayEvents.length} events` : ''}`}
+                          aria-pressed={isSelected}
+                          className={cn(
+                            'inline-flex h-6 min-w-6 items-center justify-center rounded-full px-1 text-xs font-semibold tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest',
+                            isToday
+                              ? 'bg-forest text-on-forest'
+                              : isSelected
+                                ? 'bg-forest/15 text-forest'
+                                : cell.inCurrentMonth
+                                  ? 'text-foreground hover:bg-soft'
+                                  : 'text-muted-foreground/75 hover:bg-soft'
+                          )}
                         >
-                          +{dayEvents.length - 2} more
+                          {cell.dayNumber}
                         </button>
-                      ) : null}
+
+                        <div className="flex items-center gap-1">
+                          {dayEvents.length > 0 ? (
+                            <span className="text-[10px] font-medium tabular-nums text-muted-foreground">
+                              {dayEvents.length}
+                            </span>
+                          ) : null}
+                          {canManage ? (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onSelectDate(cell.iso);
+                                openCreateModal(cell.iso);
+                              }}
+                              aria-label={`Add event on ${formatDate(cell.iso)}`}
+                              title={`Add event on ${formatDate(cell.iso)}`}
+                              className="inline-flex h-5 w-5 items-center justify-center rounded text-muted-foreground opacity-0 transition-opacity hover:bg-soft hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-forest group-hover:opacity-100"
+                            >
+                              <Plus className="h-3 w-3" />
+                            </button>
+                          ) : null}
+                        </div>
+                      </div>
+
+                      <div className="mt-1.5 space-y-1">
+                        {termMarkers.slice(0, 1).map((marker) => (
+                          <div
+                            key={marker}
+                            title={marker}
+                            className="flex items-center gap-1 truncate rounded bg-soft/90 px-1.5 py-0.5 text-[10px] font-medium text-deep"
+                          >
+                            <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-forest" />
+                            <span className="truncate">{marker}</span>
+                          </div>
+                        ))}
+                        {visibleEvents.map((ev) => {
+                          const meta = EVENT_TYPE_META[ev.event_type] ?? EVENT_TYPE_META.EVENT;
+                          return (
+                            <button
+                              key={ev.id}
+                              type="button"
+                              title={ev.location ? `${ev.title} (${ev.location})` : ev.title}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onSelectDate(cell.iso);
+                                setInspectedEvent(ev);
+                              }}
+                              className={cn(
+                                'flex w-full items-center gap-1.5 rounded px-1.5 py-0.5 text-left text-[11px] font-medium leading-tight transition-opacity hover:opacity-85 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-forest',
+                                meta.chipClass
+                              )}
+                            >
+                              <span className={cn('h-1.5 w-1.5 shrink-0 rounded-full', meta.dotClass)} />
+                              <span className="truncate">{ev.title}</span>
+                            </button>
+                          );
+                        })}
+                        {hiddenCount > 0 ? (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onSelectDate(cell.iso);
+                              setDayModalDate(cell.iso);
+                            }}
+                            className="px-1 text-left text-[11px] font-semibold tabular-nums text-forest hover:underline focus-visible:outline-none"
+                          >
+                            +{hiddenCount} more
+                          </button>
+                        ) : null}
+                      </div>
                     </div>
-                  </div>
-                );
-              })}
+                  );
+                })}
+              </div>
             </div>
           </div>
 
           {/* ----------------------------- day agenda panel ----------------------------- */}
-          <aside className="flex flex-col gap-4 rounded-xl border border-border/80 bg-soft/35 p-4">
-            <div className="flex items-start justify-between gap-2 border-b border-border/70 pb-3">
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">
-                  Selected day
-                </p>
-                <h4 className="mt-0.5 text-base font-semibold text-foreground tabular-nums">
-                  {formatDate(selectedDate)}
-                </h4>
-                <p className="mt-0.5 text-xs text-muted-foreground">
-                  {selectedDayTerm ? `Within ${selectedDayTerm.name}` : 'Outside active teaching term'}
-                </p>
-              </div>
-              <div className="flex shrink-0 items-center gap-1">
-                {selectedDayEvents.length > 0 ? (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    className="h-8 w-8"
-                    aria-label="Expand day schedule"
-                    onClick={() => setDayModalDate(selectedDate)}
-                  >
-                    <Expand className="h-3.5 w-3.5" />
-                  </Button>
-                ) : null}
-                {canManage ? (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    className="shrink-0 whitespace-nowrap"
-                    onClick={() => openCreateModal(selectedDate)}
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                    Add
-                  </Button>
-                ) : null}
-              </div>
-            </div>
-
-            <div className="space-y-2.5">
-              {selectedDayEvents.length === 0 ? (
-                <div className="rounded-lg border border-dashed border-border bg-surface/60 p-4 text-center">
-                  <CalendarDays className="mx-auto h-5 w-5 text-muted-foreground" />
-                  <p className="mt-1.5 text-sm font-medium text-foreground">No events scheduled</p>
+          <aside className="flex flex-col border-t border-border/80 bg-soft/20 lg:border-l lg:border-t-0">
+            <div className="border-b border-border/70 p-4 sm:p-5">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+                    <span>Selected date</span>
+                    <span aria-hidden="true">·</span>
+                    <span className="tabular-nums">
+                      {selectedDayEvents.length === 0
+                        ? 'Free'
+                        : `${selectedDayEvents.length} ${selectedDayEvents.length === 1 ? 'item' : 'items'}`}
+                    </span>
+                  </div>
+                  <h4 className="mt-1 text-base font-semibold tracking-tight tabular-nums text-foreground">
+                    {formatDate(selectedDate)}
+                  </h4>
                   <p className="mt-0.5 text-xs text-muted-foreground">
-                    Select another date or schedule a school event, holiday, or exam.
+                    {selectedDayTerm
+                      ? `Within ${selectedDayTerm.name}`
+                      : 'Outside active teaching term'}
+                    {selectedDayTermMarkers.length > 0
+                      ? ` · ${selectedDayTermMarkers.join(' · ')}`
+                      : ''}
                   </p>
                 </div>
-              ) : (
-                selectedDayEvents.map((ev) => {
-                  const meta = EVENT_TYPE_META[ev.event_type] ?? EVENT_TYPE_META.EVENT;
-                  return (
-                    <div
-                      key={ev.id}
-                      className="space-y-2 rounded-lg border border-border bg-surface p-3"
+
+                <div className="flex shrink-0 items-center gap-1">
+                  {selectedDayEvents.length > 0 ? (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="h-8 w-8"
+                      aria-label="Expand day schedule"
+                      title="Expand day schedule"
+                      onClick={() => setDayModalDate(selectedDate)}
                     >
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <span
-                            className={cn(
-                              'inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium',
-                              meta.badgeClass
-                            )}
-                          >
-                            <span className={cn('h-1.5 w-1.5 rounded-full', meta.dotClass)} />
-                            {meta.shortLabel}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => setInspectedEvent(ev)}
-                            className="mt-1 block text-left text-sm font-semibold text-foreground transition-colors hover:text-forest"
-                          >
-                            {ev.title}
-                          </button>
-                        </div>
-                        {canManage ? (
-                          <div className="flex shrink-0 items-center gap-1">
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon"
-                              className="h-7 w-7"
-                              aria-label={`Edit ${ev.title}`}
-                              onClick={() => openEditModal(ev)}
-                            >
-                              <Pencil className="h-3.5 w-3.5" />
-                            </Button>
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon"
-                              className="h-7 w-7 text-destructive hover:text-destructive"
-                              aria-label={`Delete ${ev.title}`}
-                              onClick={() => setDeleteTarget(ev)}
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </Button>
+                      <Expand className="h-3.5 w-3.5" />
+                    </Button>
+                  ) : null}
+                  {canManage ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="h-8 shrink-0 whitespace-nowrap px-2.5 text-xs"
+                      onClick={() => openCreateModal(selectedDate)}
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      Add
+                    </Button>
+                  ) : null}
+                </div>
+              </div>
+
+              <div className="mt-3.5">
+                {selectedDayEvents.length === 0 ? (
+                  <div className="rounded-lg border border-dashed border-border/80 bg-surface/70 px-4 py-5 text-center">
+                    <CalendarDays className="mx-auto h-5 w-5 text-muted-foreground/70" />
+                    <p className="mt-2 text-xs font-medium text-foreground">No events scheduled</p>
+                    <p className="mt-0.5 text-xs text-muted-foreground">
+                      Select another day or schedule a school event, holiday, or exam.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="divide-y divide-border/70 overflow-hidden rounded-lg border border-border/80 bg-surface">
+                    {selectedDayEvents.map((ev) => {
+                      const meta = EVENT_TYPE_META[ev.event_type] ?? EVENT_TYPE_META.EVENT;
+                      const dayCount = getInclusiveDayCount(ev.start_date, ev.end_date);
+                      return (
+                        <div key={ev.id} className="space-y-1.5 p-3">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-medium text-muted-foreground">
+                                <span className={cn('h-1.5 w-1.5 rounded-full', meta.dotClass)} />
+                                <span>{meta.shortLabel}</span>
+                                {dayCount && dayCount > 1 ? (
+                                  <>
+                                    <span aria-hidden="true">·</span>
+                                    <span className="tabular-nums">{dayCount} days</span>
+                                  </>
+                                ) : null}
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => setInspectedEvent(ev)}
+                                className="mt-0.5 block w-full text-left text-sm font-semibold leading-snug text-foreground transition-colors hover:text-forest"
+                              >
+                                {ev.title}
+                              </button>
+                            </div>
+                            {canManage ? (
+                              <div className="flex shrink-0 items-center gap-0.5">
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon"
+                                  className="h-7 w-7 text-muted-foreground hover:text-foreground"
+                                  aria-label={`Edit ${ev.title}`}
+                                  onClick={() => openEditModal(ev)}
+                                >
+                                  <Pencil className="h-3.5 w-3.5" />
+                                </Button>
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon"
+                                  className="h-7 w-7 text-muted-foreground hover:text-destructive"
+                                  aria-label={`Delete ${ev.title}`}
+                                  onClick={() => setDeleteTarget(ev)}
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </Button>
+                              </div>
+                            ) : null}
                           </div>
-                        ) : null}
-                      </div>
-                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-                        <span className="inline-flex items-center gap-1 tabular-nums">
-                          <Clock className="h-3 w-3" />
-                          {ev.start_date === ev.end_date || !ev.end_date
-                            ? formatDate(ev.start_date)
-                            : `${formatDate(ev.start_date)} — ${formatDate(ev.end_date)}`}
-                        </span>
-                        {ev.location ? (
-                          <span className="inline-flex items-center gap-1">
-                            <MapPin className="h-3 w-3" />
-                            {ev.location}
-                          </span>
-                        ) : null}
-                      </div>
-                      {ev.description ? (
-                        <p className="text-xs leading-5 text-muted-foreground">{ev.description}</p>
-                      ) : null}
-                    </div>
-                  );
-                })
-              )}
+
+                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                            <span className="inline-flex items-center gap-1 tabular-nums">
+                              <Clock className="h-3 w-3 shrink-0" />
+                              {ev.start_date === ev.end_date || !ev.end_date
+                                ? formatDate(ev.start_date)
+                                : `${formatDate(ev.start_date)} — ${formatDate(ev.end_date)}`}
+                            </span>
+                            {ev.location ? (
+                              <span className="inline-flex items-center gap-1">
+                                <MapPin className="h-3 w-3 shrink-0" />
+                                {ev.location}
+                              </span>
+                            ) : null}
+                          </div>
+                          {ev.description ? (
+                            <p className="line-clamp-2 text-xs leading-relaxed text-muted-foreground">
+                              {ev.description}
+                            </p>
+                          ) : null}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
             </div>
 
-            <div className="border-t border-border/70 pt-3">
-              <p className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">
-                This month ({upcomingMonthEvents.length})
-              </p>
-              {upcomingMonthEvents.length === 0 ? (
-                <p className="mt-2 text-xs text-muted-foreground">No events recorded for this month.</p>
+            <div className="flex flex-1 flex-col p-4 sm:p-5">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-medium text-muted-foreground">
+                  {formatMonthTitle(monthKey)} schedule
+                </p>
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-medium tabular-nums text-muted-foreground">
+                    {monthEvents.length}
+                  </span>
+                  {events.length > 0 ? (
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('events')}
+                      className="text-xs font-medium text-forest hover:underline"
+                    >
+                      View all
+                    </button>
+                  ) : null}
+                </div>
+              </div>
+
+              {monthEvents.length === 0 ? (
+                <p className="mt-3 text-xs text-muted-foreground">
+                  No events recorded for this month.
+                </p>
               ) : (
-                <ul className="mt-2 space-y-1.5">
-                  {upcomingMonthEvents.map((ev) => {
+                <ul className="mt-2.5 max-h-[300px] divide-y divide-border/60 overflow-y-auto rounded-lg border border-border/80 bg-surface">
+                  {monthEvents.map((ev) => {
                     const meta = EVENT_TYPE_META[ev.event_type] ?? EVENT_TYPE_META.EVENT;
+                    const coversSelected =
+                      ev.start_date <= selectedDate && (ev.end_date || ev.start_date) >= selectedDate;
                     return (
                       <li key={ev.id}>
                         <button
                           type="button"
                           onClick={() => onSelectDate(ev.start_date)}
-                          className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-xs transition-colors hover:bg-surface"
+                          className={cn(
+                            'flex w-full items-center justify-between gap-3 px-3 py-2.5 text-left transition-colors',
+                            coversSelected
+                              ? 'bg-mint-soft/30 text-foreground'
+                              : 'hover:bg-soft/60'
+                          )}
                         >
-                          <span className="flex min-w-0 items-center gap-2">
+                          <span className="flex min-w-0 items-center gap-2.5">
                             <span className={cn('h-2 w-2 shrink-0 rounded-full', meta.dotClass)} />
-                            <span className="truncate font-medium text-foreground">{ev.title}</span>
+                            <span className="min-w-0">
+                              <span className="block truncate text-xs font-medium text-foreground">
+                                {ev.title}
+                              </span>
+                              <span className="block truncate text-[11px] text-muted-foreground">
+                                {meta.shortLabel}
+                                {ev.location ? ` · ${ev.location}` : ''}
+                              </span>
+                            </span>
                           </span>
-                          <span className="shrink-0 text-muted-foreground tabular-nums">
+                          <span className="shrink-0 text-[11px] font-medium tabular-nums text-muted-foreground">
                             {formatShortTermDate(ev.start_date)}
                           </span>
                         </button>
