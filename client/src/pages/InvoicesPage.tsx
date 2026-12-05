@@ -843,14 +843,7 @@ export default function InvoicesPage() {
               rows={filteredInvoices}
               disabled={loading}
             />
-            <Button
-              size="sm"
-              onClick={() => void openCreateTab()}
-              className="whitespace-nowrap bg-forest text-on-forest hover:bg-forest-dark"
-            >
-              <Plus className="h-4 w-4" />
-              New invoice
-            </Button>
+
           </>
         }
         subNav={
@@ -870,21 +863,7 @@ export default function InvoicesPage() {
               <Receipt className="h-3.5 w-3.5" />
               <span>Invoices ledger ({totals.liveCount})</span>
             </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={primaryTab === 'new'}
-              onClick={() => void openCreateTab()}
-              className={cn(
-                'inline-flex h-8 shrink-0 items-center gap-2 whitespace-nowrap rounded-md px-3 text-xs font-medium transition-colors',
-                primaryTab === 'new'
-                  ? 'bg-foreground font-semibold text-background'
-                  : 'text-muted-foreground hover:bg-soft hover:text-foreground'
-              )}
-            >
-              <Plus className="h-3.5 w-3.5" />
-              <span>New invoice</span>
-            </button>
+
             {readyToBillPlans.length > 0 && canUseFinancePlans ? (
               <button
                 type="button"

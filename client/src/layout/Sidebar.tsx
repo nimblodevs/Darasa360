@@ -13,6 +13,7 @@ import {
   KeyRound,
   Landmark,
   LayoutDashboard,
+  Link2,
   Mail,
   MessageSquareText,
   Receipt,
@@ -26,6 +27,7 @@ import {
   User,
   Users,
   Wallet,
+  Plus,
 } from 'lucide-react';
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
 import { useWorkspace } from '@/contexts/WorkspaceContext';
@@ -132,6 +134,24 @@ const NAV_GROUPS: NavGroup[] = [
         to: '/finance/fees',
         anyModule: ['finance', 'invoices'],
         icon: FileSpreadsheet,
+      },
+      {
+        label: 'Setup Fee Plan',
+        to: '/finance/fees/setup',
+        anyModule: ['finance', 'invoices'],
+        icon: Plus,
+      },
+      {
+        label: 'Student Balances',
+        to: '/finance/fees/balances',
+        anyModule: ['finance', 'invoices'],
+        icon: Users,
+      },
+      {
+        label: 'Class Links',
+        to: '/finance/fees/links',
+        anyModule: ['finance', 'invoices'],
+        icon: Link2,
       },
       { label: 'Invoices', to: '/invoices', module: 'invoices', icon: Receipt },
       { label: 'Fee Payments', to: '/finance/payments', module: 'finance', icon: Wallet },

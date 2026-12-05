@@ -491,67 +491,10 @@ export default function FeePaymentsPage() {
               rows={filteredPayments}
               disabled={loading}
             />
-            <Button
-              type="button"
-              size="sm"
-              onClick={openRecordTab}
-              disabled={loading || payableInvoices.length === 0 || paymentsBlocked}
-              className="whitespace-nowrap bg-forest text-on-forest hover:bg-forest-dark"
-            >
-              <Plus className="h-4 w-4" />
-              Record payment
-            </Button>
+
           </>
         }
-        subNav={
-          <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Fee payments sections">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={primaryTab === 'register'}
-              onClick={() => setPrimaryTab('register')}
-              className={cn(
-                'inline-flex h-8 shrink-0 items-center gap-2 whitespace-nowrap rounded-md px-3 text-xs font-medium transition-colors',
-                primaryTab === 'register'
-                  ? 'bg-foreground font-semibold text-background'
-                  : 'text-muted-foreground hover:bg-soft hover:text-foreground'
-              )}
-            >
-              <Wallet className="h-3.5 w-3.5" />
-              <span>Receipt register ({scopedPayments.length})</span>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={primaryTab === 'record'}
-              onClick={openRecordTab}
-              className={cn(
-                'inline-flex h-8 shrink-0 items-center gap-2 whitespace-nowrap rounded-md px-3 text-xs font-medium transition-colors',
-                primaryTab === 'record'
-                  ? 'bg-foreground font-semibold text-background'
-                  : 'text-muted-foreground hover:bg-soft hover:text-foreground'
-              )}
-            >
-              <Plus className="h-3.5 w-3.5" />
-              <span>Record payment</span>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={primaryTab === 'jenga'}
-              onClick={() => openJengaTab('')}
-              className={cn(
-                'inline-flex h-8 shrink-0 items-center gap-2 whitespace-nowrap rounded-md px-3 text-xs font-medium transition-colors',
-                primaryTab === 'jenga'
-                  ? 'bg-foreground font-semibold text-background'
-                  : 'text-muted-foreground hover:bg-soft hover:text-foreground'
-              )}
-            >
-              <FileSearch className="h-3.5 w-3.5" />
-              <span>Verify Jenga</span>
-            </button>
-          </div>
-        }
+
       />
 
       <PendingApprovalGuardNotice action="COLLECT_PAYMENTS" />

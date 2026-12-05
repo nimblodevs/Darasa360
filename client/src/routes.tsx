@@ -29,6 +29,9 @@ import GeneralLedgerPage from './pages/GeneralLedgerPage';
 import ChartOfAccountsPage from './pages/ChartOfAccountsPage';
 import FinanceSetupPage from './pages/FinanceSetupPage';
 import FeePlansPage from './pages/FeePlansPage';
+import FeeSetupPage from './pages/FeeSetupPage';
+import FeeBalancesPage from './pages/FeeBalancesPage';
+import FeeLinksPage from './pages/FeeLinksPage';
 import AuditLogsPage from './pages/AuditLogsPage';
 import ActivitiesPage from './pages/ActivitiesPage';
 import ActivityMembersPage from './pages/ActivityMembersPage';
@@ -119,6 +122,9 @@ export const routes: RouteConfig[] = [
   { name: 'General Ledger', path: '/finance/ledger', element: <GeneralLedgerPage /> },
   { name: 'Chart of Accounts', path: '/finance/accounts', element: <ChartOfAccountsPage /> },
   { name: 'Fee Plans', path: '/finance/fees', element: <FeePlansPage /> },
+  { name: 'Setup Fee Plan', path: '/finance/fees/setup', element: <FeeSetupPage /> },
+  { name: 'Student Balances', path: '/finance/fees/balances', element: <FeeBalancesPage /> },
+  { name: 'Class Links', path: '/finance/fees/links', element: <FeeLinksPage /> },
   { name: 'Finance Setup', path: '/finance/setup', element: <FinanceSetupPage /> },
   { name: 'My Profile', path: '/profile', element: <GuardianProfilePage /> },
   { name: 'My Children', path: '/profile/children', element: <GuardianChildrenPage /> },
