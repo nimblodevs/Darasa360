@@ -79,14 +79,16 @@ import LibraryReportsPage from './pages/library/LibraryReportsPage';
 import TransportSettingsPage from './pages/transport/TransportSettingsPage';
 import TransportTripsPage from './pages/transport/TransportTripsPage';
 import TripManifestRunnerPage from './pages/transport/TripManifestRunnerPage';
-import DriverMyTripsPage from './pages/transport/DriverMyTripsPage';
-import TransportChangeRequestsPage from './pages/transport/TransportChangeRequestsPage';
 import TransportEnrolmentsPage from './pages/transport/TransportEnrolmentsPage';
 import TransportRoutesPage from './pages/transport/TransportRoutesPage';
 import TransportVehiclesPage from './pages/transport/TransportVehiclesPage';
-import TransportCrewPage from './pages/transport/TransportCrewPage';
-import TransportIncidentsPage from './pages/transport/TransportIncidentsPage';
 import TransportReportsPage from './pages/transport/TransportReportsPage';
+import VisitorsGateLogPage from './pages/visitors/VisitorsGateLogPage';
+import VisitorsExpectedPage from './pages/visitors/VisitorsExpectedPage';
+import VisitorsPassoutsPage from './pages/visitors/VisitorsPassoutsPage';
+import VisitorsSecurityPage from './pages/visitors/VisitorsSecurityPage';
+import VisitorsReportsPage from './pages/visitors/VisitorsReportsPage';
+import VisitorsSettingsPage from './pages/visitors/VisitorsSettingsPage';
 
 export interface RouteConfig {
   name: string;
@@ -224,15 +226,17 @@ export const routes: RouteConfig[] = [
   { name: 'Bulk SMS Settings', path: '/communications/sms/settings', element: <BulkSmsSettingsPage /> },
   { name: 'SMS Messages', path: '/communications/messages', element: <SmsMessagesPage /> },
   { name: 'Transport Settings', path: '/transport/settings', element: <TransportSettingsPage /> },
-  { name: 'Live Trips & Dispatch', path: '/transport/trips', element: <TransportTripsPage /> },
+  { name: 'Live Trips & Boarding', path: '/transport/trips', element: <TransportTripsPage /> },
   { name: 'Trip Manifest Runner', path: '/transport/trips/:id', element: <TripManifestRunnerPage /> },
-  { name: 'Driver My Trips', path: '/transport/driver/my-trips', element: <DriverMyTripsPage /> },
-  { name: 'Transport Change Requests', path: '/transport/change-requests', element: <TransportChangeRequestsPage /> },
   { name: 'Student Enrolments', path: '/transport/enrolments', element: <TransportEnrolmentsPage /> },
   { name: 'Routes & Stops', path: '/transport/routes', element: <TransportRoutesPage /> },
-  { name: 'Vehicles & Fleet Logs', path: '/transport/vehicles', element: <TransportVehiclesPage /> },
-  { name: 'Drivers & Attendants', path: '/transport/crew', element: <TransportCrewPage /> },
-  { name: 'Incidents & Safety Logs', path: '/transport/incidents', element: <TransportIncidentsPage /> },
+  { name: 'School Fleet', path: '/transport/vehicles', element: <TransportVehiclesPage /> },
   { name: 'Transport Reports', path: '/reports/transport', element: <TransportReportsPage /> },
+  { name: 'Visitor Gate Log', path: '/visitors', element: <VisitorsGateLogPage /> },
+  { name: 'Expected Visits', path: '/visitors/expected', element: <VisitorsExpectedPage /> },
+  { name: 'Student Passouts', path: '/visitors/passouts', element: <VisitorsPassoutsPage /> },
+  { name: 'Safeguarding Watchlist', path: '/visitors/security', element: <VisitorsSecurityPage /> },
+  { name: 'Gate Reports', path: '/visitors/reports', element: <VisitorsReportsPage /> },
+  { name: 'Gate Settings', path: '/visitors/settings', element: <VisitorsSettingsPage /> },
   { name: 'Audit Logs', path: '/audit-logs', element: <AuditLogsPage /> },
 ];

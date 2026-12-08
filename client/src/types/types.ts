@@ -26,6 +26,7 @@ export type ModuleKey =
   | 'communications'
   | 'boarding'
   | 'transport'
+  | 'visitors'
   | 'audit';
 
 export type PermissionAction = 'view' | 'add' | 'edit' | 'delete';
@@ -2704,8 +2705,10 @@ export type EnrolmentStatus = 'ACTIVE' | 'WAITING_LIST' | 'SUSPENDED' | 'ENDED';
 export interface TransportEnrolment {
   id: string;
   tenant_id: string;
+  branch_id?: string | null;
   studentId: string;
   studentName?: string;
+  admissionNumber?: string;
   routeId: string;
   routeName?: string;
   stopId: string;
@@ -2791,6 +2794,8 @@ export interface TransportChangeRequest {
   type: ChangeRequestType;
   currentDetails: string;
   requestedDetails: string;
+  targetRouteId?: string | null;
+  targetStopId?: string | null;
   reason: string;
   status: ChangeRequestStatus;
   reviewedById: string | null;
@@ -2832,4 +2837,120 @@ export interface TransportReportData {
   totalFuelCostKes: number;
   totalMaintenanceCostKes: number;
   openIncidentsCount: number;
+}
+
+// Visitors Management & Gate Safeguarding Module
+export type VisitorCategory =
+  | 'PARENT'
+  | 'CONTRACTOR'
+  | 'OFFICIAL'
+  | 'PROSPECTIVE'
+  | 'DELIVERY'
+  | 'GUEST';
+
+export type VisitorLogStatus = 'CHECKED_IN' | 'CHECKED_OUT' | 'FLAGGED';
+export type VisitorPreregStatus = 'SCHEDULED' | 'CHECKED_IN' | 'CANCELLED' | 'NO_SHOW';
+export type WatchlistAlertLevel = 'ESCORT_REQUIRED' | 'RESTRICTED' | 'BANNED';
+
+export interface VisitorSettings {
+  tenant_id: string;
+  isEnabled: boolean;
+  requireIdVerification: boolean;
+  requireHostApproval: boolean;
+  overstayThresholdMinutes: number;
+  badgePrefix: string;
+  gateNames: string[];
+  updated_at: string;
+}
+
+export interface VisitorLog {
+  id: string;
+  tenant_id: string;
+  branch_id: string | null;
+  preregistrationId: string | null;
+  badgeNumber: string;
+  fullName: string;
+  phone: string;
+  idNumber: string;
+  category: VisitorCategory;
+  company: string | null;
+  vehicleReg: string | null;
+  hostStaffId: string | null;
+  hostName: string;
+  studentId: string | null;
+  studentName: string | null;
+  purpose: string;
+  gateName: string;
+  checkInAt: string;
+  checkOutAt: string | null;
+  expectedDurationMinutes: number;
+  status: VisitorLogStatus;
+  watchlistFlagged: boolean;
+  categoryDetails?: Record<string, string> | null;
+  notes: string | null;
+  recordedByName: string | null;
+}
+
+export interface VisitorPreregistration {
+  id: string;
+  tenant_id: string;
+  branch_id: string | null;
+  fullName: string;
+  phone: string;
+  idNumber: string | null;
+  category: VisitorCategory;
+  company: string | null;
+  hostStaffId: string | null;
+  hostName: string;
+  studentId: string | null;
+  studentName: string | null;
+  purpose: string;
+  expectedDate: string;
+  expectedTime: string;
+  gateName: string;
+  status: VisitorPreregStatus;
+  notes: string | null;
+  created_at: string;
+}
+
+export interface VisitorWatchlistEntry {
+  id: string;
+  tenant_id: string;
+  branch_id: string | null;
+  fullName: string;
+  idNumber: string | null;
+  phone: string | null;
+  alertLevel: WatchlistAlertLevel;
+  reason: string;
+  instructions: string | null;
+  isActive: boolean;
+  created_at: string;
+}
+
+export type PassoutType = 'EARLY_PICKUP' | 'MEDICAL' | 'WEEKEND_EXEAT' | 'OFFICIAL_TRIP' | 'OTHER';
+export type PassoutStatus = 'PENDING_PICKUP' | 'RELEASED' | 'RETURNED' | 'CANCELLED';
+
+export interface StudentPassout {
+  id: string;
+  tenant_id: string;
+  branch_id: string | null;
+  passoutCode: string;
+  studentId: string | null;
+  studentName: string;
+  admissionNumber: string;
+  passoutType: PassoutType;
+  reason: string;
+  collectorName: string;
+  collectorIdNumber: string;
+  collectorPhone: string;
+  relationship: string;
+  approvedByName: string;
+  gateName: string;
+  status: PassoutStatus;
+  releasedAt: string | null;
+  expectedReturnAt: string | null;
+  returnedAt: string | null;
+  watchlistFlagged: boolean;
+  notes: string | null;
+  created_at: string;
 }

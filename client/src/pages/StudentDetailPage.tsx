@@ -52,6 +52,7 @@ import {
 } from '@/lib/format';
 import { PAR_ERROR_COPY } from '@/lib/par-errors';
 import { useWorkspace } from '@/contexts/WorkspaceContext';
+import { StudentTransportSection } from '@/components/transport/StudentTransportSection';
 import type {
   AcademicYear,
   Branch,
@@ -104,7 +105,8 @@ function Field({ label, value }: { label: string; value: string }) {
 
 export default function StudentDetailPage() {
   const { id } = useParams<{ id: string }>();
-  const { tenant, branchName, canPar } = useWorkspace();
+  const { tenant, branchName, can, canPar, canManageTenantModule, isAdmin, isPlatformAdmin } =
+    useWorkspace();
 
   const [student, setStudent] = useState<Student | null>(null);
   const [guardiansInfo, setGuardiansInfo] = useState<StudentGuardiansResponse | null>(null);
@@ -626,6 +628,15 @@ export default function StudentDetailPage() {
             )}
           </CardContent>
         </Card>
+      ) : null}
+
+      {can('transport') && tenant ? (
+        <StudentTransportSection
+          studentId={student.id}
+          studentName={fullName}
+          tenantId={tenant.id}
+          canManage={canManageTenantModule('transport') || isAdmin || isPlatformAdmin}
+        />
       ) : null}
 
       <Card>

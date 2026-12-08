@@ -6,6 +6,7 @@ import { EmptyState, LoadingBlock } from '@/components/common/EmptyState';
 import { INVOICE_STATUS_TONE, StatusBadge, STUDENT_STATUS_TONE } from '@/components/common/StatusBadge';
 import { TablePagination } from '@/components/common/TablePagination';
 import { StripeCheckoutDialog } from '@/components/payments/StripeCheckoutDialog';
+import { GuardianChildTransportCard } from '@/components/transport/GuardianChildTransportCard';
 import { usePagination } from '@/hooks/use-pagination';
 import { WalletAccessDenied } from '@/components/wallets/WalletAccessDenied';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -289,6 +290,22 @@ export default function GuardianChildDetailPage() {
             </p>
           </CardContent>
         </Card>
+      ) : null}
+
+      {tenant ? (
+        <GuardianChildTransportCard
+          studentId={student.id}
+          studentName={fullName}
+          tenantId={tenant.id}
+          guardianId={guardian?.id || profile?.id || 'guardian'}
+          guardianName={
+            guardian
+              ? `${guardian.first_name} ${guardian.last_name}`.trim()
+              : profile
+              ? `${profile.first_name} ${profile.last_name}`.trim()
+              : 'Parent / Guardian'
+          }
+        />
       ) : null}
 
       {link.can_view_finance ? (

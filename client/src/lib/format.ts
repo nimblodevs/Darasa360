@@ -235,6 +235,8 @@ export const MODULE_LABEL: Record<string, string> = {
   finance: 'Finance',
   communications: 'Bulk SMS',
   boarding: 'Boarding',
+  transport: 'Transport',
+  visitors: 'Visitors & Gate',
   audit: 'Audit Logs',
 };
 

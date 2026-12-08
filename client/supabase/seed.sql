@@ -103,7 +103,7 @@ from seed_schools seed
 join public.tenants tenant on tenant.slug = seed.slug
 cross join (
   values
-    ('School Administrator / Principal', 'TENANT', '["dashboard", "organization", "users", "roles", "curricula", "grade_levels", "calendar", "classrooms", "students", "enrollments", "cocurricular", "library", "timetable", "invoices", "finance", "boarding", "audit"]'),
+    ('School Administrator / Principal', 'TENANT', '["dashboard", "organization", "users", "roles", "curricula", "grade_levels", "calendar", "classrooms", "students", "enrollments", "cocurricular", "library", "timetable", "invoices", "finance", "boarding", "transport", "audit"]'),
     ('Class Teacher', 'BRANCH', '["dashboard", "calendar", "classrooms", "students", "enrollments", "timetable", "library"]'),
     ('Subject Teacher', 'BRANCH', '["dashboard", "curricula", "grade_levels", "students", "timetable", "library"]'),
     ('Bursar', 'TENANT', '["dashboard", "invoices", "finance"]'),
@@ -151,6 +151,22 @@ join public.tenants tenant on tenant.slug = seed.slug
 where school_role.tenant_id = tenant.id
   and school_role.name = 'School Administrator / Principal'
   and not (school_role.permissions ? 'boarding');
+
+update public.roles school_role
+set permissions = school_role.permissions || '["transport"]'::jsonb
+from seed_schools seed
+join public.tenants tenant on tenant.slug = seed.slug
+where school_role.tenant_id = tenant.id
+  and school_role.name = 'School Administrator / Principal'
+  and not (school_role.permissions ? 'transport');
+
+update public.roles school_role
+set permissions = school_role.permissions || '["visitors"]'::jsonb
+from seed_schools seed
+join public.tenants tenant on tenant.slug = seed.slug
+where school_role.tenant_id = tenant.id
+  and school_role.name = 'School Administrator / Principal'
+  and not (school_role.permissions ? 'visitors');
 
 update public.roles school_role
 set permissions = school_role.permissions || '["roles"]'::jsonb

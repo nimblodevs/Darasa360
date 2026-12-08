@@ -24,6 +24,8 @@ const ALL_MODULES = [
   'finance',
   'communications',
   'boarding',
+  'transport',
+  'visitors',
   'audit',
 ];
 

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { toast } from 'sonner';
-import { useWorkspace } from '@/contexts/WorkspaceContext';
+import { ALL_BRANCHES, useWorkspace } from '@/contexts/WorkspaceContext';
+import { fetchProfiles } from '@/lib/api';
 import {
   getTransportSettings,
   updateTransportSettings,
@@ -12,6 +13,7 @@ import {
   listTransportIncidents,
 } from '@/lib/transportApi';
 import type {
+  Profile,
   TransportSettings,
   Vehicle,
   Route,
@@ -21,11 +23,28 @@ import type {
   TransportIncident,
 } from '@/types/types';
 
+const DEFAULT_TENANT_ID = '10000001-0000-4000-8000-000000000001';
+
 export function useTransportWorkspace() {
-  const { tenant, isAdmin, isPlatformAdmin, can, canManageTenantModule } = useWorkspace();
-  const tenantId = tenant?.id || 'tenant-1';
+  const {
+    tenant,
+    isAdmin,
+    isPlatformAdmin,
+    can,
+    canAction,
+    canManageTenantModule,
+    scopedBranches,
+    currentBranchId,
+    setCurrentBranchId,
+    branchName,
+  } = useWorkspace();
+
+  const tenantId = tenant?.id || DEFAULT_TENANT_ID;
   const hasAccess = can('transport') || isAdmin || isPlatformAdmin;
-  const canManageTransport = canManageTenantModule('transport') || isAdmin || isPlatformAdmin;
+  const canManageTransport =
+    canManageTenantModule('transport') || canAction('transport', 'edit') || isAdmin || isPlatformAdmin;
+  const branchId =
+    currentBranchId === ALL_BRANCHES ? '' : currentBranchId;
 
   const [settings, setSettings] = useState<TransportSettings | null>(null);
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
@@ -33,12 +52,18 @@ export function useTransportWorkspace() {
   const [enrolments, setEnrolments] = useState<TransportEnrolment[]>([]);
   const [trips, setTrips] = useState<TransportTrip[]>([]);
   const [crew, setCrew] = useState<TransportCrew[]>([]);
+  const [staffProfiles, setStaffProfiles] = useState<Profile[]>([]);
   const [incidents, setIncidents] = useState<TransportIncident[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async (): Promise<boolean> => {
+    if (!hasAccess) {
+      setLoading(false);
+      return true;
+    }
+
     try {
       setLoading(true);
       const st = await getTransportSettings(tenantId);
@@ -50,17 +75,19 @@ export function useTransportWorkspace() {
         setEnrolments([]);
         setTrips([]);
         setCrew([]);
+        setStaffProfiles([]);
         setIncidents([]);
-        setLoading(false);
+        setError(null);
         return true;
       }
 
-      const [vList, rList, eList, tList, cList, iList] = await Promise.all([
+      const [vList, rList, eList, tList, cList, pList, iList] = await Promise.all([
         listTransportVehicles(tenantId),
         listTransportRoutes(tenantId),
         listTransportEnrolments(tenantId),
         listTransportTrips(tenantId),
         listTransportCrew(tenantId),
+        fetchProfiles(tenantId).catch(() => [] as Profile[]),
         listTransportIncidents(tenantId),
       ]);
 
@@ -69,6 +96,7 @@ export function useTransportWorkspace() {
       setEnrolments(eList);
       setTrips(tList);
       setCrew(cList);
+      setStaffProfiles(pList.filter((p) => p.is_active !== false));
       setIncidents(iList);
       setError(null);
       return true;
@@ -78,7 +106,7 @@ export function useTransportWorkspace() {
     } finally {
       setLoading(false);
     }
-  }, [tenantId]);
+  }, [hasAccess, tenantId]);
 
   useEffect(() => {
     void load();
@@ -101,6 +129,11 @@ export function useTransportWorkspace() {
   return {
     tenant,
     tenantId,
+    scopedBranches,
+    currentBranchId,
+    setCurrentBranchId,
+    branchId,
+    branchName,
     isAdmin,
     isPlatformAdmin,
     hasAccess,
@@ -111,6 +144,7 @@ export function useTransportWorkspace() {
     enrolments,
     trips,
     crew,
+    staffProfiles,
     incidents,
     loading,
     saving,

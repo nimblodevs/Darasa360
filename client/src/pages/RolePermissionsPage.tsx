@@ -188,6 +188,22 @@ const MODULE_METADATA: ModuleMetadata[] = [
     icon: Building2,
   },
   {
+    key: 'transport',
+    label: 'Transport & Fleet',
+    category: 'admin',
+    categoryLabel: 'Administration & System',
+    description: 'School buses, routes, crew rosters, student transport enrolments, and live trip manifests.',
+    icon: ShieldCheck,
+  },
+  {
+    key: 'visitors',
+    label: 'Visitors & Gate Security',
+    category: 'admin',
+    categoryLabel: 'Administration & System',
+    description: 'Gate sign-in/out logs, pre-registered campus visits, badge passes, and safeguarding watchlist.',
+    icon: UserCheck,
+  },
+  {
     key: 'invoices',
     label: 'Fee Invoices & Billing',
     category: 'finance',

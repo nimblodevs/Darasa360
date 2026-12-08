@@ -1,7 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import {
-  AlertTriangle,
   BarChart3,
   BedDouble,
   BookMarked,
@@ -9,6 +8,7 @@ import {
   Building2,
   Bus,
   CalendarCheck,
+  CalendarClock,
   CalendarDays,
   CalendarRange,
   ChevronDown,
@@ -36,6 +36,7 @@ import {
   Send,
   Settings,
   Settings2,
+  ShieldAlert,
   ShieldCheck,
   Smartphone,
   Truck,
@@ -255,16 +256,23 @@ const NAV_GROUPS: NavGroup[] = [
   {
     label: 'Transport',
     items: [
-      { label: 'Transport Settings', to: '/transport/settings', module: 'transport', icon: Settings, exact: true },
-      { label: 'Live Trips & Dispatch', to: '/transport/trips', module: 'transport', icon: Bus },
-      { label: 'My Trips (Driver)', to: '/transport/driver/my-trips', module: 'transport', icon: Bus },
-      { label: 'Change Requests', to: '/transport/change-requests', module: 'transport', icon: ShieldCheck },
+      { label: 'Live Trips & Boarding', to: '/transport/trips', module: 'transport', icon: Bus },
       { label: 'Student Enrolments', to: '/transport/enrolments', module: 'transport', icon: Users },
       { label: 'Routes & Stops', to: '/transport/routes', module: 'transport', icon: MapPin },
-      { label: 'Vehicles & Fleet Logs', to: '/transport/vehicles', module: 'transport', icon: Truck },
-      { label: 'Drivers & Attendants', to: '/transport/crew', module: 'transport', icon: Users },
-      { label: 'Incidents & Safety Logs', to: '/transport/incidents', module: 'transport', icon: AlertTriangle },
+      { label: 'School Fleet', to: '/transport/vehicles', module: 'transport', icon: Truck },
       { label: 'Transport Reports', to: '/reports/transport', module: 'transport', icon: BarChart3 },
+      { label: 'Transport Settings', to: '/transport/settings', module: 'transport', icon: Settings, exact: true },
+    ],
+  },
+  {
+    label: 'Visitors',
+    items: [
+      { label: 'Gate Log', to: '/visitors', module: 'visitors', icon: ClipboardList, exact: true },
+      { label: 'Expected Visits', to: '/visitors/expected', module: 'visitors', icon: CalendarClock },
+      { label: 'Student Passouts', to: '/visitors/passouts', module: 'visitors', icon: DoorOpen },
+      { label: 'Watchlist', to: '/visitors/security', module: 'visitors', icon: ShieldAlert },
+      { label: 'Gate Reports', to: '/visitors/reports', module: 'visitors', icon: BarChart3 },
+      { label: 'Gate Settings', to: '/visitors/settings', module: 'visitors', icon: Settings },
     ],
   },
   {
@@ -373,6 +381,7 @@ function NavList({
   const location = useLocation();
   const boardingEnabled = tenant?.settings?.boardingEnabled === true;
   const transportEnabled = tenant?.settings?.transportEnabled !== false;
+  const visitorsEnabled = tenant?.settings?.visitorsEnabled !== false;
   const [openMenus, setOpenMenus] = useState<Record<string, boolean>>({
     'Bulk SMS': true,
   });
@@ -440,6 +449,13 @@ function NavList({
               ) {
                 return false;
               }
+              if (
+                item.module === 'visitors' &&
+                !visitorsEnabled &&
+                !(typeof canManageTenantModule === 'function' ? canManageTenantModule('visitors') : isAdmin)
+              ) {
+                return false;
+              }
               if (item.module === 'library' && item.managerOnly && !canManageLibrary) {
                 return false;
               }
@@ -448,7 +464,7 @@ function NavList({
           }),
         };
       }).filter((group) => group.items.length > 0),
-    [boardingEnabled, transportEnabled, can, canWallet, canPar, canManageTenantModule, canManageLibrary, guardian, isAdmin, isPlatformAdmin]
+    [boardingEnabled, transportEnabled, visitorsEnabled, can, canWallet, canPar, canManageTenantModule, canManageLibrary, guardian, isAdmin, isPlatformAdmin]
   );
 
   return (
