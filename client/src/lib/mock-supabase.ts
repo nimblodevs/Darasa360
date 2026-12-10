@@ -31,9 +31,12 @@ const DEMO_STAFF_ID = uid('30000001', 2);
 const DEMO_GUARDIAN_USER_ID = uid('30000001', 3);
 const DEMO_TEACHER_1_ID = uid('30000001', 4);
 const DEMO_TEACHER_2_ID = uid('30000001', 5);
+const DEMO_STUDENT_USER_ID = uid('30000001', 6);
 const DEMO_ROLE_ADMIN_ID = uid('40000001', 1);
 const DEMO_ROLE_BURSAR_ID = uid('40000001', 2);
 const DEMO_ROLE_TEACHER_ID = uid('40000001', 3);
+const DEMO_ROLE_STUDENT_ID = uid('40000001', 4);
+const DEMO_ROLE_GUARDIAN_ID = uid('40000001', 5);
 const DEMO_GUARDIAN_1_ID = uid('45000001', 1);
 const DEMO_GUARDIAN_2_ID = uid('45000001', 2);
 const DEMO_GUARDIAN_3_ID = uid('45000001', 3);
@@ -164,6 +167,14 @@ function createInitialDb(): Record<string, Row[]> {
         role: 'user',
         is_platform_admin: false,
         is_active: true,
+        phone: '+254712345678',
+        residential_address: 'Karen Plains Road, Nairobi',
+        emergency_contact_name: 'Esther Kiprop',
+        emergency_contact_phone: '+254722119988',
+        avatar_url: null,
+        staff_number: 'STF-2021-014',
+        job_title: 'Senior Mathematics & Biology Teacher',
+        department_name: 'Mathematics & Sciences',
         last_login_at: NOW,
         created_at: NOW,
         updated_at: NOW,
@@ -174,6 +185,23 @@ function createInitialDb(): Record<string, Row[]> {
         email: 'faith.mutua@darasa360.edu',
         first_name: 'Faith',
         last_name: 'Mutua',
+        role: 'user',
+        is_platform_admin: false,
+        is_active: true,
+        phone: '+254733456789',
+        staff_number: 'STF-2022-028',
+        job_title: 'English & Literature Teacher',
+        department_name: 'Languages',
+        last_login_at: NOW,
+        created_at: NOW,
+        updated_at: NOW,
+      },
+      {
+        id: DEMO_STUDENT_USER_ID,
+        tenant_id: DEMO_TENANT_ID,
+        email: 'student@darasa360.edu',
+        first_name: 'Zuri',
+        last_name: 'Kamau',
         role: 'user',
         is_platform_admin: false,
         is_active: true,
@@ -227,8 +255,26 @@ function createInitialDb(): Record<string, Row[]> {
         tenant_id: DEMO_TENANT_ID,
         name: 'Subject Teacher',
         scope_level: 'BRANCH',
-        permissions: ['dashboard', 'calendar', 'classrooms', 'students', 'timetable', 'library'],
+        permissions: ['dashboard', 'library:view'],
         is_system: false,
+        created_at: NOW,
+      },
+      {
+        id: DEMO_ROLE_STUDENT_ID,
+        tenant_id: DEMO_TENANT_ID,
+        name: 'Student',
+        scope_level: 'BRANCH',
+        permissions: ['dashboard', 'calendar', 'timetable', 'library'],
+        is_system: true,
+        created_at: NOW,
+      },
+      {
+        id: DEMO_ROLE_GUARDIAN_ID,
+        tenant_id: DEMO_TENANT_ID,
+        name: 'Parent / Guardian',
+        scope_level: 'TENANT',
+        permissions: ['dashboard', 'calendar', 'timetable', 'invoices'],
+        is_system: true,
         created_at: NOW,
       },
     ],
@@ -263,6 +309,14 @@ function createInitialDb(): Record<string, Row[]> {
         user_id: DEMO_TEACHER_2_ID,
         role_id: DEMO_ROLE_TEACHER_ID,
         branch_id: DEMO_BRANCH_2_ID,
+        created_at: NOW,
+      },
+      {
+        id: uid('41000001', 5),
+        tenant_id: DEMO_TENANT_ID,
+        user_id: DEMO_STUDENT_USER_ID,
+        role_id: DEMO_ROLE_STUDENT_ID,
+        branch_id: DEMO_BRANCH_1_ID,
         created_at: NOW,
       },
     ],
@@ -332,9 +386,53 @@ function createInitialDb(): Record<string, Row[]> {
         symbol: 'A',
         label: 'Merit',
         min_score: 80,
-        max_score: 89,
+        max_score: 89.99,
         gpa_points: 3.7,
         sort_order: 2,
+      },
+      {
+        id: uid('53000001', 3),
+        tenant_id: DEMO_TENANT_ID,
+        grading_scale_id: DEMO_SCALE_1_ID,
+        symbol: 'B',
+        label: 'Good',
+        min_score: 70,
+        max_score: 79.99,
+        gpa_points: 3.3,
+        sort_order: 3,
+      },
+      {
+        id: uid('53000001', 4),
+        tenant_id: DEMO_TENANT_ID,
+        grading_scale_id: DEMO_SCALE_1_ID,
+        symbol: 'C',
+        label: 'Credit',
+        min_score: 60,
+        max_score: 69.99,
+        gpa_points: 2.7,
+        sort_order: 4,
+      },
+      {
+        id: uid('53000001', 5),
+        tenant_id: DEMO_TENANT_ID,
+        grading_scale_id: DEMO_SCALE_1_ID,
+        symbol: 'D',
+        label: 'Pass',
+        min_score: 50,
+        max_score: 59.99,
+        gpa_points: 2.0,
+        sort_order: 5,
+      },
+      {
+        id: uid('53000001', 6),
+        tenant_id: DEMO_TENANT_ID,
+        grading_scale_id: DEMO_SCALE_1_ID,
+        symbol: 'E',
+        label: 'Developing',
+        min_score: 0,
+        max_score: 49.99,
+        gpa_points: 1.0,
+        sort_order: 6,
       },
     ],
     subjects: [
@@ -431,6 +529,7 @@ function createInitialDb(): Record<string, Row[]> {
         grade_level_id: DEMO_GRADE_1_ID,
         name: 'Year 10 Acacia',
         capacity: 28,
+        class_teacher_id: DEMO_TEACHER_1_ID,
       },
       {
         id: DEMO_CLASS_2_ID,
@@ -439,6 +538,7 @@ function createInitialDb(): Record<string, Row[]> {
         grade_level_id: DEMO_GRADE_2_ID,
         name: 'Grade 6 Cedar',
         capacity: 25,
+        class_teacher_id: DEMO_TEACHER_2_ID,
       },
     ],
     students: [
@@ -446,6 +546,7 @@ function createInitialDb(): Record<string, Row[]> {
         id: DEMO_STUDENT_1_ID,
         tenant_id: DEMO_TENANT_ID,
         branch_id: DEMO_BRANCH_1_ID,
+        user_id: DEMO_STUDENT_USER_ID,
         admission_number: 'DEMO-2026-001',
         first_name: 'Zuri',
         last_name: 'Kamau',
@@ -786,6 +887,12 @@ function createInitialDb(): Record<string, Row[]> {
       {
         tenant_id: DEMO_TENANT_ID,
         base_currency: 'KES',
+        allow_negative_stock: false,
+        strict_budget: false,
+        vat_recoverable: false,
+        match_tolerance_pct: 5,
+        default_payment_terms_days: 30,
+        receipt_required_above: 1000,
         created_at: NOW,
         updated_at: NOW,
       },
@@ -812,6 +919,8 @@ function createInitialDb(): Record<string, Row[]> {
         start_date: '2026-09-01',
         end_date: '2026-12-12',
         status: 'OPEN',
+        locked_by: null,
+        locked_at: null,
         created_at: NOW,
       },
       {
@@ -823,20 +932,101 @@ function createInitialDb(): Record<string, Row[]> {
         start_date: '2027-01-11',
         end_date: '2027-04-02',
         status: 'OPEN',
+        locked_by: null,
+        locked_at: null,
         created_at: NOW,
       },
     ],
     accounts: [
+      {
+        id: uid('f2000001', 100),
+        tenant_id: DEMO_TENANT_ID,
+        code: '1000-H',
+        name: 'Assets',
+        account_type: 'ASSET',
+        parent_id: null,
+        is_postable: false,
+        normal_balance: 'DEBIT',
+        is_active: true,
+        is_system: true,
+        created_at: NOW,
+      },
+      {
+        id: uid('f2000001', 101),
+        tenant_id: DEMO_TENANT_ID,
+        code: '2000-H',
+        name: 'Liabilities',
+        account_type: 'LIABILITY',
+        parent_id: null,
+        is_postable: false,
+        normal_balance: 'CREDIT',
+        is_active: true,
+        is_system: true,
+        created_at: NOW,
+      },
+      {
+        id: uid('f2000001', 102),
+        tenant_id: DEMO_TENANT_ID,
+        code: '3000-H',
+        name: 'Equity & Reserves',
+        account_type: 'EQUITY',
+        parent_id: null,
+        is_postable: false,
+        normal_balance: 'CREDIT',
+        is_active: true,
+        is_system: true,
+        created_at: NOW,
+      },
+      {
+        id: uid('f2000001', 103),
+        tenant_id: DEMO_TENANT_ID,
+        code: '4000-H',
+        name: 'Income & Revenue',
+        account_type: 'INCOME',
+        parent_id: null,
+        is_postable: false,
+        normal_balance: 'CREDIT',
+        is_active: true,
+        is_system: true,
+        created_at: NOW,
+      },
+      {
+        id: uid('f2000001', 104),
+        tenant_id: DEMO_TENANT_ID,
+        code: '5000-H',
+        name: 'Expenses & Cost of Goods',
+        account_type: 'EXPENSE',
+        parent_id: null,
+        is_postable: false,
+        normal_balance: 'DEBIT',
+        is_active: true,
+        is_system: true,
+        created_at: NOW,
+      },
       {
         id: uid('f2000001', 1),
         tenant_id: DEMO_TENANT_ID,
         code: '1000',
         name: 'Cash on Hand',
         account_type: 'ASSET',
-        parent_id: null,
+        parent_id: uid('f2000001', 100),
         is_postable: true,
         normal_balance: 'DEBIT',
         is_active: true,
+        is_system: true,
+        created_at: NOW,
+      },
+      {
+        id: uid('f2000001', 10),
+        tenant_id: DEMO_TENANT_ID,
+        code: '1005',
+        name: 'Petty Cash Float',
+        account_type: 'ASSET',
+        parent_id: uid('f2000001', 100),
+        is_postable: true,
+        normal_balance: 'DEBIT',
+        is_active: true,
+        is_system: true,
         created_at: NOW,
       },
       {
@@ -845,10 +1035,11 @@ function createInitialDb(): Record<string, Row[]> {
         code: '1010',
         name: 'Bank Clearing',
         account_type: 'ASSET',
-        parent_id: null,
+        parent_id: uid('f2000001', 100),
         is_postable: true,
         normal_balance: 'DEBIT',
         is_active: true,
+        is_system: true,
         created_at: NOW,
       },
       {
@@ -857,70 +1048,11 @@ function createInitialDb(): Record<string, Row[]> {
         code: '1020',
         name: 'M-Pesa Clearing',
         account_type: 'ASSET',
-        parent_id: null,
+        parent_id: uid('f2000001', 100),
         is_postable: true,
         normal_balance: 'DEBIT',
         is_active: true,
-        created_at: NOW,
-      },
-      {
-        id: uid('f2000001', 4),
-        tenant_id: DEMO_TENANT_ID,
-        code: '1030',
-        name: 'Unclassified Receipts Clearing',
-        account_type: 'ASSET',
-        parent_id: null,
-        is_postable: true,
-        normal_balance: 'DEBIT',
-        is_active: true,
-        created_at: NOW,
-      },
-      {
-        id: uid('f2000001', 5),
-        tenant_id: DEMO_TENANT_ID,
-        code: '1100',
-        name: 'Fees Receivable',
-        account_type: 'ASSET',
-        parent_id: null,
-        is_postable: true,
-        normal_balance: 'DEBIT',
-        is_active: true,
-        created_at: NOW,
-      },
-      {
-        id: uid('f2000001', 6),
-        tenant_id: DEMO_TENANT_ID,
-        code: '3000',
-        name: 'Retained Earnings',
-        account_type: 'EQUITY',
-        parent_id: null,
-        is_postable: true,
-        normal_balance: 'CREDIT',
-        is_active: true,
-        created_at: NOW,
-      },
-      {
-        id: uid('f2000001', 7),
-        tenant_id: DEMO_TENANT_ID,
-        code: '4000',
-        name: 'Fees Income',
-        account_type: 'INCOME',
-        parent_id: null,
-        is_postable: true,
-        normal_balance: 'CREDIT',
-        is_active: true,
-        created_at: NOW,
-      },
-      {
-        id: uid('f2000001', 8),
-        tenant_id: DEMO_TENANT_ID,
-        code: '5000',
-        name: 'General Expenses',
-        account_type: 'EXPENSE',
-        parent_id: null,
-        is_postable: true,
-        normal_balance: 'DEBIT',
-        is_active: true,
+        is_system: true,
         created_at: NOW,
       },
       {
@@ -929,10 +1061,414 @@ function createInitialDb(): Record<string, Row[]> {
         code: '1025',
         name: 'Stripe Clearing',
         account_type: 'ASSET',
-        parent_id: null,
+        parent_id: uid('f2000001', 100),
         is_postable: true,
         normal_balance: 'DEBIT',
         is_active: true,
+        is_system: true,
+        created_at: NOW,
+      },
+      {
+        id: uid('f2000001', 4),
+        tenant_id: DEMO_TENANT_ID,
+        code: '1030',
+        name: 'Unclassified Receipts Clearing',
+        account_type: 'ASSET',
+        parent_id: uid('f2000001', 100),
+        is_postable: true,
+        normal_balance: 'DEBIT',
+        is_active: true,
+        is_system: true,
+        created_at: NOW,
+      },
+      {
+        id: uid('f2000001', 5),
+        tenant_id: DEMO_TENANT_ID,
+        code: '1100',
+        name: 'Fees Receivable',
+        account_type: 'ASSET',
+        parent_id: uid('f2000001', 100),
+        is_postable: true,
+        normal_balance: 'DEBIT',
+        is_active: true,
+        is_system: true,
+        created_at: NOW,
+      },
+      {
+        id: uid('f2000001', 11),
+        tenant_id: DEMO_TENANT_ID,
+        code: '1200',
+        name: 'Suspense Account',
+        account_type: 'ASSET',
+        parent_id: uid('f2000001', 100),
+        is_postable: true,
+        normal_balance: 'DEBIT',
+        is_active: true,
+        is_system: true,
+        created_at: NOW,
+      },
+      {
+        id: uid('f2000001', 12),
+        tenant_id: DEMO_TENANT_ID,
+        code: '1310',
+        name: 'Food & Catering Inventory',
+        account_type: 'ASSET',
+        parent_id: uid('f2000001', 100),
+        is_postable: true,
+        normal_balance: 'DEBIT',
+        is_active: true,
+        is_system: false,
+        created_at: NOW,
+      },
+      {
+        id: uid('f2000001', 13),
+        tenant_id: DEMO_TENANT_ID,
+        code: '1320',
+        name: 'Stationery & Books Inventory',
+        account_type: 'ASSET',
+        parent_id: uid('f2000001', 100),
+        is_postable: true,
+        normal_balance: 'DEBIT',
+        is_active: true,
+        is_system: false,
+        created_at: NOW,
+      },
+      {
+        id: uid('f2000001', 14),
+        tenant_id: DEMO_TENANT_ID,
+        code: '1400',
+        name: 'VAT Input Recoverable',
+        account_type: 'ASSET',
+        parent_id: uid('f2000001', 100),
+        is_postable: true,
+        normal_balance: 'DEBIT',
+        is_active: true,
+        is_system: true,
+        created_at: NOW,
+      },
+      {
+        id: uid('f2000001', 15),
+        tenant_id: DEMO_TENANT_ID,
+        code: '1500',
+        name: 'Property, Plant & Equipment',
+        account_type: 'ASSET',
+        parent_id: uid('f2000001', 100),
+        is_postable: true,
+        normal_balance: 'DEBIT',
+        is_active: true,
+        is_system: false,
+        created_at: NOW,
+      },
+      {
+        id: uid('f2000001', 16),
+        tenant_id: DEMO_TENANT_ID,
+        code: '2100',
+        name: 'Accounts Payable',
+        account_type: 'LIABILITY',
+        parent_id: uid('f2000001', 101),
+        is_postable: true,
+        normal_balance: 'CREDIT',
+        is_active: true,
+        is_system: true,
+        created_at: NOW,
+      },
+      {
+        id: uid('f2000001', 17),
+        tenant_id: DEMO_TENANT_ID,
+        code: '2110',
+        name: 'Goods Received Not Invoiced (GRNI)',
+        account_type: 'LIABILITY',
+        parent_id: uid('f2000001', 101),
+        is_postable: true,
+        normal_balance: 'CREDIT',
+        is_active: true,
+        is_system: true,
+        created_at: NOW,
+      },
+      {
+        id: uid('f2000001', 18),
+        tenant_id: DEMO_TENANT_ID,
+        code: '2200',
+        name: 'Fees Received in Advance',
+        account_type: 'LIABILITY',
+        parent_id: uid('f2000001', 101),
+        is_postable: true,
+        normal_balance: 'CREDIT',
+        is_active: true,
+        is_system: true,
+        created_at: NOW,
+      },
+      {
+        id: uid('f2000001', 19),
+        tenant_id: DEMO_TENANT_ID,
+        code: '2300',
+        name: 'Withholding Tax Payable',
+        account_type: 'LIABILITY',
+        parent_id: uid('f2000001', 101),
+        is_postable: true,
+        normal_balance: 'CREDIT',
+        is_active: true,
+        is_system: true,
+        created_at: NOW,
+      },
+      {
+        id: uid('f2000001', 6),
+        tenant_id: DEMO_TENANT_ID,
+        code: '3000',
+        name: 'Retained Earnings',
+        account_type: 'EQUITY',
+        parent_id: uid('f2000001', 102),
+        is_postable: true,
+        normal_balance: 'CREDIT',
+        is_active: true,
+        is_system: true,
+        created_at: NOW,
+      },
+      {
+        id: uid('f2000001', 20),
+        tenant_id: DEMO_TENANT_ID,
+        code: '3100',
+        name: 'Opening Balance Equity',
+        account_type: 'EQUITY',
+        parent_id: uid('f2000001', 102),
+        is_postable: true,
+        normal_balance: 'CREDIT',
+        is_active: true,
+        is_system: true,
+        created_at: NOW,
+      },
+      {
+        id: uid('f2000001', 21),
+        tenant_id: DEMO_TENANT_ID,
+        code: '3200',
+        name: 'Accumulated Surplus / Deficit',
+        account_type: 'EQUITY',
+        parent_id: uid('f2000001', 102),
+        is_postable: true,
+        normal_balance: 'CREDIT',
+        is_active: true,
+        is_system: true,
+        created_at: NOW,
+      },
+      {
+        id: uid('f2000001', 7),
+        tenant_id: DEMO_TENANT_ID,
+        code: '4000',
+        name: 'Fees Income',
+        account_type: 'INCOME',
+        parent_id: uid('f2000001', 103),
+        is_postable: true,
+        normal_balance: 'CREDIT',
+        is_active: true,
+        is_system: true,
+        created_at: NOW,
+      },
+      {
+        id: uid('f2000001', 22),
+        tenant_id: DEMO_TENANT_ID,
+        code: '4100',
+        name: 'Library Fines Income',
+        account_type: 'INCOME',
+        parent_id: uid('f2000001', 103),
+        is_postable: true,
+        normal_balance: 'CREDIT',
+        is_active: true,
+        is_system: true,
+        created_at: NOW,
+      },
+      {
+        id: uid('f2000001', 23),
+        tenant_id: DEMO_TENANT_ID,
+        code: '4200',
+        name: 'Co-curricular & Trips Income',
+        account_type: 'INCOME',
+        parent_id: uid('f2000001', 103),
+        is_postable: true,
+        normal_balance: 'CREDIT',
+        is_active: true,
+        is_system: true,
+        created_at: NOW,
+      },
+      {
+        id: uid('f2000001', 24),
+        tenant_id: DEMO_TENANT_ID,
+        code: '4300',
+        name: 'Uniform & Bookshop Sales Income',
+        account_type: 'INCOME',
+        parent_id: uid('f2000001', 103),
+        is_postable: true,
+        normal_balance: 'CREDIT',
+        is_active: true,
+        is_system: true,
+        created_at: NOW,
+      },
+      {
+        id: uid('f2000001', 8),
+        tenant_id: DEMO_TENANT_ID,
+        code: '5000',
+        name: 'General Expenses',
+        account_type: 'EXPENSE',
+        parent_id: uid('f2000001', 104),
+        is_postable: true,
+        normal_balance: 'DEBIT',
+        is_active: true,
+        is_system: true,
+        created_at: NOW,
+      },
+      {
+        id: uid('f2000001', 25),
+        tenant_id: DEMO_TENANT_ID,
+        code: '5100',
+        name: 'Cost of Goods Sold (Stores)',
+        account_type: 'EXPENSE',
+        parent_id: uid('f2000001', 104),
+        is_postable: true,
+        normal_balance: 'DEBIT',
+        is_active: true,
+        is_system: true,
+        created_at: NOW,
+      },
+      {
+        id: uid('f2000001', 26),
+        tenant_id: DEMO_TENANT_ID,
+        code: '5200',
+        name: 'Staff & Payroll Expenses',
+        account_type: 'EXPENSE',
+        parent_id: uid('f2000001', 104),
+        is_postable: true,
+        normal_balance: 'DEBIT',
+        is_active: true,
+        is_system: false,
+        created_at: NOW,
+      },
+      {
+        id: uid('f2000001', 27),
+        tenant_id: DEMO_TENANT_ID,
+        code: '5250',
+        name: 'Bursaries & Fee Waivers',
+        account_type: 'EXPENSE',
+        parent_id: uid('f2000001', 104),
+        is_postable: true,
+        normal_balance: 'DEBIT',
+        is_active: true,
+        is_system: true,
+        created_at: NOW,
+      },
+      {
+        id: uid('f2000001', 28),
+        tenant_id: DEMO_TENANT_ID,
+        code: '5300',
+        name: 'Boarding & Catering Expenses',
+        account_type: 'EXPENSE',
+        parent_id: uid('f2000001', 104),
+        is_postable: true,
+        normal_balance: 'DEBIT',
+        is_active: true,
+        is_system: false,
+        created_at: NOW,
+      },
+      {
+        id: uid('f2000001', 29),
+        tenant_id: DEMO_TENANT_ID,
+        code: '5400',
+        name: 'Utilities & Facility Expenses',
+        account_type: 'EXPENSE',
+        parent_id: uid('f2000001', 104),
+        is_postable: true,
+        normal_balance: 'DEBIT',
+        is_active: true,
+        is_system: false,
+        created_at: NOW,
+      },
+      {
+        id: uid('f2000001', 30),
+        tenant_id: DEMO_TENANT_ID,
+        code: '5500',
+        name: 'Repairs & Maintenance',
+        account_type: 'EXPENSE',
+        parent_id: uid('f2000001', 104),
+        is_postable: true,
+        normal_balance: 'DEBIT',
+        is_active: true,
+        is_system: false,
+        created_at: NOW,
+      },
+      {
+        id: uid('f2000001', 31),
+        tenant_id: DEMO_TENANT_ID,
+        code: '5600',
+        name: 'Teaching & Learning Supplies',
+        account_type: 'EXPENSE',
+        parent_id: uid('f2000001', 104),
+        is_postable: true,
+        normal_balance: 'DEBIT',
+        is_active: true,
+        is_system: false,
+        created_at: NOW,
+      },
+      {
+        id: uid('f2000001', 32),
+        tenant_id: DEMO_TENANT_ID,
+        code: '5700',
+        name: 'Transport & Fuel',
+        account_type: 'EXPENSE',
+        parent_id: uid('f2000001', 104),
+        is_postable: true,
+        normal_balance: 'DEBIT',
+        is_active: true,
+        is_system: false,
+        created_at: NOW,
+      },
+      {
+        id: uid('f2000001', 33),
+        tenant_id: DEMO_TENANT_ID,
+        code: '5800',
+        name: 'Administrative & Office Expenses',
+        account_type: 'EXPENSE',
+        parent_id: uid('f2000001', 104),
+        is_postable: true,
+        normal_balance: 'DEBIT',
+        is_active: true,
+        is_system: false,
+        created_at: NOW,
+      },
+      {
+        id: uid('f2000001', 34),
+        tenant_id: DEMO_TENANT_ID,
+        code: '5850',
+        name: 'Bank & Mobile Money Charges',
+        account_type: 'EXPENSE',
+        parent_id: uid('f2000001', 104),
+        is_postable: true,
+        normal_balance: 'DEBIT',
+        is_active: true,
+        is_system: false,
+        created_at: NOW,
+      },
+      {
+        id: uid('f2000001', 35),
+        tenant_id: DEMO_TENANT_ID,
+        code: '5900',
+        name: 'Purchase Price Variance',
+        account_type: 'EXPENSE',
+        parent_id: uid('f2000001', 104),
+        is_postable: true,
+        normal_balance: 'DEBIT',
+        is_active: true,
+        is_system: true,
+        created_at: NOW,
+      },
+      {
+        id: uid('f2000001', 36),
+        tenant_id: DEMO_TENANT_ID,
+        code: '5950',
+        name: 'Inventory Loss & Write-offs',
+        account_type: 'EXPENSE',
+        parent_id: uid('f2000001', 104),
+        is_postable: true,
+        normal_balance: 'DEBIT',
+        is_active: true,
+        is_system: true,
         created_at: NOW,
       },
     ],
@@ -955,15 +1491,200 @@ function createInitialDb(): Record<string, Row[]> {
         is_active: true,
         created_at: NOW,
       },
+      {
+        id: uid('f3000001', 3),
+        tenant_id: DEMO_TENANT_ID,
+        branch_id: DEMO_BRANCH_1_ID,
+        name: 'Kitchen',
+        head_staff_id: DEMO_STAFF_ID,
+        is_active: true,
+        created_at: NOW,
+      },
+      {
+        id: uid('f3000001', 4),
+        tenant_id: DEMO_TENANT_ID,
+        branch_id: null,
+        name: 'Maintenance',
+        head_staff_id: DEMO_ADMIN_ID,
+        is_active: true,
+        created_at: NOW,
+      },
     ],
     finance_account_mappings: [
       { tenant_id: DEMO_TENANT_ID, mapping_key: 'FEE_CASH', account_id: uid('f2000001', 1), created_at: NOW },
+      { tenant_id: DEMO_TENANT_ID, mapping_key: 'PETTY_CASH', account_id: uid('f2000001', 10), created_at: NOW },
       { tenant_id: DEMO_TENANT_ID, mapping_key: 'FEE_BANK', account_id: uid('f2000001', 2), created_at: NOW },
       { tenant_id: DEMO_TENANT_ID, mapping_key: 'FEE_MPESA', account_id: uid('f2000001', 3), created_at: NOW },
       { tenant_id: DEMO_TENANT_ID, mapping_key: 'FEE_STRIPE', account_id: uid('f2000001', 9), created_at: NOW },
       { tenant_id: DEMO_TENANT_ID, mapping_key: 'FEE_UNSPECIFIED', account_id: uid('f2000001', 4), created_at: NOW },
       { tenant_id: DEMO_TENANT_ID, mapping_key: 'FEE_RECEIVABLE', account_id: uid('f2000001', 5), created_at: NOW },
+      { tenant_id: DEMO_TENANT_ID, mapping_key: 'SUSPENSE', account_id: uid('f2000001', 11), created_at: NOW },
+      { tenant_id: DEMO_TENANT_ID, mapping_key: 'VAT_INPUT', account_id: uid('f2000001', 14), created_at: NOW },
+      { tenant_id: DEMO_TENANT_ID, mapping_key: 'ACCOUNTS_PAYABLE', account_id: uid('f2000001', 16), created_at: NOW },
+      { tenant_id: DEMO_TENANT_ID, mapping_key: 'GRNI', account_id: uid('f2000001', 17), created_at: NOW },
+      { tenant_id: DEMO_TENANT_ID, mapping_key: 'FEES_ADVANCE', account_id: uid('f2000001', 18), created_at: NOW },
+      { tenant_id: DEMO_TENANT_ID, mapping_key: 'WHT_PAYABLE', account_id: uid('f2000001', 19), created_at: NOW },
+      { tenant_id: DEMO_TENANT_ID, mapping_key: 'ACCUMULATED_SURPLUS', account_id: uid('f2000001', 21), created_at: NOW },
       { tenant_id: DEMO_TENANT_ID, mapping_key: 'FEE_INCOME', account_id: uid('f2000001', 7), created_at: NOW },
+      { tenant_id: DEMO_TENANT_ID, mapping_key: 'LIBRARY_FINE_INCOME', account_id: uid('f2000001', 22), created_at: NOW },
+      { tenant_id: DEMO_TENANT_ID, mapping_key: 'ACTIVITY_INCOME', account_id: uid('f2000001', 23), created_at: NOW },
+      { tenant_id: DEMO_TENANT_ID, mapping_key: 'STOCK_SALES_INCOME', account_id: uid('f2000001', 24), created_at: NOW },
+      { tenant_id: DEMO_TENANT_ID, mapping_key: 'COGS', account_id: uid('f2000001', 25), created_at: NOW },
+      { tenant_id: DEMO_TENANT_ID, mapping_key: 'BURSARY_EXPENSE', account_id: uid('f2000001', 27), created_at: NOW },
+      { tenant_id: DEMO_TENANT_ID, mapping_key: 'PURCHASE_PRICE_VARIANCE', account_id: uid('f2000001', 35), created_at: NOW },
+      { tenant_id: DEMO_TENANT_ID, mapping_key: 'INVENTORY_LOSS', account_id: uid('f2000001', 36), created_at: NOW },
+    ],
+    budgets: [
+      {
+        id: uid('f7100001', 1),
+        tenant_id: DEMO_TENANT_ID,
+        fiscal_year_id: uid('f0000001', 1),
+        cost_centre_id: uid('f3000001', 1),
+        name: '2026/2027 Academics Operating Budget',
+        status: 'APPROVED',
+        created_by: DEMO_STAFF_ID,
+        approved_by: DEMO_ADMIN_ID,
+        approved_at: NOW,
+        created_at: NOW,
+        updated_at: NOW,
+      },
+    ],
+    budget_lines: [
+      {
+        id: uid('f7200001', 1),
+        tenant_id: DEMO_TENANT_ID,
+        budget_id: uid('f7100001', 1),
+        account_id: uid('f2000001', 31),
+        period_id: null,
+        allocated_amount: 120000,
+        notes: 'Science lab chemicals and textbooks',
+        created_at: NOW,
+        updated_at: NOW,
+      },
+      {
+        id: uid('f7200001', 2),
+        tenant_id: DEMO_TENANT_ID,
+        budget_id: uid('f7100001', 1),
+        account_id: uid('f2000001', 29),
+        period_id: null,
+        allocated_amount: 95000,
+        notes: 'Electricity, water & fibre internet',
+        created_at: NOW,
+        updated_at: NOW,
+      },
+    ],
+    expenses: [
+      {
+        id: uid('f7300001', 1),
+        tenant_id: DEMO_TENANT_ID,
+        branch_id: DEMO_BRANCH_1_ID,
+        expense_no: 'EXP-2026-00001',
+        expense_date: '2026-09-10',
+        cost_centre_id: uid('f3000001', 1),
+        account_id: uid('f2000001', 31),
+        payee_name: 'Text Book Centre Ltd',
+        description: 'Form 3 & 4 chemistry lab apparatus & reagents',
+        amount: 24500,
+        vat_amount: 0,
+        total_amount: 24500,
+        payment_method: 'BANK',
+        payment_reference: null,
+        receipt_url: 'INV-TBC-8812',
+        status: 'SUBMITTED',
+        rejection_reason: null,
+        created_by: DEMO_STAFF_ID,
+        approved_by: null,
+        paid_by: null,
+        approved_at: null,
+        paid_at: null,
+        journal_entry_id: null,
+        created_at: NOW,
+        updated_at: NOW,
+      },
+      {
+        id: uid('f7300001', 2),
+        tenant_id: DEMO_TENANT_ID,
+        branch_id: DEMO_BRANCH_1_ID,
+        expense_no: 'EXP-2026-00002',
+        expense_date: '2026-09-08',
+        cost_centre_id: uid('f3000001', 1),
+        account_id: uid('f2000001', 29),
+        payee_name: 'Kenya Power & Lighting Co.',
+        description: 'September campus electricity & generator maintenance',
+        amount: 18400,
+        vat_amount: 0,
+        total_amount: 18400,
+        payment_method: 'MPESA',
+        payment_reference: null,
+        receipt_url: 'KPLC-99301',
+        status: 'APPROVED',
+        rejection_reason: null,
+        created_by: DEMO_STAFF_ID,
+        approved_by: DEMO_ADMIN_ID,
+        paid_by: null,
+        approved_at: NOW,
+        paid_at: null,
+        journal_entry_id: null,
+        created_at: NOW,
+        updated_at: NOW,
+      },
+    ],
+    petty_cash_floats: [
+      {
+        id: uid('f7400001', 1),
+        tenant_id: DEMO_TENANT_ID,
+        branch_id: DEMO_BRANCH_1_ID,
+        name: 'Main Campus Imprest Float',
+        custodian_id: DEMO_STAFF_ID,
+        gl_account_id: uid('f2000001', 10),
+        float_limit: 20000,
+        current_balance: 16500,
+        is_active: true,
+        created_at: NOW,
+        updated_at: NOW,
+      },
+    ],
+    petty_cash_transactions: [
+      {
+        id: uid('f7500001', 1),
+        tenant_id: DEMO_TENANT_ID,
+        float_id: uid('f7400001', 1),
+        tx_no: 'PCV-2026-00001',
+        tx_date: '2026-09-02',
+        tx_type: 'DISBURSEMENT',
+        account_id: uid('f2000001', 33),
+        cost_centre_id: uid('f3000001', 1),
+        payee_name: 'Courier Express Kenya',
+        description: 'KNEC exam registration dispatch courier',
+        amount: 3500,
+        receipt_ref: 'RCPT-402',
+        created_by: DEMO_STAFF_ID,
+        approved_by: DEMO_ADMIN_ID,
+        journal_entry_id: null,
+        created_at: NOW,
+      },
+    ],
+    approval_actions: [
+      {
+        id: uid('f7600001', 1),
+        tenant_id: DEMO_TENANT_ID,
+        entity_type: 'EXPENSE',
+        entity_id: uid('f7300001', 1),
+        actor_id: DEMO_STAFF_ID,
+        action: 'SUBMITTED',
+        comment: 'Lab apparatus request submitted for Term 1 practicals',
+        created_at: NOW,
+      },
+      {
+        id: uid('f7600001', 2),
+        tenant_id: DEMO_TENANT_ID,
+        entity_type: 'EXPENSE',
+        entity_id: uid('f7300001', 2),
+        actor_id: DEMO_ADMIN_ID,
+        action: 'APPROVED',
+        comment: 'Verified against KPLC meter reading',
+        created_at: NOW,
+      },
     ],
     journal_entries: [
       {
@@ -976,6 +1697,8 @@ function createInitialDb(): Record<string, Row[]> {
         source_type: 'FEE_INVOICE',
         source_id: uid('a0000001', 1),
         description: 'Fee invoice INV-2026-0001 issued',
+        reference: null,
+        idempotency_key: null,
         status: 'POSTED',
         reversed_by_entry_id: null,
         created_by: DEMO_ADMIN_ID,
@@ -992,6 +1715,8 @@ function createInitialDb(): Record<string, Row[]> {
         source_type: 'FEE_PAYMENT',
         source_id: uid('f6000001', 1),
         description: 'Payment received for invoice INV-2026-0001',
+        reference: 'MPESA-9041K',
+        idempotency_key: null,
         status: 'POSTED',
         reversed_by_entry_id: null,
         created_by: DEMO_STAFF_ID,
@@ -2229,7 +2954,20 @@ function createInitialDb(): Record<string, Row[]> {
         created_at: NOW,
       },
     ],
-    timetable_substitutions: [],
+    timetable_substitutions: [
+      {
+        id: uid('9e500001', 1),
+        tenant_id: DEMO_TENANT_ID,
+        timetable_entry_id: uid('9c000001', 2),
+        date: new Date().toISOString().slice(0, 10),
+        original_teacher_id: DEMO_TEACHER_2_ID,
+        cover_teacher_id: DEMO_TEACHER_1_ID,
+        status: 'ASSIGNED',
+        note: 'Faith attending KNEC moderation briefing; please cover comprehension group work.',
+        created_by: DEMO_ADMIN_ID,
+        created_at: NOW,
+      },
+    ],
     timetable_change_logs: [
       {
         id: uid('9f000001', 1),
@@ -2239,6 +2977,865 @@ function createInitialDb(): Record<string, Row[]> {
         reason: 'Term 1 timetable approved by Academic Office',
         changed_by: DEMO_ADMIN_ID,
         changed_at: NOW,
+      },
+    ],
+    student_attendance: [
+      {
+        id: uid('a1000001', 1),
+        tenant_id: DEMO_TENANT_ID,
+        branch_id: DEMO_BRANCH_1_ID,
+        academic_term_id: DEMO_TERM_1_ID,
+        classroom_id: DEMO_CLASS_1_ID,
+        student_id: DEMO_STUDENT_1_ID,
+        attendance_date: new Date(Date.now() - 4 * 86400000).toISOString().slice(0, 10),
+        status: 'PRESENT',
+        remarks: null,
+        recorded_by: DEMO_TEACHER_1_ID,
+        created_at: NOW,
+        updated_at: NOW,
+      },
+      {
+        id: uid('a1000001', 2),
+        tenant_id: DEMO_TENANT_ID,
+        branch_id: DEMO_BRANCH_1_ID,
+        academic_term_id: DEMO_TERM_1_ID,
+        classroom_id: DEMO_CLASS_1_ID,
+        student_id: DEMO_STUDENT_2_ID,
+        attendance_date: new Date(Date.now() - 4 * 86400000).toISOString().slice(0, 10),
+        status: 'PRESENT',
+        remarks: null,
+        recorded_by: DEMO_TEACHER_1_ID,
+        created_at: NOW,
+        updated_at: NOW,
+      },
+      {
+        id: uid('a1000001', 3),
+        tenant_id: DEMO_TENANT_ID,
+        branch_id: DEMO_BRANCH_1_ID,
+        academic_term_id: DEMO_TERM_1_ID,
+        classroom_id: DEMO_CLASS_1_ID,
+        student_id: DEMO_STUDENT_1_ID,
+        attendance_date: new Date(Date.now() - 3 * 86400000).toISOString().slice(0, 10),
+        status: 'PRESENT',
+        remarks: null,
+        recorded_by: DEMO_TEACHER_1_ID,
+        created_at: NOW,
+        updated_at: NOW,
+      },
+      {
+        id: uid('a1000001', 4),
+        tenant_id: DEMO_TENANT_ID,
+        branch_id: DEMO_BRANCH_1_ID,
+        academic_term_id: DEMO_TERM_1_ID,
+        classroom_id: DEMO_CLASS_1_ID,
+        student_id: DEMO_STUDENT_2_ID,
+        attendance_date: new Date(Date.now() - 3 * 86400000).toISOString().slice(0, 10),
+        status: 'LATE',
+        remarks: 'Arrived 10 mins after morning assembly.',
+        recorded_by: DEMO_TEACHER_1_ID,
+        created_at: NOW,
+        updated_at: NOW,
+      },
+      {
+        id: uid('a1000001', 5),
+        tenant_id: DEMO_TENANT_ID,
+        branch_id: DEMO_BRANCH_1_ID,
+        academic_term_id: DEMO_TERM_1_ID,
+        classroom_id: DEMO_CLASS_1_ID,
+        student_id: DEMO_STUDENT_1_ID,
+        attendance_date: new Date(Date.now() - 2 * 86400000).toISOString().slice(0, 10),
+        status: 'PRESENT',
+        remarks: null,
+        recorded_by: DEMO_TEACHER_1_ID,
+        created_at: NOW,
+        updated_at: NOW,
+      },
+      {
+        id: uid('a1000001', 6),
+        tenant_id: DEMO_TENANT_ID,
+        branch_id: DEMO_BRANCH_1_ID,
+        academic_term_id: DEMO_TERM_1_ID,
+        classroom_id: DEMO_CLASS_1_ID,
+        student_id: DEMO_STUDENT_2_ID,
+        attendance_date: new Date(Date.now() - 2 * 86400000).toISOString().slice(0, 10),
+        status: 'EXCUSED',
+        remarks: 'Dental clinic visit cleared with parent.',
+        recorded_by: DEMO_TEACHER_1_ID,
+        created_at: NOW,
+        updated_at: NOW,
+      },
+      {
+        id: uid('a1000001', 7),
+        tenant_id: DEMO_TENANT_ID,
+        branch_id: DEMO_BRANCH_1_ID,
+        academic_term_id: DEMO_TERM_1_ID,
+        classroom_id: DEMO_CLASS_1_ID,
+        student_id: DEMO_STUDENT_1_ID,
+        attendance_date: new Date(Date.now() - 86400000).toISOString().slice(0, 10),
+        status: 'PRESENT',
+        remarks: null,
+        recorded_by: DEMO_TEACHER_1_ID,
+        created_at: NOW,
+        updated_at: NOW,
+      },
+      {
+        id: uid('a1000001', 8),
+        tenant_id: DEMO_TENANT_ID,
+        branch_id: DEMO_BRANCH_1_ID,
+        academic_term_id: DEMO_TERM_1_ID,
+        classroom_id: DEMO_CLASS_1_ID,
+        student_id: DEMO_STUDENT_2_ID,
+        attendance_date: new Date(Date.now() - 86400000).toISOString().slice(0, 10),
+        status: 'PRESENT',
+        remarks: null,
+        recorded_by: DEMO_TEACHER_1_ID,
+        created_at: NOW,
+        updated_at: NOW,
+      },
+    ],
+    assessments: [
+      {
+        id: uid('a2000001', 1),
+        tenant_id: DEMO_TENANT_ID,
+        branch_id: DEMO_BRANCH_1_ID,
+        academic_term_id: DEMO_TERM_1_ID,
+        classroom_id: DEMO_CLASS_1_ID,
+        subject_id: uid('54000001', 1),
+        title: 'CAT 1 — Algebraic Functions & Quadratics',
+        type: 'CAT',
+        mode: 'NUMERIC',
+        rubric_scale_id: null,
+        status: 'OPEN',
+        lock_at: null,
+        submitted_at: null,
+        locked_at: null,
+        version: 1,
+        max_score: 50,
+        weight_percent: 25,
+        due_date: new Date(Date.now() - 7 * 86400000).toISOString().slice(0, 10),
+        published: true,
+        created_by: DEMO_TEACHER_1_ID,
+        created_at: NOW,
+        updated_at: NOW,
+      },
+      {
+        id: uid('a2000001', 2),
+        tenant_id: DEMO_TENANT_ID,
+        branch_id: DEMO_BRANCH_1_ID,
+        academic_term_id: DEMO_TERM_1_ID,
+        classroom_id: DEMO_CLASS_1_ID,
+        subject_id: uid('54000001', 3),
+        title: 'Enzyme Catalysis Wet Lab Practical',
+        type: 'PRACTICAL',
+        mode: 'NUMERIC',
+        rubric_scale_id: null,
+        status: 'OPEN',
+        lock_at: null,
+        submitted_at: null,
+        locked_at: null,
+        version: 1,
+        max_score: 40,
+        weight_percent: 20,
+        due_date: new Date(Date.now() - 4 * 86400000).toISOString().slice(0, 10),
+        published: true,
+        created_by: DEMO_TEACHER_1_ID,
+        created_at: NOW,
+        updated_at: NOW,
+      },
+      {
+        id: uid('a2000001', 3),
+        tenant_id: DEMO_TENANT_ID,
+        branch_id: DEMO_BRANCH_1_ID,
+        academic_term_id: DEMO_TERM_1_ID,
+        classroom_id: DEMO_CLASS_1_ID,
+        subject_id: uid('54000001', 2),
+        title: 'Paper 1 Comprehension & Summary Essay',
+        type: 'EXAM',
+        mode: 'NUMERIC',
+        rubric_scale_id: null,
+        status: 'LOCKED',
+        lock_at: null,
+        submitted_at: NOW,
+        locked_at: NOW,
+        version: 2,
+        max_score: 100,
+        weight_percent: 40,
+        due_date: new Date(Date.now() - 2 * 86400000).toISOString().slice(0, 10),
+        published: true,
+        created_by: DEMO_TEACHER_2_ID,
+        created_at: NOW,
+        updated_at: NOW,
+      },
+    ],
+    assessment_scores: [
+      {
+        id: uid('a3000001', 1),
+        tenant_id: DEMO_TENANT_ID,
+        assessment_id: uid('a2000001', 1),
+        student_id: DEMO_STUDENT_1_ID,
+        score: 46,
+        status: 'SCORED',
+        rubric_level_id: null,
+        version: 1,
+        grade_symbol: 'A*',
+        remarks: 'Strong algebraic reasoning and clear workings.',
+        graded_by: DEMO_TEACHER_1_ID,
+        graded_at: NOW,
+        updated_at: NOW,
+      },
+      {
+        id: uid('a3000001', 2),
+        tenant_id: DEMO_TENANT_ID,
+        assessment_id: uid('a2000001', 1),
+        student_id: DEMO_STUDENT_2_ID,
+        score: 38,
+        status: 'SCORED',
+        rubric_level_id: null,
+        version: 1,
+        grade_symbol: 'B',
+        remarks: 'Good effort; review factorisation signs.',
+        graded_by: DEMO_TEACHER_1_ID,
+        graded_at: NOW,
+        updated_at: NOW,
+      },
+      {
+        id: uid('a3000001', 3),
+        tenant_id: DEMO_TENANT_ID,
+        assessment_id: uid('a2000001', 2),
+        student_id: DEMO_STUDENT_1_ID,
+        score: 35,
+        status: 'SCORED',
+        rubric_level_id: null,
+        version: 1,
+        grade_symbol: 'A',
+        remarks: 'Accurate titration timings and observation table.',
+        graded_by: DEMO_TEACHER_1_ID,
+        graded_at: NOW,
+        updated_at: NOW,
+      },
+      {
+        id: uid('a3000001', 4),
+        tenant_id: DEMO_TENANT_ID,
+        assessment_id: uid('a2000001', 2),
+        student_id: DEMO_STUDENT_2_ID,
+        score: 31,
+        status: 'SCORED',
+        rubric_level_id: null,
+        version: 1,
+        grade_symbol: 'B',
+        remarks: 'Solid lab technique; label axis units clearly.',
+        graded_by: DEMO_TEACHER_1_ID,
+        graded_at: NOW,
+        updated_at: NOW,
+      },
+      {
+        id: uid('a3000001', 5),
+        tenant_id: DEMO_TENANT_ID,
+        assessment_id: uid('a2000001', 3),
+        student_id: DEMO_STUDENT_1_ID,
+        score: 88,
+        status: 'SCORED',
+        rubric_level_id: null,
+        version: 1,
+        grade_symbol: 'A',
+        remarks: 'Well-structured analytical paragraphs.',
+        graded_by: DEMO_TEACHER_2_ID,
+        graded_at: NOW,
+        updated_at: NOW,
+      },
+      {
+        id: uid('a3000001', 6),
+        tenant_id: DEMO_TENANT_ID,
+        assessment_id: uid('a2000001', 3),
+        student_id: DEMO_STUDENT_2_ID,
+        score: 74,
+        status: 'SCORED',
+        rubric_level_id: null,
+        version: 1,
+        grade_symbol: 'B',
+        remarks: 'Clear argument; expand textual citations.',
+        graded_by: DEMO_TEACHER_2_ID,
+        graded_at: NOW,
+        updated_at: NOW,
+      },
+    ],
+    class_assignments: [
+      {
+        id: uid('a4000001', 1),
+        tenant_id: DEMO_TENANT_ID,
+        branch_id: DEMO_BRANCH_1_ID,
+        academic_term_id: DEMO_TERM_1_ID,
+        classroom_id: DEMO_CLASS_1_ID,
+        subject_id: uid('54000001', 1),
+        title: 'Quadratic Graphs Problem Set 4B',
+        instructions: 'Complete questions 1–8 from Chapter 4 and show turning-point coordinates.',
+        due_date: new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10),
+        status: 'ACTIVE',
+        created_by: DEMO_TEACHER_1_ID,
+        created_at: NOW,
+        updated_at: NOW,
+      },
+      {
+        id: uid('a4000001', 2),
+        tenant_id: DEMO_TENANT_ID,
+        branch_id: DEMO_BRANCH_1_ID,
+        academic_term_id: DEMO_TERM_1_ID,
+        classroom_id: DEMO_CLASS_1_ID,
+        subject_id: uid('54000001', 3),
+        title: 'Cellular Respiration Lab Report Write-up',
+        instructions: 'Submit variables summary, hypothesis verification, and safety notes.',
+        due_date: new Date(Date.now() + 4 * 86400000).toISOString().slice(0, 10),
+        status: 'ACTIVE',
+        created_by: DEMO_TEACHER_1_ID,
+        created_at: NOW,
+        updated_at: NOW,
+      },
+      {
+        id: uid('a4000001', 3),
+        tenant_id: DEMO_TENANT_ID,
+        branch_id: DEMO_BRANCH_1_ID,
+        academic_term_id: DEMO_TERM_1_ID,
+        classroom_id: DEMO_CLASS_1_ID,
+        subject_id: uid('54000001', 2),
+        title: 'Persuasive Editorial Reading Response',
+        instructions: 'Read the editorial excerpt and write a 350-word rhetorical critique.',
+        due_date: new Date(Date.now() - 2 * 86400000).toISOString().slice(0, 10),
+        status: 'CLOSED',
+        created_by: DEMO_TEACHER_2_ID,
+        created_at: NOW,
+        updated_at: NOW,
+      },
+    ],
+    assignment_submissions: [
+      {
+        id: uid('a5000001', 1),
+        tenant_id: DEMO_TENANT_ID,
+        assignment_id: uid('a4000001', 3),
+        student_id: DEMO_STUDENT_1_ID,
+        status: 'REVIEWED',
+        submission_note: 'Submitted editorial critique focusing on ethos and statistical evidence.',
+        submitted_at: new Date(Date.now() - 3 * 86400000).toISOString(),
+        teacher_feedback: 'Exemplary evaluation of tone and audience.',
+        updated_at: NOW,
+      },
+      {
+        id: uid('a5000001', 2),
+        tenant_id: DEMO_TENANT_ID,
+        assignment_id: uid('a4000001', 2),
+        student_id: DEMO_STUDENT_1_ID,
+        status: 'SUBMITTED',
+        submission_note: 'Uploaded observation table and temperature controls summary.',
+        submitted_at: new Date(Date.now() - 3600000).toISOString(),
+        teacher_feedback: null,
+        updated_at: NOW,
+      },
+    ],
+    student_behavior_notes: [
+      {
+        id: uid('a6000001', 1),
+        tenant_id: DEMO_TENANT_ID,
+        branch_id: DEMO_BRANCH_1_ID,
+        student_id: DEMO_STUDENT_1_ID,
+        recorded_by: DEMO_TEACHER_1_ID,
+        recorded_by_name: 'Samuel Kiprop',
+        category: 'COMMENDATION',
+        title: 'STEM Peer Mentorship Recognition',
+        notes: 'Assisted Year 9 learners during afternoon robotics prototyping workshop with commendable patience.',
+        incident_date: new Date(Date.now() - 3 * 86400000).toISOString().slice(0, 10),
+        created_at: NOW,
+      },
+      {
+        id: uid('a6000001', 2),
+        tenant_id: DEMO_TENANT_ID,
+        branch_id: DEMO_BRANCH_1_ID,
+        student_id: DEMO_STUDENT_2_ID,
+        recorded_by: DEMO_TEACHER_1_ID,
+        recorded_by_name: 'Samuel Kiprop',
+        category: 'PASTORAL',
+        title: 'Morning Punctuality Check-in',
+        notes: 'Met briefly after Monday registration; agreed on morning shuttle pickup alignment.',
+        incident_date: new Date(Date.now() - 2 * 86400000).toISOString().slice(0, 10),
+        created_at: NOW,
+      },
+    ],
+    portal_announcements: [
+      {
+        id: uid('a7000001', 1),
+        tenant_id: DEMO_TENANT_ID,
+        branch_id: DEMO_BRANCH_1_ID,
+        target_audience: 'ALL',
+        classroom_id: null,
+        title: 'Mid-Term Parent & Teacher Academic Clinics',
+        body: 'Subject consultation clinics run next Friday from 08:30 to 15:00 at Karen Main Campus Hall. Pre-register at the Gate Reception.',
+        priority: 'IMPORTANT',
+        published_by: DEMO_ADMIN_ID,
+        published_by_name: 'Amara Wanjiku',
+        created_at: NOW,
+      },
+      {
+        id: uid('a7000001', 2),
+        tenant_id: DEMO_TENANT_ID,
+        branch_id: DEMO_BRANCH_1_ID,
+        target_audience: 'CLASSROOM',
+        classroom_id: DEMO_CLASS_1_ID,
+        title: 'Year 10 Acacia Biology Lab Preparation',
+        body: 'All Year 10 Acacia learners must bring lab coats and closed shoes for Tuesday Period 4–5 wet lab sessions.',
+        priority: 'NORMAL',
+        published_by: DEMO_TEACHER_1_ID,
+        published_by_name: 'Samuel Kiprop',
+        created_at: NOW,
+      },
+      {
+        id: uid('a7000001', 3),
+        tenant_id: DEMO_TENANT_ID,
+        branch_id: DEMO_BRANCH_1_ID,
+        target_audience: 'PARENTS',
+        classroom_id: null,
+        title: 'Term 1 Fee Settlement & Transport Pass Reminder',
+        body: 'Parents with active term invoices can settle balances via Card or Family Wallet directly from the Child Detail page.',
+        priority: 'NORMAL',
+        published_by: DEMO_STAFF_ID,
+        published_by_name: 'David Omondi',
+        created_at: NOW,
+      },
+    ],
+    portal_settings: [
+      {
+        tenant_id: DEMO_TENANT_ID,
+        parent_messaging: 'TEMPLATES_ONLY',
+        quiet_hours_start: '20:00',
+        quiet_hours_end: '06:00',
+        messages_per_teacher_per_hour: 30,
+        marks_lock_grace_hours: 0,
+        remarks_open_at: new Date(Date.now() - 10 * 86400000).toISOString(),
+        remarks_close_at: new Date(Date.now() + 20 * 86400000).toISOString(),
+        register_open_time: '07:30',
+        register_due_time: '09:00',
+        lesson_attendance_enabled: true,
+        cbc_rubrics_enabled: true,
+        updated_at: NOW,
+      },
+    ],
+    staff_role_assignments: [
+      {
+        id: uid('a8000001', 1),
+        tenant_id: DEMO_TENANT_ID,
+        staff_id: DEMO_TEACHER_1_ID,
+        role: 'CLASS_TEACHER',
+        stream_id: DEMO_CLASS_1_ID,
+        department_name: null,
+        activity_id: null,
+        hostel_id: null,
+        duty_date: null,
+        duty_label: 'Class Teacher — Year 10 Acacia',
+        start_date: '2026-01-12',
+        end_date: null,
+        created_at: NOW,
+      },
+      {
+        id: uid('a8000001', 2),
+        tenant_id: DEMO_TENANT_ID,
+        staff_id: DEMO_TEACHER_1_ID,
+        role: 'HOD',
+        stream_id: null,
+        department_name: 'Mathematics',
+        activity_id: null,
+        hostel_id: null,
+        duty_date: null,
+        duty_label: 'Head of Department — Mathematics & Sciences',
+        start_date: '2026-01-12',
+        end_date: null,
+        created_at: NOW,
+      },
+      {
+        id: uid('a8000001', 3),
+        tenant_id: DEMO_TENANT_ID,
+        staff_id: DEMO_TEACHER_1_ID,
+        role: 'DUTY_TEACHER',
+        stream_id: null,
+        department_name: null,
+        activity_id: null,
+        hostel_id: null,
+        duty_date: new Date().toISOString().slice(0, 10),
+        duty_label: 'Morning Assembly & Courtyard Gate Supervision',
+        start_date: new Date().toISOString().slice(0, 10),
+        end_date: null,
+        created_at: NOW,
+      },
+    ],
+    attendance_sessions: [
+      {
+        id: uid('a9000001', 1),
+        tenant_id: DEMO_TENANT_ID,
+        branch_id: DEMO_BRANCH_1_ID,
+        classroom_id: DEMO_CLASS_1_ID,
+        session_date: new Date(Date.now() - 86400000).toISOString().slice(0, 10),
+        type: 'DAILY',
+        timetable_entry_id: null,
+        status: 'LOCKED',
+        version: 1,
+        opened_by: DEMO_TEACHER_1_ID,
+        submitted_by: DEMO_TEACHER_1_ID,
+        submitted_at: new Date(Date.now() - 86400000).toISOString(),
+        locked_at: new Date(Date.now() - 82800000).toISOString(),
+        edited_after_submit: false,
+        created_at: NOW,
+        updated_at: NOW,
+      },
+    ],
+    attendance_correction_requests: [],
+    rubric_scales: [
+      {
+        id: uid('aa000001', 1),
+        tenant_id: DEMO_TENANT_ID,
+        name: 'CBC 4-level',
+        created_at: NOW,
+      },
+      {
+        id: uid('aa000001', 2),
+        tenant_id: DEMO_TENANT_ID,
+        name: 'CBC 8-level',
+        created_at: NOW,
+      },
+    ],
+    rubric_levels: [
+      { id: uid('ab000001', 1), tenant_id: DEMO_TENANT_ID, scale_id: uid('aa000001', 1), code: 'EE', label: 'Exceeds Expectations', points: 4, sort_order: 1 },
+      { id: uid('ab000001', 2), tenant_id: DEMO_TENANT_ID, scale_id: uid('aa000001', 1), code: 'ME', label: 'Meets Expectations', points: 3, sort_order: 2 },
+      { id: uid('ab000001', 3), tenant_id: DEMO_TENANT_ID, scale_id: uid('aa000001', 1), code: 'AE', label: 'Approaches Expectations', points: 2, sort_order: 3 },
+      { id: uid('ab000001', 4), tenant_id: DEMO_TENANT_ID, scale_id: uid('aa000001', 1), code: 'BE', label: 'Below Expectations', points: 1, sort_order: 4 },
+      { id: uid('ab000001', 5), tenant_id: DEMO_TENANT_ID, scale_id: uid('aa000001', 2), code: 'EE1', label: 'Exceeds Expectations 1', points: 8, sort_order: 1 },
+      { id: uid('ab000001', 6), tenant_id: DEMO_TENANT_ID, scale_id: uid('aa000001', 2), code: 'EE2', label: 'Exceeds Expectations 2', points: 7, sort_order: 2 },
+      { id: uid('ab000001', 7), tenant_id: DEMO_TENANT_ID, scale_id: uid('aa000001', 2), code: 'ME1', label: 'Meets Expectations 1', points: 6, sort_order: 3 },
+      { id: uid('ab000001', 8), tenant_id: DEMO_TENANT_ID, scale_id: uid('aa000001', 2), code: 'ME2', label: 'Meets Expectations 2', points: 5, sort_order: 4 },
+      { id: uid('ab000001', 9), tenant_id: DEMO_TENANT_ID, scale_id: uid('aa000001', 2), code: 'AE1', label: 'Approaches Expectations 1', points: 4, sort_order: 5 },
+      { id: uid('ab000001', 10), tenant_id: DEMO_TENANT_ID, scale_id: uid('aa000001', 2), code: 'AE2', label: 'Approaches Expectations 2', points: 3, sort_order: 6 },
+      { id: uid('ab000001', 11), tenant_id: DEMO_TENANT_ID, scale_id: uid('aa000001', 2), code: 'BE1', label: 'Below Expectations 1', points: 2, sort_order: 7 },
+      { id: uid('ab000001', 12), tenant_id: DEMO_TENANT_ID, scale_id: uid('aa000001', 2), code: 'BE2', label: 'Below Expectations 2', points: 1, sort_order: 8 },
+    ],
+    assessment_score_history: [
+      {
+        id: uid('ac000001', 1),
+        tenant_id: DEMO_TENANT_ID,
+        score_id: uid('a3000001', 1),
+        assessment_id: uid('a2000001', 1),
+        student_id: DEMO_STUDENT_1_ID,
+        old_score: null,
+        new_score: 46,
+        old_status: null,
+        new_status: 'SCORED',
+        old_rubric_level_id: null,
+        new_rubric_level_id: null,
+        changed_by: DEMO_TEACHER_1_ID,
+        reason: 'Initial CAT 1 script entry',
+        change_request_id: null,
+        changed_at: NOW,
+      },
+    ],
+    mark_change_requests: [
+      {
+        id: uid('ad000001', 1),
+        tenant_id: DEMO_TENANT_ID,
+        assessment_id: uid('a2000001', 3),
+        requested_by: DEMO_TEACHER_2_ID,
+        reason: 'Re-check Question 3 summary marking tally (+4 marks).',
+        changes: [
+          {
+            student_id: DEMO_STUDENT_2_ID,
+            old_score: 74,
+            score: 78,
+            old_status: 'SCORED',
+            status: 'SCORED',
+            comment: 'Recounted summary paragraph score',
+            base_version: 1,
+          },
+        ],
+        status: 'PENDING',
+        reviewed_by: null,
+        reviewed_at: null,
+        review_note: null,
+        created_at: NOW,
+        updated_at: NOW,
+      },
+    ],
+    report_remarks: [
+      {
+        id: uid('ae000001', 1),
+        tenant_id: DEMO_TENANT_ID,
+        classroom_id: DEMO_CLASS_1_ID,
+        student_id: DEMO_STUDENT_1_ID,
+        academic_term_id: DEMO_TERM_1_ID,
+        author_type: 'CLASS_TEACHER',
+        subject_id: null,
+        author_staff_id: DEMO_TEACHER_1_ID,
+        text: 'Zuri demonstrates consistent mastery across STEM subjects and supports peers thoughtfully during group tasks.',
+        status: 'DRAFT',
+        review_note: null,
+        version: 1,
+        created_at: NOW,
+        updated_at: NOW,
+      },
+    ],
+    remark_snippets: [
+      { id: uid('af000001', 1), tenant_id: DEMO_TENANT_ID, owner_staff_id: null, category: 'EXCELLENT', body: '{firstName} demonstrates consistent mastery in {subject} and contributes thoughtfully during classwork.', created_at: NOW },
+      { id: uid('af000001', 2), tenant_id: DEMO_TENANT_ID, owner_staff_id: null, category: 'GOOD', body: '{firstName} shows solid understanding of {subject} concepts and maintains steady study habits.', created_at: NOW },
+      { id: uid('af000001', 3), tenant_id: DEMO_TENANT_ID, owner_staff_id: null, category: 'IMPROVING', body: '{firstName} has made encouraging progress in {subject} this term through regular practice.', created_at: NOW },
+      { id: uid('af000001', 4), tenant_id: DEMO_TENANT_ID, owner_staff_id: null, category: 'DECLINING', body: '{firstName} would benefit from structured revision sessions to regain earlier momentum in {subject}.', created_at: NOW },
+      { id: uid('af000001', 5), tenant_id: DEMO_TENANT_ID, owner_staff_id: null, category: 'NEEDS_SUPPORT', body: '{firstName} requires targeted guided practice in foundational {subject} topics; extra clinic attendance is recommended.', created_at: NOW },
+      { id: uid('af000001', 6), tenant_id: DEMO_TENANT_ID, owner_staff_id: null, category: 'BEHAVIOUR', body: '{firstName} relates respectfully with peers and follows classroom expectations reliably.', created_at: NOW },
+      { id: uid('af000001', 7), tenant_id: DEMO_TENANT_ID, owner_staff_id: null, category: 'ATTENDANCE', body: '{firstName} attends lessons punctually and arrives prepared for daily learning activities.', created_at: NOW },
+    ],
+    schemes_of_work: [
+      {
+        id: uid('b1000001', 1),
+        tenant_id: DEMO_TENANT_ID,
+        teacher_id: DEMO_TEACHER_1_ID,
+        subject_id: uid('54000001', 1),
+        grade_level_id: DEMO_GRADE_1_ID,
+        academic_term_id: DEMO_TERM_1_ID,
+        title: 'Year 10 Mathematics — Term 1 Algebra & Coordinate Geometry',
+        status: 'APPROVED',
+        reviewed_by: DEMO_ADMIN_ID,
+        review_note: 'Aligned with IGCSE / CBC pacing.',
+        created_at: NOW,
+        updated_at: NOW,
+      },
+    ],
+    scheme_weeks: [
+      {
+        id: uid('b2000001', 1),
+        tenant_id: DEMO_TENANT_ID,
+        scheme_id: uid('b1000001', 1),
+        week_no: 1,
+        topic: 'Quadratic Expressions & Factorisation',
+        subtopic: 'Completing the square and discriminant',
+        objectives: 'Solve quadratic equations by factorising and formula.',
+        activities: 'Guided board proofs and pair problem sets.',
+        resources: 'Graphing boards, Workbook Ch. 4',
+        assessment_note: 'Exit ticket check (5 marks)',
+      },
+      {
+        id: uid('b2000001', 2),
+        tenant_id: DEMO_TENANT_ID,
+        scheme_id: uid('b1000001', 1),
+        week_no: 2,
+        topic: 'Quadratic Graphs & Turning Points',
+        subtopic: 'Symmetry axis and roots',
+        objectives: 'Sketch parabolas and interpret vertex coordinates.',
+        activities: 'Plotted curve station rotation',
+        resources: 'Grid charts, scientific calculators',
+        assessment_note: 'Problem Set 4B',
+      },
+    ],
+    scheme_topics: [
+      {
+        id: uid('b7000001', 1),
+        tenant_id: DEMO_TENANT_ID,
+        scheme_id: uid('b1000001', 1),
+        week_no: 1,
+        order_in_week: 1,
+        lessons_allocated: 2,
+        strand: 'Algebra',
+        sub_strand: 'Quadratic Expressions & Factorisation',
+        topic: 'Completing the square and discriminant',
+        specific_learning_outcomes: 'Solve quadratic equations by factorising, completing the square, and formula.',
+        suggested_activities: 'Guided board proofs and pair problem sets.',
+        resources: 'Graphing boards, Workbook Ch. 4',
+        assessment_method: 'Exit ticket check (5 marks)',
+        delivery_status: 'IN_PROGRESS',
+        status_reason: null,
+        created_at: NOW,
+        updated_at: NOW,
+      },
+      {
+        id: uid('b7000001', 2),
+        tenant_id: DEMO_TENANT_ID,
+        scheme_id: uid('b1000001', 1),
+        week_no: 2,
+        order_in_week: 1,
+        lessons_allocated: 2,
+        strand: 'Coordinate Geometry',
+        sub_strand: 'Quadratic Graphs & Turning Points',
+        topic: 'Sketching parabolas and axis of symmetry',
+        specific_learning_outcomes: 'Sketch parabolas and interpret vertex coordinates.',
+        suggested_activities: 'Plotted curve station rotation.',
+        resources: 'Grid charts, scientific calculators',
+        assessment_method: 'Problem Set 4B',
+        delivery_status: 'PLANNED',
+        status_reason: null,
+        created_at: NOW,
+        updated_at: NOW,
+      },
+    ],
+    lesson_plans: [
+      {
+        id: uid('b3000001', 1),
+        tenant_id: DEMO_TENANT_ID,
+        teacher_id: DEMO_TEACHER_1_ID,
+        scheme_week_id: uid('b2000001', 2),
+        scheme_topic_id: uid('b7000001', 1),
+        timetable_entry_id: uid('9c000001', 1),
+        classroom_id: DEMO_CLASS_1_ID,
+        subject_id: uid('54000001', 1),
+        plan_date: new Date().toISOString().slice(0, 10),
+        duration_minutes: 40,
+        status: 'SUBMITTED',
+        submitted_at: NOW,
+        reviewed_by: null,
+        reviewed_at: null,
+        review_note: null,
+        title: 'Sketching Quadratics from Completed Square Form',
+        content: {
+          strand: 'Algebra',
+          sub_strand: 'Quadratic Graphs & Turning Points',
+          topic: 'Sketching Quadratics from Completed Square Form',
+          specific_focus: 'Vertex (h, k) and line of symmetry x = h',
+          objectives: 'Identify vertex (h, k) and line of symmetry x = h without plotting a full table.',
+          key_inquiry_question: 'How do shifts inside and outside the square move a parabola?',
+          starter: '5-minute warm-up factorising three trinomials.',
+          activities: 'Compare y = x^2 against y = (x - 2)^2 - 3 in pairs.',
+          flow_stages: [
+            { id: 'st-1', label: 'Introduction', minutes: 5, notes: 'Factorisation warm-up and recall.', color: 'sky' },
+            { id: 'st-2', label: 'Development', minutes: 20, notes: 'Demonstrate vertex shifts using graph cards.', color: 'violet' },
+            { id: 'st-3', label: 'Application', minutes: 10, notes: 'Pairs sketch 4 parabolas on mini whiteboards.', color: 'emerald' },
+            { id: 'st-4', label: 'Conclusion', minutes: 5, notes: '3-question exit card recap.', color: 'amber' },
+          ],
+          resources: 'Mini whiteboards, Chapter 4 handout',
+          assessment: '3-question exit card before bell',
+          differentiation: 'Provide scaffolded coordinate axes for learners needing support.',
+          homework: 'Exercise 4B, questions 1–5',
+        },
+        created_at: NOW,
+        updated_at: NOW,
+      },
+    ],
+    lesson_plan_reviews: [
+      {
+        id: uid('b8000001', 1),
+        tenant_id: DEMO_TENANT_ID,
+        lesson_plan_id: uid('b3000001', 1),
+        actor_id: DEMO_TEACHER_1_ID,
+        action: 'SUBMITTED',
+        comment: 'Ready for departmental pacing check.',
+        created_at: NOW,
+      },
+    ],
+    work_covered: [
+      {
+        id: uid('b4000001', 1),
+        tenant_id: DEMO_TENANT_ID,
+        teacher_id: DEMO_TEACHER_1_ID,
+        timetable_entry_id: uid('9c000001', 1),
+        classroom_id: DEMO_CLASS_1_ID,
+        subject_id: uid('54000001', 1),
+        scheme_week_id: uid('b2000001', 1),
+        scheme_topic_id: uid('b7000001', 1),
+        lesson_plan_id: null,
+        covered_date: new Date(Date.now() - 2 * 86400000).toISOString().slice(0, 10),
+        topic_covered: 'Completing the square and discriminant sign cases',
+        outcome_status: 'PARTLY_TAUGHT',
+        learners_present: 2,
+        learners_achieved: 2,
+        challenges: 'Students needed extra practice on negative coefficients.',
+        follow_up: 'Review negative leading coefficient examples at start of next lesson.',
+        carry_forward: true,
+        carried_from_id: null,
+        notes: 'Completed examples 1–6; 2 learners flagged for extra revision.',
+        created_at: NOW,
+      },
+    ],
+    teaching_notes: [
+      {
+        id: uid('b9000001', 1),
+        tenant_id: DEMO_TENANT_ID,
+        branch_id: DEMO_BRANCH_1_ID,
+        teacher_id: DEMO_TEACHER_1_ID,
+        classroom_id: DEMO_CLASS_1_ID,
+        subject_id: uid('54000001', 1),
+        title: 'Quadratic Formula & Discriminant Worked Guide',
+        body: 'Step-by-step summary of b^2 - 4ac root classification with 5 worked practice questions for weekend revision.',
+        resource_url: null,
+        published: true,
+        created_at: NOW,
+        updated_at: NOW,
+      },
+    ],
+    exam_sessions: [],
+    notice_reads: [],
+    parent_message_log: [],
+    swap_requests: [],
+    staff_leave_balances: [
+      { id: uid('b5000001', 1), tenant_id: DEMO_TENANT_ID, staff_id: DEMO_TEACHER_1_ID, leave_type: 'ANNUAL', allocated_days: 21, used_days: 3, year: 2026 },
+      { id: uid('b5000001', 2), tenant_id: DEMO_TENANT_ID, staff_id: DEMO_TEACHER_1_ID, leave_type: 'SICK', allocated_days: 14, used_days: 1, year: 2026 },
+      { id: uid('b5000001', 3), tenant_id: DEMO_TENANT_ID, staff_id: DEMO_TEACHER_1_ID, leave_type: 'PERSONAL', allocated_days: 5, used_days: 0, year: 2026 },
+    ],
+    staff_leave_requests: [
+      {
+        id: uid('b6000001', 1),
+        tenant_id: DEMO_TENANT_ID,
+        staff_id: DEMO_TEACHER_1_ID,
+        leave_type: 'ANNUAL',
+        from_date: '2026-02-12',
+        to_date: '2026-02-14',
+        days_requested: 3,
+        affected_lessons_count: 4,
+        reason: 'Family milestone travel (cover arranged with Dept).',
+        status: 'APPROVED',
+        reviewed_by: DEMO_ADMIN_ID,
+        review_note: 'Approved by Academic Deputy.',
+        created_at: NOW,
+        updated_at: NOW,
+      },
+    ],
+    staff_payslips: [
+      {
+        id: uid('b7000001', 1),
+        tenant_id: DEMO_TENANT_ID,
+        staff_id: DEMO_TEACHER_1_ID,
+        period_label: 'November 2026',
+        pay_date: '2026-11-28',
+        gross_pay: 118500,
+        deductions: 26340,
+        net_pay: 92160,
+        currency: 'KES',
+        masked_account: 'Equity ****4821',
+        created_at: NOW,
+      },
+      {
+        id: uid('b7000001', 2),
+        tenant_id: DEMO_TENANT_ID,
+        staff_id: DEMO_TEACHER_1_ID,
+        period_label: 'October 2026',
+        pay_date: '2026-10-28',
+        gross_pay: 118500,
+        deductions: 26340,
+        net_pay: 92160,
+        currency: 'KES',
+        masked_account: 'Equity ****4821',
+        created_at: NOW,
+      },
+    ],
+    staff_documents: [
+      {
+        id: uid('b8000001', 1),
+        tenant_id: DEMO_TENANT_ID,
+        staff_id: DEMO_TEACHER_1_ID,
+        title: 'TSC Practicing Certificate',
+        category: 'Certification',
+        reference_masked: 'TSC-****7742',
+        issued_date: '2025-01-15',
+        expires_at: '2027-01-15',
+        created_at: NOW,
+      },
+      {
+        id: uid('b8000001', 2),
+        tenant_id: DEMO_TENANT_ID,
+        staff_id: DEMO_TEACHER_1_ID,
+        title: 'Employment Contract — Permanent',
+        category: 'HR Contract',
+        reference_masked: 'HR-CON-***014',
+        issued_date: '2021-01-10',
+        expires_at: null,
+        created_at: NOW,
       },
     ],
   };
@@ -3156,7 +4753,10 @@ export function createMockSupabaseClient(): SupabaseClient {
     from(table: string) {
       return makeQueryBuilder(table);
     },
-    async rpc(fn: string, params: Row = {}) {
+    async rpc(
+      fn: string,
+      params: Row = {}
+    ): Promise<{ data: unknown; error: { message: string; code?: string } | null }> {
       switch (fn) {
         case 'switch_school': {
           syncApprovedApprovalsToMockDb();
@@ -4013,6 +5613,9 @@ export function createMockSupabaseClient(): SupabaseClient {
           let nextBalance = Number(wallet.balance_cents);
           const createdTxs: Row[] = [];
           const txNow = new Date().toISOString();
+          const mappings = tableRows('finance_account_mappings').filter((m) => m.tenant_id === tenantId);
+          const advAccId = String(mappings.find((m) => m.mapping_key === 'FEES_ADVANCE')?.account_id ?? uid('f2000001', 18));
+          const recAccId = String(mappings.find((m) => m.mapping_key === 'FEE_RECEIVABLE')?.account_id ?? uid('f2000001', 5));
 
           for (const alloc of allocations) {
             const inv = tableRows('invoices').find((i) => i.tenant_id === tenantId && i.id === alloc.invoice_id)!;
@@ -4021,6 +5624,66 @@ export function createMockSupabaseClient(): SupabaseClient {
             inv.paid_amount = nextPaid;
             inv.status = nextPaid >= Number(inv.total_amount ?? 0) ? 'PAID' : 'PARTIALLY_PAID';
             nextBalance -= alloc.amount_cents;
+
+            const paymentId = nextId('f6000001');
+            const journalId = nextId('f4000001');
+            const entryCount = tableRows('journal_entries').length + 1;
+            const ref = `WALLET-${key.slice(0, 24)}`;
+            tableRows('journal_entries').unshift({
+              id: journalId,
+              tenant_id: tenantId,
+              branch_id: inv.branch_id ?? DEMO_BRANCH_1_ID,
+              entry_no: `JRN-${String(entryCount).padStart(8, '0')}`,
+              entry_date: txNow.slice(0, 10),
+              period_id: uid('f1000001', 1),
+              source_type: 'WALLET_SETTLEMENT',
+              source_id: paymentId,
+              description: `Wallet settlement for invoice ${String(inv.invoice_number)}`,
+              reference: ref,
+              idempotency_key: `wallet_settle:${key}:${String(inv.id)}`,
+              status: 'POSTED',
+              reversed_by_entry_id: null,
+              created_by: userId,
+              approved_by: null,
+              posted_at: txNow,
+            });
+            tableRows('journal_lines').push(
+              {
+                id: nextId('f5000001'),
+                tenant_id: tenantId,
+                entry_id: journalId,
+                account_id: advAccId,
+                cost_centre_id: null,
+                debit: amountMajor,
+                credit: 0,
+                memo: 'Apply guardian wallet advance',
+                created_at: txNow,
+              },
+              {
+                id: nextId('f5000001'),
+                tenant_id: tenantId,
+                entry_id: journalId,
+                account_id: recAccId,
+                cost_centre_id: null,
+                debit: 0,
+                credit: amountMajor,
+                memo: 'Reduce fees receivable',
+                created_at: txNow,
+              }
+            );
+            tableRows('fee_payments').unshift({
+              id: paymentId,
+              tenant_id: tenantId,
+              branch_id: inv.branch_id ?? DEMO_BRANCH_1_ID,
+              invoice_id: inv.id,
+              amount: amountMajor,
+              method: 'WALLET',
+              reference: ref,
+              paid_at: txNow,
+              received_by: userId,
+              journal_entry_id: journalId,
+              created_at: txNow,
+            });
 
             const tx: Row = {
               id: nextId('48000001'),
@@ -4032,7 +5695,7 @@ export function createMockSupabaseClient(): SupabaseClient {
               balance_after_cents: nextBalance,
               description: `Invoice settlement ${String(inv.invoice_number)}`,
               reason_code: 'INVOICE_SETTLEMENT',
-              related_payment_id: null,
+              related_payment_id: paymentId,
               related_invoice_id: inv.id,
               actor_id: userId,
               created_at: txNow,
@@ -4288,6 +5951,42 @@ export function createMockSupabaseClient(): SupabaseClient {
             created_at: txNow,
           };
           tableRows('wallet_transactions').unshift(tx);
+
+          const mappings = tableRows('finance_account_mappings').filter((m) => m.tenant_id === tenantId);
+          const findAcc = (key: string, fallbackId: string) =>
+            String(mappings.find((m) => m.mapping_key === key)?.account_id ?? fallbackId);
+          const debitAcc = type === 'CREDIT'
+            ? (reasonCode === 'CASH_TOPUP' ? findAcc('FEE_CASH', uid('f2000001', 1)) : reasonCode === 'BURSARY' ? findAcc('BURSARY_EXPENSE', uid('f2000001', 27)) : findAcc('SUSPENSE', uid('f2000001', 11)))
+            : findAcc('FEES_ADVANCE', uid('f2000001', 18));
+          const creditAcc = type === 'CREDIT'
+            ? findAcc('FEES_ADVANCE', uid('f2000001', 18))
+            : (reasonCode === 'INVOICE_SETTLEMENT' ? findAcc('FEE_RECEIVABLE', uid('f2000001', 5)) : findAcc('SUSPENSE', uid('f2000001', 11)));
+          const amountMajor = Math.round(amountCents) / 100;
+          const journalId = nextId('f4000001');
+          const entryCount = tableRows('journal_entries').length + 1;
+          tableRows('journal_entries').unshift({
+            id: journalId,
+            tenant_id: tenantId,
+            branch_id: null,
+            entry_no: `JRN-${String(entryCount).padStart(8, '0')}`,
+            entry_date: txNow.slice(0, 10),
+            period_id: uid('f1000001', 1),
+            source_type: 'WALLET_TOPUP',
+            source_id: tx.id,
+            description: `Wallet ${type.toLowerCase()} (${reasonCode}): ${description}`,
+            reference: idempotencyKey,
+            idempotency_key: `wallet_adj:${String(tx.id)}`,
+            status: 'POSTED',
+            reversed_by_entry_id: null,
+            created_by: userId,
+            approved_by: null,
+            posted_at: txNow,
+          });
+          tableRows('journal_lines').push(
+            { id: nextId('f5000001'), tenant_id: tenantId, entry_id: journalId, account_id: debitAcc, cost_centre_id: null, debit: amountMajor, credit: 0, memo: description, created_at: txNow },
+            { id: nextId('f5000001'), tenant_id: tenantId, entry_id: journalId, account_id: creditAcc, cost_centre_id: null, debit: 0, credit: amountMajor, memo: description, created_at: txNow }
+          );
+
           wallet.balance_cents = newBalance;
           wallet.last_transaction_at = txNow;
           wallet.updated_at = txNow;
@@ -5679,6 +7378,7 @@ export function createMockSupabaseClient(): SupabaseClient {
               Number(matchedInv.total_amount ?? 0) - Number(matchedInv.paid_amount ?? 0)
             );
             const applyAmt = Math.min(amount, outstanding);
+            const excessAmt = Math.max(0, Math.round((amount - applyAmt) * 100) / 100);
             if (applyAmt > 0) {
               feePaymentId = nextId('f6000001');
               tableRows('journal_entries').unshift({
@@ -5691,6 +7391,8 @@ export function createMockSupabaseClient(): SupabaseClient {
                 source_type: 'FEE_PAYMENT',
                 source_id: feePaymentId,
                 description: `M-Pesa C2B Paybill receipt ${transId} for ${String(matchedInv.invoice_number)}`,
+                reference: transId,
+                idempotency_key: `c2b:${c2bId}`,
                 status: 'POSTED',
                 reversed_by_entry_id: null,
                 created_by: currentSession?.user.id ?? DEMO_ADMIN_ID,
@@ -5704,7 +7406,7 @@ export function createMockSupabaseClient(): SupabaseClient {
                   entry_id: journalId,
                   account_id: uid('f2000001', 3),
                   cost_centre_id: null,
-                  debit: applyAmt,
+                  debit: amount,
                   credit: 0,
                   memo: 'M-Pesa C2B receipt',
                   created_at: nowIso,
@@ -5721,6 +7423,19 @@ export function createMockSupabaseClient(): SupabaseClient {
                   created_at: nowIso,
                 }
               );
+              if (excessAmt > 0) {
+                tableRows('journal_lines').push({
+                  id: nextId('f5000001'),
+                  tenant_id: tenantId,
+                  entry_id: journalId,
+                  account_id: uid('f2000001', 18),
+                  cost_centre_id: null,
+                  debit: 0,
+                  credit: excessAmt,
+                  memo: 'Student fee overpayment advance',
+                  created_at: nowIso,
+                });
+              }
               tableRows('fee_payments').unshift({
                 id: feePaymentId,
                 tenant_id: tenantId,
@@ -5822,6 +7537,1093 @@ export function createMockSupabaseClient(): SupabaseClient {
             },
             error: null,
           };
+        }
+        case 'create_gl_account': {
+          const tenantId = activeTenantId ?? DEMO_TENANT_ID;
+          const code = String(params.p_code ?? '').trim().toUpperCase();
+          const name = String(params.p_name ?? '').trim();
+          const accountType = String(params.p_account_type ?? 'EXPENSE');
+          if (code.length < 2 || name.length < 2) {
+            return { data: null, error: { message: 'Account code and name are required' } };
+          }
+          if (tableRows('accounts').some((a) => a.tenant_id === tenantId && a.code === code)) {
+            return { data: null, error: { message: 'An account with this code already exists', code: '23505' } };
+          }
+          const created: Row = {
+            id: nextId('f2000001'),
+            tenant_id: tenantId,
+            code,
+            name,
+            account_type: accountType,
+            parent_id: params.p_parent_id ?? null,
+            is_postable: params.p_is_postable !== false,
+            normal_balance: params.p_normal_balance ?? (['ASSET', 'EXPENSE'].includes(accountType) ? 'DEBIT' : 'CREDIT'),
+            is_active: true,
+            is_system: false,
+            created_at: new Date().toISOString(),
+          };
+          tableRows('accounts').push(created);
+          return { data: created, error: null };
+        }
+        case 'update_gl_account': {
+          const tenantId = activeTenantId ?? DEMO_TENANT_ID;
+          const acc = tableRows('accounts').find((a) => a.tenant_id === tenantId && a.id === params.p_account_id);
+          if (!acc) return { data: null, error: { message: 'Account not found' } };
+          if (params.p_is_active === false && acc.is_system) {
+            return { data: null, error: { message: 'System-mapped control accounts cannot be deactivated' } };
+          }
+          if (params.p_name) acc.name = String(params.p_name).trim();
+          if (params.p_is_active !== null && params.p_is_active !== undefined) acc.is_active = Boolean(params.p_is_active);
+          if (params.p_parent_id !== undefined && params.p_parent_id !== acc.id) acc.parent_id = params.p_parent_id;
+          if (params.p_is_postable !== null && params.p_is_postable !== undefined) acc.is_postable = Boolean(params.p_is_postable);
+          return { data: { ...acc }, error: null };
+        }
+        case 'post_manual_journal': {
+          const tenantId = activeTenantId ?? DEMO_TENANT_ID;
+          const userId = currentSession?.user.id ?? DEMO_ADMIN_ID;
+          const entryDate = String(params.p_entry_date ?? new Date().toISOString().slice(0, 10));
+          const description = String(params.p_description ?? '').trim();
+          const reference = params.p_reference ? String(params.p_reference).trim() : null;
+          const idempotencyKey = params.p_idempotency_key ? String(params.p_idempotency_key).trim() : null;
+          const lines = Array.isArray(params.p_lines) ? (params.p_lines as Array<Row>) : [];
+          if (!description) return { data: null, error: { message: 'Journal description is required' } };
+          if (idempotencyKey) {
+            const existing = tableRows('journal_entries').find(
+              (e) => e.tenant_id === tenantId && e.idempotency_key === idempotencyKey
+            );
+            if (existing) return { data: { ...existing }, error: null };
+          }
+          const period = tableRows('fiscal_periods').find(
+            (p) => p.tenant_id === tenantId && p.status === 'OPEN' && entryDate >= String(p.start_date) && entryDate <= String(p.end_date)
+          );
+          if (!period) {
+            return { data: null, error: { message: `PERIOD_CLOSED: No open fiscal period covers date ${entryDate}` } };
+          }
+          const totalDr = lines.reduce((s, l) => s + Number(l.debit ?? 0), 0);
+          const totalCr = lines.reduce((s, l) => s + Number(l.credit ?? 0), 0);
+          if (lines.length < 2 || totalDr <= 0 || Math.abs(totalDr - totalCr) >= 0.005) {
+            return { data: null, error: { message: 'GL_UNBALANCED: Debits and credits must match and be greater than zero' } };
+          }
+          const nowIso = new Date().toISOString();
+          const journalId = nextId('f4000001');
+          const entryCount = tableRows('journal_entries').length + 1;
+          const entry: Row = {
+            id: journalId,
+            tenant_id: tenantId,
+            branch_id: params.p_branch_id ?? null,
+            entry_no: `JRN-${String(entryCount).padStart(8, '0')}`,
+            entry_date: entryDate,
+            period_id: period.id,
+            source_type: 'MANUAL',
+            source_id: null,
+            description,
+            reference,
+            idempotency_key: idempotencyKey,
+            status: 'POSTED',
+            reversed_by_entry_id: null,
+            created_by: userId,
+            approved_by: userId,
+            posted_at: nowIso,
+          };
+          tableRows('journal_entries').unshift(entry);
+          for (const line of lines) {
+            tableRows('journal_lines').push({
+              id: nextId('f5000001'),
+              tenant_id: tenantId,
+              entry_id: journalId,
+              account_id: line.account_id,
+              cost_centre_id: line.cost_centre_id ?? null,
+              debit: Math.round(Number(line.debit ?? 0) * 100) / 100,
+              credit: Math.round(Number(line.credit ?? 0) * 100) / 100,
+              memo: line.memo ? String(line.memo).trim() : null,
+              created_at: nowIso,
+            });
+          }
+          return { data: entry, error: null };
+        }
+        case 'reverse_gl_journal': {
+          const tenantId = activeTenantId ?? DEMO_TENANT_ID;
+          const userId = currentSession?.user.id ?? DEMO_ADMIN_ID;
+          const entry = tableRows('journal_entries').find((e) => e.tenant_id === tenantId && e.id === params.p_entry_id);
+          if (!entry) return { data: null, error: { message: 'Journal entry not found' } };
+          if (entry.status === 'REVERSED' && entry.reversed_by_entry_id) {
+            const existingRev = tableRows('journal_entries').find((e) => e.id === entry.reversed_by_entry_id);
+            return { data: existingRev ?? entry, error: null };
+          }
+          if (['FEE_INVOICE', 'FEE_PAYMENT', 'REVERSAL'].includes(String(entry.source_type))) {
+            return { data: null, error: { message: 'This journal entry cannot be directly reversed' } };
+          }
+          const reversalDate = String(params.p_reversal_date ?? new Date().toISOString().slice(0, 10));
+          const period = tableRows('fiscal_periods').find(
+            (p) => p.tenant_id === tenantId && p.status === 'OPEN' && reversalDate >= String(p.start_date) && reversalDate <= String(p.end_date)
+          );
+          if (!period) return { data: null, error: { message: 'PERIOD_CLOSED: Reversal date must fall inside an open period' } };
+          const nowIso = new Date().toISOString();
+          const revId = nextId('f4000001');
+          const entryCount = tableRows('journal_entries').length + 1;
+          const revEntry: Row = {
+            id: revId,
+            tenant_id: tenantId,
+            branch_id: entry.branch_id ?? null,
+            entry_no: `JRN-${String(entryCount).padStart(8, '0')}`,
+            entry_date: reversalDate,
+            period_id: period.id,
+            source_type: 'REVERSAL',
+            source_id: entry.id,
+            description: String(params.p_reason ?? `Reversal of ${String(entry.entry_no)}`),
+            reference: entry.entry_no,
+            idempotency_key: `reversal:${String(entry.id)}`,
+            status: 'POSTED',
+            reversed_by_entry_id: null,
+            created_by: userId,
+            approved_by: userId,
+            posted_at: nowIso,
+          };
+          tableRows('journal_entries').unshift(revEntry);
+          const origLines = tableRows('journal_lines').filter((l) => l.entry_id === entry.id);
+          for (const l of origLines) {
+            tableRows('journal_lines').push({
+              id: nextId('f5000001'),
+              tenant_id: tenantId,
+              entry_id: revId,
+              account_id: l.account_id,
+              cost_centre_id: l.cost_centre_id ?? null,
+              debit: Number(l.credit ?? 0),
+              credit: Number(l.debit ?? 0),
+              memo: l.memo ? `Reversal: ${String(l.memo)}` : 'Reversal',
+              created_at: nowIso,
+            });
+          }
+          entry.status = 'REVERSED';
+          entry.reversed_by_entry_id = revId;
+          return { data: revEntry, error: null };
+        }
+        case 'upsert_cost_centre': {
+          const tenantId = activeTenantId ?? DEMO_TENANT_ID;
+          const name = String(params.p_name ?? '').trim();
+          if (params.p_id) {
+            const cc = tableRows('cost_centres').find((c) => c.tenant_id === tenantId && c.id === params.p_id);
+            if (!cc) return { data: null, error: { message: 'Cost centre not found' } };
+            if (name) cc.name = name;
+            cc.branch_id = params.p_branch_id ?? null;
+            cc.head_staff_id = params.p_head_staff_id ?? null;
+            if (params.p_is_active !== null && params.p_is_active !== undefined) cc.is_active = Boolean(params.p_is_active);
+            return { data: { ...cc }, error: null };
+          }
+          const created: Row = {
+            id: nextId('f3000001'),
+            tenant_id: tenantId,
+            branch_id: params.p_branch_id ?? null,
+            name,
+            head_staff_id: params.p_head_staff_id ?? null,
+            is_active: params.p_is_active !== false,
+            created_at: new Date().toISOString(),
+          };
+          tableRows('cost_centres').push(created);
+          return { data: created, error: null };
+        }
+        case 'update_finance_account_mapping': {
+          const tenantId = activeTenantId ?? DEMO_TENANT_ID;
+          const key = String(params.p_mapping_key ?? '');
+          const accountId = String(params.p_account_id ?? '');
+          const acc = tableRows('accounts').find((a) => a.tenant_id === tenantId && a.id === accountId && a.is_active && a.is_postable);
+          if (!acc) return { data: null, error: { message: 'Mapped account must be an active postable account' } };
+          let mapping = tableRows('finance_account_mappings').find((m) => m.tenant_id === tenantId && m.mapping_key === key);
+          if (mapping) {
+            mapping.account_id = accountId;
+          } else {
+            mapping = { tenant_id: tenantId, mapping_key: key, account_id: accountId, created_at: new Date().toISOString() };
+            tableRows('finance_account_mappings').push(mapping);
+          }
+          return { data: { ...mapping }, error: null };
+        }
+        case 'update_finance_settings': {
+          const tenantId = activeTenantId ?? DEMO_TENANT_ID;
+          const settings = tableRows('finance_settings').find((s) => s.tenant_id === tenantId);
+          if (!settings) return { data: null, error: { message: 'Finance settings not found' } };
+          if (params.p_base_currency) settings.base_currency = String(params.p_base_currency).toUpperCase().trim();
+          if (params.p_allow_negative_stock !== null && params.p_allow_negative_stock !== undefined) settings.allow_negative_stock = Boolean(params.p_allow_negative_stock);
+          if (params.p_strict_budget !== null && params.p_strict_budget !== undefined) settings.strict_budget = Boolean(params.p_strict_budget);
+          if (params.p_vat_recoverable !== null && params.p_vat_recoverable !== undefined) settings.vat_recoverable = Boolean(params.p_vat_recoverable);
+          if (params.p_match_tolerance_pct !== null && params.p_match_tolerance_pct !== undefined) settings.match_tolerance_pct = Number(params.p_match_tolerance_pct);
+          if (params.p_default_payment_terms_days !== null && params.p_default_payment_terms_days !== undefined) settings.default_payment_terms_days = Number(params.p_default_payment_terms_days);
+          if (params.p_receipt_required_above !== null && params.p_receipt_required_above !== undefined) settings.receipt_required_above = Number(params.p_receipt_required_above);
+          settings.updated_at = new Date().toISOString();
+          return { data: { ...settings }, error: null };
+        }
+        case 'run_period_close_checks': {
+          const tenantId = activeTenantId ?? DEMO_TENANT_ID;
+          const period = tableRows('fiscal_periods').find((p) => p.tenant_id === tenantId && p.id === params.p_period_id);
+          if (!period) return { data: null, error: { message: 'Fiscal period not found' } };
+          const endDate = String(period.end_date);
+          const startDate = String(period.start_date);
+          const entryIds = new Set(
+            tableRows('journal_entries')
+              .filter((e) => e.tenant_id === tenantId && String(e.entry_date) <= endDate)
+              .map((e) => String(e.id))
+          );
+          const lines = tableRows('journal_lines').filter((l) => entryIds.has(String(l.entry_id)));
+          const tbDiff = Math.round(lines.reduce((s, l) => s + Number(l.debit ?? 0) - Number(l.credit ?? 0), 0) * 100) / 100;
+          const arMapping = tableRows('finance_account_mappings').find((m) => m.tenant_id === tenantId && m.mapping_key === 'FEE_RECEIVABLE');
+          const glAr = Math.round(
+            lines
+              .filter((l) => l.account_id === arMapping?.account_id)
+              .reduce((s, l) => s + Number(l.debit ?? 0) - Number(l.credit ?? 0), 0) * 100
+          ) / 100;
+          const subAr = Math.round(
+            tableRows('invoices')
+              .filter((i) => i.tenant_id === tenantId && ['ISSUED', 'PARTIALLY_PAID', 'OVERDUE'].includes(String(i.status)))
+              .reduce((s, i) => s + Math.max(0, Number(i.total_amount ?? 0) - Number(i.paid_amount ?? 0)), 0) * 100
+          ) / 100;
+          const unapprovedExpenses = tableRows('expenses').filter(
+            (ex) => ex.tenant_id === tenantId && String(ex.expense_date) >= startDate && String(ex.expense_date) <= endDate && ['SUBMITTED', 'APPROVED'].includes(String(ex.status))
+          ).length;
+          const draftInvoices = tableRows('invoices').filter((i) => i.tenant_id === tenantId && i.status === 'DRAFT').length;
+          return {
+            data: {
+              period_id: period.id,
+              period_name: period.name,
+              trial_balance_diff: tbDiff,
+              trial_balance_ok: Math.abs(tbDiff) < 0.01,
+              gl_fees_receivable: glAr,
+              subledger_fees_receivable: subAr,
+              ar_variance: Math.round((glAr - subAr) * 100) / 100,
+              unapproved_expenses_count: unapprovedExpenses,
+              draft_invoices_count: draftInvoices,
+              checked_at: new Date().toISOString(),
+            },
+            error: null,
+          };
+        }
+        case 'lock_fiscal_period': {
+          const tenantId = activeTenantId ?? DEMO_TENANT_ID;
+          const period = tableRows('fiscal_periods').find((p) => p.tenant_id === tenantId && p.id === params.p_period_id);
+          if (!period) return { data: null, error: { message: 'Fiscal period not found' } };
+          period.status = 'LOCKED';
+          period.locked_by = currentSession?.user.id ?? DEMO_ADMIN_ID;
+          period.locked_at = new Date().toISOString();
+          return { data: { ...period }, error: null };
+        }
+        case 'reopen_fiscal_period': {
+          const tenantId = activeTenantId ?? DEMO_TENANT_ID;
+          const period = tableRows('fiscal_periods').find((p) => p.tenant_id === tenantId && p.id === params.p_period_id);
+          if (!period) return { data: null, error: { message: 'Fiscal period not found' } };
+          period.status = 'OPEN';
+          period.locked_by = null;
+          period.locked_at = null;
+          return { data: { ...period }, error: null };
+        }
+        case 'post_opening_balances': {
+          const tenantId = activeTenantId ?? DEMO_TENANT_ID;
+          const userId = currentSession?.user.id ?? DEMO_ADMIN_ID;
+          const entryDate = String(params.p_entry_date ?? '2026-09-01');
+          const lines = Array.isArray(params.p_lines) ? (params.p_lines as Array<Row>) : [];
+          const totalDr = lines.reduce((s, l) => s + Number(l.debit ?? 0), 0);
+          const totalCr = lines.reduce((s, l) => s + Number(l.credit ?? 0), 0);
+          if (lines.length < 2 || totalDr <= 0 || Math.abs(totalDr - totalCr) >= 0.005) {
+            return { data: null, error: { message: 'GL_UNBALANCED: Opening balance debits and credits must match' } };
+          }
+          const period = tableRows('fiscal_periods').find(
+            (p) => p.tenant_id === tenantId && p.status === 'OPEN' && entryDate >= String(p.start_date) && entryDate <= String(p.end_date)
+          ) ?? tableRows('fiscal_periods').find((p) => p.tenant_id === tenantId && p.status === 'OPEN');
+          if (!period) return { data: null, error: { message: 'PERIOD_CLOSED: Open fiscal period required' } };
+          const nowIso = new Date().toISOString();
+          const journalId = nextId('f4000001');
+          const entryCount = tableRows('journal_entries').length + 1;
+          const entry: Row = {
+            id: journalId,
+            tenant_id: tenantId,
+            branch_id: null,
+            entry_no: `JRN-${String(entryCount).padStart(8, '0')}`,
+            entry_date: entryDate,
+            period_id: period.id,
+            source_type: 'OPENING_BALANCE',
+            source_id: null,
+            description: String(params.p_description ?? 'Opening balances import'),
+            reference: 'OPENING-BAL',
+            idempotency_key: params.p_idempotency_key ?? null,
+            status: 'POSTED',
+            reversed_by_entry_id: null,
+            created_by: userId,
+            approved_by: userId,
+            posted_at: nowIso,
+          };
+          tableRows('journal_entries').unshift(entry);
+          for (const line of lines) {
+            tableRows('journal_lines').push({
+              id: nextId('f5000001'),
+              tenant_id: tenantId,
+              entry_id: journalId,
+              account_id: line.account_id,
+              cost_centre_id: line.cost_centre_id ?? null,
+              debit: Math.round(Number(line.debit ?? 0) * 100) / 100,
+              credit: Math.round(Number(line.credit ?? 0) * 100) / 100,
+              memo: line.memo ?? 'Opening balance',
+              created_at: nowIso,
+            });
+          }
+          return { data: entry, error: null };
+        }
+        case 'bulk_generate_term_invoices': {
+          const tenantId = activeTenantId ?? DEMO_TENANT_ID;
+          const items = Array.isArray(params.p_invoices) ? (params.p_invoices as Array<Row>) : [];
+          const created: Row[] = [];
+          const nowIso = new Date().toISOString();
+          for (const item of items) {
+            const invNumber = `INV-2026-${String(invoiceCounter).padStart(4, '0')}`;
+            invoiceCounter += 1;
+            const inv: Row = {
+              id: nextId('a0000001'),
+              tenant_id: tenantId,
+              branch_id: item.branch_id ?? DEMO_BRANCH_1_ID,
+              student_id: item.student_id,
+              invoice_number: invNumber,
+              currency: item.currency ?? 'KES',
+              total_amount: Math.round(Number(item.total_amount ?? 0) * 100) / 100,
+              paid_amount: 0,
+              status: item.status ?? 'ISSUED',
+              due_date: item.due_date,
+              created_at: nowIso,
+            };
+            tableRows('invoices').unshift(inv);
+            postMockFeeInvoiceJournal(inv);
+            created.push(inv);
+          }
+          return { data: created, error: null };
+        }
+        case 'save_budget_with_lines': {
+          const tenantId = activeTenantId ?? DEMO_TENANT_ID;
+          const userId = currentSession?.user.id ?? DEMO_ADMIN_ID;
+          const fyId = String(params.p_fiscal_year_id ?? '');
+          const ccId = params.p_cost_centre_id ? String(params.p_cost_centre_id) : null;
+          const name = String(params.p_name ?? '').trim();
+          const lines = Array.isArray(params.p_lines) ? (params.p_lines as Array<Row>) : [];
+          const nowIso = new Date().toISOString();
+          let budget = tableRows('budgets').find(
+            (b) => b.tenant_id === tenantId && b.fiscal_year_id === fyId && (b.cost_centre_id ?? null) === ccId
+          );
+          if (budget) {
+            if (budget.status === 'LOCKED') return { data: null, error: { message: 'Locked budgets cannot be modified' } };
+            budget.name = name || budget.name;
+            budget.status = 'DRAFT';
+            budget.approved_by = null;
+            budget.approved_at = null;
+            budget.updated_at = nowIso;
+          } else {
+            budget = {
+              id: nextId('f7100001'),
+              tenant_id: tenantId,
+              fiscal_year_id: fyId,
+              cost_centre_id: ccId,
+              name,
+              status: 'DRAFT',
+              created_by: userId,
+              approved_by: null,
+              approved_at: null,
+              created_at: nowIso,
+              updated_at: nowIso,
+            };
+            tableRows('budgets').unshift(budget);
+          }
+          db.budget_lines = tableRows('budget_lines').filter((l) => l.budget_id !== budget!.id);
+          for (const l of lines) {
+            tableRows('budget_lines').push({
+              id: nextId('f7200001'),
+              tenant_id: tenantId,
+              budget_id: budget.id,
+              account_id: l.account_id,
+              period_id: l.period_id ?? null,
+              allocated_amount: Math.round(Number(l.allocated_amount ?? 0) * 100) / 100,
+              notes: l.notes ?? null,
+              created_at: nowIso,
+              updated_at: nowIso,
+            });
+          }
+          return { data: { ...budget }, error: null };
+        }
+        case 'approve_budget': {
+          const tenantId = activeTenantId ?? DEMO_TENANT_ID;
+          const userId = currentSession?.user.id ?? DEMO_ADMIN_ID;
+          const budget = tableRows('budgets').find((b) => b.tenant_id === tenantId && b.id === params.p_budget_id);
+          if (!budget) return { data: null, error: { message: 'Budget not found' } };
+          if (budget.created_by === userId) {
+            return { data: null, error: { message: 'SOD_VIOLATION: Budget creator cannot approve their own budget' } };
+          }
+          const nowIso = new Date().toISOString();
+          budget.status = 'APPROVED';
+          budget.approved_by = userId;
+          budget.approved_at = nowIso;
+          budget.updated_at = nowIso;
+          tableRows('approval_actions').unshift({
+            id: nextId('f7600001'),
+            tenant_id: tenantId,
+            entity_type: 'BUDGET',
+            entity_id: budget.id,
+            actor_id: userId,
+            action: 'APPROVED',
+            comment: 'Budget approved',
+            created_at: nowIso,
+          });
+          return { data: { ...budget }, error: null };
+        }
+        case 'create_or_submit_expense': {
+          const tenantId = activeTenantId ?? DEMO_TENANT_ID;
+          const userId = currentSession?.user.id ?? DEMO_ADMIN_ID;
+          const settings = tableRows('finance_settings').find((s) => s.tenant_id === tenantId);
+          const amount = Math.round(Number(params.p_amount ?? 0) * 100) / 100;
+          const vatAmount = Math.round(Number(params.p_vat_amount ?? 0) * 100) / 100;
+          const totalAmount = Math.round((amount + vatAmount) * 100) / 100;
+          const submit = params.p_submit !== false;
+          const receiptUrl = params.p_receipt_url ? String(params.p_receipt_url).trim() : null;
+          if (totalAmount <= 0) return { data: null, error: { message: 'Expense amount must be positive' } };
+          const reqAbove = Number(settings?.receipt_required_above ?? 1000);
+          if (submit && totalAmount > reqAbove && !receiptUrl) {
+            return { data: null, error: { message: `RECEIPT_REQUIRED: A receipt reference or URL is required above ${reqAbove}` } };
+          }
+          const nowIso = new Date().toISOString();
+          const expCount = tableRows('expenses').length + 1;
+          const expense: Row = {
+            id: nextId('f7300001'),
+            tenant_id: tenantId,
+            branch_id: params.p_branch_id ?? null,
+            expense_no: `EXP-2026-${String(expCount).padStart(5, '0')}`,
+            expense_date: String(params.p_expense_date ?? nowIso.slice(0, 10)),
+            cost_centre_id: params.p_cost_centre_id ?? null,
+            account_id: params.p_account_id,
+            payee_name: String(params.p_payee_name ?? '').trim(),
+            description: String(params.p_description ?? '').trim(),
+            amount,
+            vat_amount: vatAmount,
+            total_amount: totalAmount,
+            payment_method: String(params.p_payment_method ?? 'BANK'),
+            payment_reference: null,
+            receipt_url: receiptUrl,
+            status: submit ? 'SUBMITTED' : 'DRAFT',
+            rejection_reason: null,
+            created_by: userId,
+            approved_by: null,
+            paid_by: null,
+            approved_at: null,
+            paid_at: null,
+            journal_entry_id: null,
+            created_at: nowIso,
+            updated_at: nowIso,
+          };
+          tableRows('expenses').unshift(expense);
+          if (submit) {
+            tableRows('approval_actions').unshift({
+              id: nextId('f7600001'),
+              tenant_id: tenantId,
+              entity_type: 'EXPENSE',
+              entity_id: expense.id,
+              actor_id: userId,
+              action: 'SUBMITTED',
+              comment: expense.description,
+              created_at: nowIso,
+            });
+          }
+          return { data: expense, error: null };
+        }
+        case 'approve_expense': {
+          const tenantId = activeTenantId ?? DEMO_TENANT_ID;
+          const userId = currentSession?.user.id ?? DEMO_ADMIN_ID;
+          const exp = tableRows('expenses').find((e) => e.tenant_id === tenantId && e.id === params.p_expense_id);
+          if (!exp) return { data: null, error: { message: 'Expense not found' } };
+          if (exp.status !== 'SUBMITTED') return { data: null, error: { message: 'Only submitted expenses can be approved' } };
+          if (exp.created_by === userId) {
+            return { data: null, error: { message: 'SOD_VIOLATION: Expense creator cannot approve their own expense' } };
+          }
+          const settings = tableRows('finance_settings').find((s) => s.tenant_id === tenantId);
+          if (settings?.strict_budget) {
+            const approvedBudgets = tableRows('budgets').filter(
+              (b) => b.tenant_id === tenantId && ['APPROVED', 'LOCKED'].includes(String(b.status)) && (!b.cost_centre_id || b.cost_centre_id === exp.cost_centre_id)
+            );
+            const budgetIds = new Set(approvedBudgets.map((b) => String(b.id)));
+            const allocated = tableRows('budget_lines')
+              .filter((l) => budgetIds.has(String(l.budget_id)) && l.account_id === exp.account_id)
+              .reduce((s, l) => s + Number(l.allocated_amount ?? 0), 0);
+            const spent = tableRows('expenses')
+              .filter((e) => e.tenant_id === tenantId && e.account_id === exp.account_id && (!exp.cost_centre_id || e.cost_centre_id === exp.cost_centre_id) && ['APPROVED', 'PAID'].includes(String(e.status)) && e.id !== exp.id)
+              .reduce((s, e) => s + Number(e.total_amount ?? 0), 0);
+            if (allocated <= 0 || spent + Number(exp.total_amount ?? 0) > allocated) {
+              return { data: null, error: { message: `BUDGET_EXCEEDED: Strict budget mode blocked approval (Allocated ${allocated}, Used ${spent})` } };
+            }
+          }
+          const nowIso = new Date().toISOString();
+          exp.status = 'APPROVED';
+          exp.approved_by = userId;
+          exp.approved_at = nowIso;
+          exp.updated_at = nowIso;
+          tableRows('approval_actions').unshift({
+            id: nextId('f7600001'),
+            tenant_id: tenantId,
+            entity_type: 'EXPENSE',
+            entity_id: exp.id,
+            actor_id: userId,
+            action: 'APPROVED',
+            comment: params.p_comment ?? 'Approved',
+            created_at: nowIso,
+          });
+          return { data: { ...exp }, error: null };
+        }
+        case 'reject_expense': {
+          const tenantId = activeTenantId ?? DEMO_TENANT_ID;
+          const userId = currentSession?.user.id ?? DEMO_ADMIN_ID;
+          const exp = tableRows('expenses').find((e) => e.tenant_id === tenantId && e.id === params.p_expense_id);
+          if (!exp) return { data: null, error: { message: 'Expense not found' } };
+          const nowIso = new Date().toISOString();
+          exp.status = 'REJECTED';
+          exp.rejection_reason = String(params.p_reason ?? 'Rejected');
+          exp.updated_at = nowIso;
+          tableRows('approval_actions').unshift({
+            id: nextId('f7600001'),
+            tenant_id: tenantId,
+            entity_type: 'EXPENSE',
+            entity_id: exp.id,
+            actor_id: userId,
+            action: 'REJECTED',
+            comment: exp.rejection_reason,
+            created_at: nowIso,
+          });
+          return { data: { ...exp }, error: null };
+        }
+        case 'pay_expense': {
+          const tenantId = activeTenantId ?? DEMO_TENANT_ID;
+          const userId = currentSession?.user.id ?? DEMO_ADMIN_ID;
+          const exp = tableRows('expenses').find((e) => e.tenant_id === tenantId && e.id === params.p_expense_id);
+          if (!exp) return { data: null, error: { message: 'Expense not found' } };
+          if (exp.status !== 'APPROVED') return { data: null, error: { message: 'Only approved expenses can be paid' } };
+          const settings = tableRows('finance_settings').find((s) => s.tenant_id === tenantId);
+          const mappings = tableRows('finance_account_mappings').filter((m) => m.tenant_id === tenantId);
+          const payKey = exp.payment_method === 'CASH' ? 'FEE_CASH' : exp.payment_method === 'MPESA' ? 'FEE_MPESA' : exp.payment_method === 'PETTY_CASH' ? 'PETTY_CASH' : 'FEE_BANK';
+          const cashAcc = String(mappings.find((m) => m.mapping_key === payKey)?.account_id ?? uid('f2000001', 2));
+          const vatAcc = String(mappings.find((m) => m.mapping_key === 'VAT_INPUT')?.account_id ?? uid('f2000001', 14));
+          const nowIso = new Date().toISOString();
+          const journalId = nextId('f4000001');
+          const entryCount = tableRows('journal_entries').length + 1;
+          const ref = params.p_payment_reference ? String(params.p_payment_reference).trim() : String(exp.expense_no);
+          tableRows('journal_entries').unshift({
+            id: journalId,
+            tenant_id: tenantId,
+            branch_id: exp.branch_id ?? null,
+            entry_no: `JRN-${String(entryCount).padStart(8, '0')}`,
+            entry_date: nowIso.slice(0, 10),
+            period_id: uid('f1000001', 1),
+            source_type: 'EXPENSE',
+            source_id: exp.id,
+            description: `Expense ${String(exp.expense_no)}: ${String(exp.payee_name)}`,
+            reference: ref,
+            idempotency_key: `expense_pay:${String(exp.id)}`,
+            status: 'POSTED',
+            reversed_by_entry_id: null,
+            created_by: userId,
+            approved_by: exp.approved_by,
+            posted_at: nowIso,
+          });
+          if (settings?.vat_recoverable && Number(exp.vat_amount ?? 0) > 0) {
+            tableRows('journal_lines').push(
+              { id: nextId('f5000001'), tenant_id: tenantId, entry_id: journalId, account_id: exp.account_id, cost_centre_id: exp.cost_centre_id ?? null, debit: Number(exp.amount), credit: 0, memo: String(exp.description), created_at: nowIso },
+              { id: nextId('f5000001'), tenant_id: tenantId, entry_id: journalId, account_id: vatAcc, cost_centre_id: exp.cost_centre_id ?? null, debit: Number(exp.vat_amount), credit: 0, memo: 'Recoverable VAT input', created_at: nowIso },
+              { id: nextId('f5000001'), tenant_id: tenantId, entry_id: journalId, account_id: cashAcc, cost_centre_id: null, debit: 0, credit: Number(exp.total_amount), memo: `Paid to ${String(exp.payee_name)}`, created_at: nowIso }
+            );
+          } else {
+            tableRows('journal_lines').push(
+              { id: nextId('f5000001'), tenant_id: tenantId, entry_id: journalId, account_id: exp.account_id, cost_centre_id: exp.cost_centre_id ?? null, debit: Number(exp.total_amount), credit: 0, memo: String(exp.description), created_at: nowIso },
+              { id: nextId('f5000001'), tenant_id: tenantId, entry_id: journalId, account_id: cashAcc, cost_centre_id: null, debit: 0, credit: Number(exp.total_amount), memo: `Paid to ${String(exp.payee_name)}`, created_at: nowIso }
+            );
+          }
+          exp.status = 'PAID';
+          exp.paid_by = userId;
+          exp.paid_at = nowIso;
+          exp.payment_reference = ref;
+          exp.journal_entry_id = journalId;
+          exp.updated_at = nowIso;
+          tableRows('approval_actions').unshift({
+            id: nextId('f7600001'),
+            tenant_id: tenantId,
+            entity_type: 'EXPENSE',
+            entity_id: exp.id,
+            actor_id: userId,
+            action: 'PAID',
+            comment: ref,
+            created_at: nowIso,
+          });
+          return { data: { ...exp }, error: null };
+        }
+        case 'open_petty_cash_float': {
+          const tenantId = activeTenantId ?? DEMO_TENANT_ID;
+          const userId = currentSession?.user.id ?? DEMO_ADMIN_ID;
+          const nowIso = new Date().toISOString();
+          const mappings = tableRows('finance_account_mappings').filter((m) => m.tenant_id === tenantId);
+          const pettyAcc = String(mappings.find((m) => m.mapping_key === 'PETTY_CASH')?.account_id ?? uid('f2000001', 10));
+          const initialFunding = Math.round(Number(params.p_initial_funding ?? 0) * 100) / 100;
+          const floatRow: Row = {
+            id: nextId('f7400001'),
+            tenant_id: tenantId,
+            branch_id: params.p_branch_id ?? null,
+            name: String(params.p_name ?? '').trim(),
+            custodian_id: params.p_custodian_id ?? null,
+            gl_account_id: pettyAcc,
+            float_limit: Math.round(Number(params.p_float_limit ?? 0) * 100) / 100,
+            current_balance: initialFunding,
+            is_active: true,
+            created_at: nowIso,
+            updated_at: nowIso,
+          };
+          tableRows('petty_cash_floats').push(floatRow);
+          if (initialFunding > 0) {
+            const srcKey = params.p_funding_source === 'CASH' ? 'FEE_CASH' : params.p_funding_source === 'MPESA' ? 'FEE_MPESA' : 'FEE_BANK';
+            const srcAcc = String(mappings.find((m) => m.mapping_key === srcKey)?.account_id ?? uid('f2000001', 2));
+            const txId = nextId('f7500001');
+            const txNo = `PCV-2026-${String(tableRows('petty_cash_transactions').length + 1).padStart(5, '0')}`;
+            const journalId = nextId('f4000001');
+            tableRows('journal_entries').unshift({
+              id: journalId,
+              tenant_id: tenantId,
+              branch_id: params.p_branch_id ?? null,
+              entry_no: `JRN-${String(tableRows('journal_entries').length + 1).padStart(8, '0')}`,
+              entry_date: nowIso.slice(0, 10),
+              period_id: uid('f1000001', 1),
+              source_type: 'PETTY_CASH',
+              source_id: txId,
+              description: `Petty cash float opening funding: ${String(floatRow.name)}`,
+              reference: txNo,
+              idempotency_key: `pc_open:${String(floatRow.id)}`,
+              status: 'POSTED',
+              reversed_by_entry_id: null,
+              created_by: userId,
+              approved_by: userId,
+              posted_at: nowIso,
+            });
+            tableRows('journal_lines').push(
+              { id: nextId('f5000001'), tenant_id: tenantId, entry_id: journalId, account_id: pettyAcc, cost_centre_id: null, debit: initialFunding, credit: 0, memo: 'Fund petty cash float', created_at: nowIso },
+              { id: nextId('f5000001'), tenant_id: tenantId, entry_id: journalId, account_id: srcAcc, cost_centre_id: null, debit: 0, credit: initialFunding, memo: 'Transfer to petty cash', created_at: nowIso }
+            );
+            tableRows('petty_cash_transactions').unshift({
+              id: txId,
+              tenant_id: tenantId,
+              float_id: floatRow.id,
+              tx_no: txNo,
+              tx_date: nowIso.slice(0, 10),
+              tx_type: 'OPENING',
+              account_id: srcAcc,
+              cost_centre_id: null,
+              payee_name: null,
+              description: 'Initial float funding',
+              amount: initialFunding,
+              receipt_ref: txNo,
+              created_by: userId,
+              approved_by: userId,
+              journal_entry_id: journalId,
+              created_at: nowIso,
+            });
+          }
+          return { data: floatRow, error: null };
+        }
+        case 'record_petty_cash_disbursement': {
+          const tenantId = activeTenantId ?? DEMO_TENANT_ID;
+          const userId = currentSession?.user.id ?? DEMO_ADMIN_ID;
+          const floatRow = tableRows('petty_cash_floats').find((f) => f.tenant_id === tenantId && f.id === params.p_float_id);
+          if (!floatRow) return { data: null, error: { message: 'Petty cash float not found' } };
+          const amount = Math.round(Number(params.p_amount ?? 0) * 100) / 100;
+          if (amount <= 0 || amount > Number(floatRow.current_balance ?? 0)) {
+            return { data: null, error: { message: `Insufficient petty cash float balance (${String(floatRow.current_balance)} available)` } };
+          }
+          const nowIso = new Date().toISOString();
+          const txId = nextId('f7500001');
+          const txNo = `PCV-2026-${String(tableRows('petty_cash_transactions').length + 1).padStart(5, '0')}`;
+          const journalId = nextId('f4000001');
+          const desc = String(params.p_description ?? '').trim();
+          const payee = String(params.p_payee_name ?? '').trim();
+          tableRows('journal_entries').unshift({
+            id: journalId,
+            tenant_id: tenantId,
+            branch_id: floatRow.branch_id ?? null,
+            entry_no: `JRN-${String(tableRows('journal_entries').length + 1).padStart(8, '0')}`,
+            entry_date: String(params.p_tx_date ?? nowIso.slice(0, 10)),
+            period_id: uid('f1000001', 1),
+            source_type: 'PETTY_CASH',
+            source_id: txId,
+            description: `Petty cash voucher ${txNo}: ${desc}`,
+            reference: params.p_receipt_ref ? String(params.p_receipt_ref).trim() : txNo,
+            idempotency_key: `pc_disb:${txId}`,
+            status: 'POSTED',
+            reversed_by_entry_id: null,
+            created_by: userId,
+            approved_by: userId,
+            posted_at: nowIso,
+          });
+          tableRows('journal_lines').push(
+            { id: nextId('f5000001'), tenant_id: tenantId, entry_id: journalId, account_id: params.p_account_id, cost_centre_id: params.p_cost_centre_id ?? null, debit: amount, credit: 0, memo: desc, created_at: nowIso },
+            { id: nextId('f5000001'), tenant_id: tenantId, entry_id: journalId, account_id: floatRow.gl_account_id, cost_centre_id: null, debit: 0, credit: amount, memo: `Petty cash paid to ${payee}`, created_at: nowIso }
+          );
+          const tx: Row = {
+            id: txId,
+            tenant_id: tenantId,
+            float_id: floatRow.id,
+            tx_no: txNo,
+            tx_date: String(params.p_tx_date ?? nowIso.slice(0, 10)),
+            tx_type: 'DISBURSEMENT',
+            account_id: params.p_account_id,
+            cost_centre_id: params.p_cost_centre_id ?? null,
+            payee_name: payee,
+            description: desc,
+            amount,
+            receipt_ref: params.p_receipt_ref ? String(params.p_receipt_ref).trim() : null,
+            created_by: userId,
+            approved_by: userId,
+            journal_entry_id: journalId,
+            created_at: nowIso,
+          };
+          tableRows('petty_cash_transactions').unshift(tx);
+          floatRow.current_balance = Math.round((Number(floatRow.current_balance) - amount) * 100) / 100;
+          floatRow.updated_at = nowIso;
+          return { data: tx, error: null };
+        }
+        case 'replenish_petty_cash_float': {
+          const tenantId = activeTenantId ?? DEMO_TENANT_ID;
+          const userId = currentSession?.user.id ?? DEMO_ADMIN_ID;
+          const floatRow = tableRows('petty_cash_floats').find((f) => f.tenant_id === tenantId && f.id === params.p_float_id);
+          if (!floatRow) return { data: null, error: { message: 'Petty cash float not found' } };
+          const amount = Math.round(Number(params.p_amount ?? 0) * 100) / 100;
+          if (amount <= 0) return { data: null, error: { message: 'Replenishment amount must be positive' } };
+          if (Number(floatRow.current_balance) + amount > Number(floatRow.float_limit)) {
+            return { data: null, error: { message: `Replenishment exceeds float limit (${String(floatRow.float_limit)})` } };
+          }
+          const mappings = tableRows('finance_account_mappings').filter((m) => m.tenant_id === tenantId);
+          const srcKey = params.p_funding_source === 'CASH' ? 'FEE_CASH' : params.p_funding_source === 'MPESA' ? 'FEE_MPESA' : 'FEE_BANK';
+          const srcAcc = String(mappings.find((m) => m.mapping_key === srcKey)?.account_id ?? uid('f2000001', 2));
+          const nowIso = new Date().toISOString();
+          const txId = nextId('f7500001');
+          const txNo = `PCV-2026-${String(tableRows('petty_cash_transactions').length + 1).padStart(5, '0')}`;
+          const journalId = nextId('f4000001');
+          tableRows('journal_entries').unshift({
+            id: journalId,
+            tenant_id: tenantId,
+            branch_id: floatRow.branch_id ?? null,
+            entry_no: `JRN-${String(tableRows('journal_entries').length + 1).padStart(8, '0')}`,
+            entry_date: nowIso.slice(0, 10),
+            period_id: uid('f1000001', 1),
+            source_type: 'PETTY_CASH',
+            source_id: txId,
+            description: `Petty cash replenishment: ${String(floatRow.name)}`,
+            reference: params.p_reference ? String(params.p_reference).trim() : txNo,
+            idempotency_key: `pc_replenish:${txId}`,
+            status: 'POSTED',
+            reversed_by_entry_id: null,
+            created_by: userId,
+            approved_by: userId,
+            posted_at: nowIso,
+          });
+          tableRows('journal_lines').push(
+            { id: nextId('f5000001'), tenant_id: tenantId, entry_id: journalId, account_id: floatRow.gl_account_id, cost_centre_id: null, debit: amount, credit: 0, memo: 'Replenish petty cash float', created_at: nowIso },
+            { id: nextId('f5000001'), tenant_id: tenantId, entry_id: journalId, account_id: srcAcc, cost_centre_id: null, debit: 0, credit: amount, memo: 'Float replenishment transfer', created_at: nowIso }
+          );
+          const tx: Row = {
+            id: txId,
+            tenant_id: tenantId,
+            float_id: floatRow.id,
+            tx_no: txNo,
+            tx_date: nowIso.slice(0, 10),
+            tx_type: 'REPLENISHMENT',
+            account_id: srcAcc,
+            cost_centre_id: null,
+            payee_name: null,
+            description: 'Petty cash replenishment',
+            amount,
+            receipt_ref: params.p_reference ? String(params.p_reference).trim() : null,
+            created_by: userId,
+            approved_by: userId,
+            journal_entry_id: journalId,
+            created_at: nowIso,
+          };
+          tableRows('petty_cash_transactions').unshift(tx);
+          floatRow.current_balance = Math.round((Number(floatRow.current_balance) + amount) * 100) / 100;
+          floatRow.updated_at = nowIso;
+          return { data: tx, error: null };
+        }
+        case 'upsert_assessment_scores': {
+          const tenantId = String(params.p_tenant_id ?? activeTenantId ?? DEMO_TENANT_ID);
+          const assessmentId = String(params.p_assessment_id ?? '');
+          const rows = Array.isArray(params.p_rows) ? (params.p_rows as Row[]) : [];
+          const via = String(params.p_via ?? 'GRID');
+          const reason = params.p_reason ? String(params.p_reason) : null;
+          const changeRequestId = params.p_change_request_id ? String(params.p_change_request_id) : null;
+          const userId = currentSession?.user.id ?? DEMO_TEACHER_1_ID;
+
+          const assessment = tableRows('assessments').find(
+            (a) => a.id === assessmentId && a.tenant_id === tenantId
+          );
+          if (!assessment) {
+            return { data: null, error: { message: 'NOT_FOUND: Assessment not found' } };
+          }
+
+          if (
+            via !== 'CHANGE_REQUEST' &&
+            (assessment.status === 'LOCKED' ||
+              (assessment.lock_at && new Date(String(assessment.lock_at)).getTime() <= Date.now()))
+          ) {
+            return {
+              data: null,
+              error: { message: 'MARKS_LOCKED: Assessment is locked. Submit a mark change request.' },
+            };
+          }
+
+          const results: Row[] = [];
+          let savedCount = 0;
+          const nowIso = new Date().toISOString();
+          const maxScore = Number(assessment.max_score ?? 100);
+          const mode = String(assessment.mode ?? 'NUMERIC');
+
+          for (const entry of rows) {
+            const studentId = String(entry.student_id ?? '');
+            const status = String(entry.status ?? 'SCORED').trim() || 'SCORED';
+            const comment = entry.comment != null ? String(entry.comment).trim() || null : null;
+            const baseVersion =
+              entry.base_version != null && Number.isFinite(Number(entry.base_version))
+                ? Number(entry.base_version)
+                : null;
+
+            const enrolled = tableRows('enrollments').some(
+              (e) =>
+                e.tenant_id === tenantId &&
+                e.classroom_id === assessment.classroom_id &&
+                e.student_id === studentId &&
+                e.is_active !== false
+            );
+            if (!enrolled) {
+              results.push({ student_id: studentId, result: 'INVALID', error: 'STUDENT_NOT_IN_CLASS' });
+              continue;
+            }
+
+            if (!['SCORED', 'ABSENT', 'EXCUSED', 'NOT_SAT'].includes(status)) {
+              results.push({ student_id: studentId, result: 'INVALID', error: 'INVALID_STATE' });
+              continue;
+            }
+
+            let score: number | null = null;
+            let rubricLevelId: string | null = null;
+            let gradeSymbol: string | null = null;
+
+            if (status === 'SCORED') {
+              if (mode === 'NUMERIC') {
+                if (entry.score === null || entry.score === undefined || String(entry.score).trim() === '') {
+                  results.push({ student_id: studentId, result: 'INVALID', error: 'SCORE_REQUIRED' });
+                  continue;
+                }
+                const parsed = Number(entry.score);
+                if (!Number.isFinite(parsed) || parsed < 0 || parsed > maxScore) {
+                  results.push({ student_id: studentId, result: 'INVALID', error: 'OUT_OF_RANGE' });
+                  continue;
+                }
+                score = Math.round(parsed * 100) / 100;
+                const pct = maxScore > 0 ? (score / maxScore) * 100 : 0;
+                const matchedBoundary = tableRows('grade_boundaries')
+                  .filter((gb) => gb.tenant_id === tenantId && pct >= Number(gb.min_score) && pct <= Number(gb.max_score))
+                  .sort((a, b) => Number(b.min_score) - Number(a.min_score))[0];
+                gradeSymbol = matchedBoundary
+                  ? String(matchedBoundary.symbol)
+                  : pct >= 90
+                    ? 'A*'
+                    : pct >= 80
+                      ? 'A'
+                      : pct >= 70
+                        ? 'B'
+                        : pct >= 60
+                          ? 'C'
+                          : pct >= 50
+                            ? 'D'
+                            : 'E';
+              } else {
+                const lvlId = String(entry.rubric_level_id ?? '').trim();
+                const level = tableRows('rubric_levels').find(
+                  (rl) => rl.id === lvlId && rl.scale_id === assessment.rubric_scale_id
+                );
+                if (!level) {
+                  results.push({ student_id: studentId, result: 'INVALID', error: 'INVALID_LEVEL' });
+                  continue;
+                }
+                rubricLevelId = lvlId;
+                gradeSymbol = String(level.code);
+              }
+            }
+
+            const existing = tableRows('assessment_scores').find(
+              (s) => s.assessment_id === assessmentId && s.student_id === studentId
+            );
+
+            if (existing && baseVersion !== null && baseVersion !== Number(existing.version ?? 1)) {
+              results.push({
+                student_id: studentId,
+                result: 'CONFLICT',
+                server: {
+                  score: existing.score ?? null,
+                  status: existing.status ?? 'SCORED',
+                  rubric_level_id: existing.rubric_level_id ?? null,
+                  version: Number(existing.version ?? 1),
+                },
+              });
+              continue;
+            }
+
+            const existingComment = existing?.remarks ?? null;
+            const targetComment = comment ?? existingComment;
+            if (
+              existing &&
+              (existing.score ?? null) === score &&
+              String(existing.status ?? 'SCORED') === status &&
+              (existing.rubric_level_id ?? null) === rubricLevelId &&
+              existingComment === targetComment
+            ) {
+              results.push({
+                student_id: studentId,
+                result: 'UNCHANGED',
+                version: Number(existing.version ?? 1),
+              });
+              continue;
+            }
+
+            const oldScore = existing ? (existing.score as number | null) : null;
+            const oldStatus = existing ? String(existing.status ?? 'SCORED') : null;
+            const oldRubric = existing ? (existing.rubric_level_id as string | null) : null;
+            let scoreId: string;
+            let newVersion: number;
+
+            if (existing) {
+              newVersion = Number(existing.version ?? 1) + 1;
+              scoreId = String(existing.id);
+              existing.score = score;
+              existing.status = status;
+              existing.rubric_level_id = rubricLevelId;
+              existing.grade_symbol = gradeSymbol;
+              existing.remarks = targetComment;
+              existing.version = newVersion;
+              existing.graded_by = userId;
+              existing.graded_at = nowIso;
+              existing.updated_at = nowIso;
+            } else {
+              newVersion = 1;
+              scoreId = nextId('a3000001');
+              tableRows('assessment_scores').push({
+                id: scoreId,
+                tenant_id: tenantId,
+                assessment_id: assessmentId,
+                student_id: studentId,
+                score,
+                status,
+                rubric_level_id: rubricLevelId,
+                grade_symbol: gradeSymbol,
+                remarks: comment,
+                version: newVersion,
+                graded_by: userId,
+                graded_at: nowIso,
+                updated_at: nowIso,
+              });
+            }
+
+            tableRows('assessment_score_history').unshift({
+              id: nextId('ac000001'),
+              tenant_id: tenantId,
+              score_id: scoreId,
+              assessment_id: assessmentId,
+              student_id: studentId,
+              old_score: oldScore,
+              new_score: score,
+              old_status: oldStatus,
+              new_status: status,
+              old_rubric_level_id: oldRubric,
+              new_rubric_level_id: rubricLevelId,
+              changed_by: userId,
+              reason,
+              change_request_id: changeRequestId,
+              changed_at: nowIso,
+            });
+
+            savedCount += 1;
+            results.push({ student_id: studentId, result: 'SAVED', version: newVersion });
+          }
+
+          if (assessment.status === 'DRAFT' && savedCount > 0) {
+            assessment.status = 'OPEN';
+            assessment.updated_at = nowIso;
+          }
+
+          if (savedCount > 0) {
+            tableRows('audit_logs').unshift({
+              id: nextId('f9000001'),
+              tenant_id: tenantId,
+              branch_id: assessment.branch_id ?? null,
+              actor_id: userId,
+              action: 'MARKS_SAVED',
+              entity_type: 'assessment',
+              entity_id: assessmentId,
+              new_values: { saved_count: savedCount, via },
+              created_at: nowIso,
+            });
+          }
+
+          return { data: { results }, error: null };
+        }
+        case 'review_mark_change_request': {
+          const tenantId = String(params.p_tenant_id ?? activeTenantId ?? DEMO_TENANT_ID);
+          const requestId = String(params.p_request_id ?? '');
+          const decision = String(params.p_decision ?? '');
+          const reviewNote = params.p_review_note ? String(params.p_review_note) : null;
+          const userId = currentSession?.user.id ?? DEMO_TEACHER_1_ID;
+
+          const reqRow = tableRows('mark_change_requests').find(
+            (r) => r.id === requestId && r.tenant_id === tenantId
+          );
+          if (!reqRow) {
+            return { data: null, error: { message: 'NOT_FOUND: Change request not found' } };
+          }
+          if (reqRow.status !== 'PENDING') {
+            return { data: null, error: { message: 'INVALID_STATE: Request already processed' } };
+          }
+          if (reqRow.requested_by === userId) {
+            return {
+              data: null,
+              error: {
+                message: 'SOD_VIOLATION: Requester cannot approve or reject their own mark change request',
+              },
+            };
+          }
+          if (decision !== 'APPROVED' && decision !== 'REJECTED') {
+            return { data: null, error: { message: 'INVALID_STATE: Decision must be APPROVED or REJECTED' } };
+          }
+
+          if (decision === 'APPROVED') {
+            const applyRes = await this.rpc('upsert_assessment_scores', {
+              p_tenant_id: tenantId,
+              p_assessment_id: reqRow.assessment_id,
+              p_rows: reqRow.changes,
+              p_via: 'CHANGE_REQUEST',
+              p_reason: reqRow.reason,
+              p_change_request_id: reqRow.id,
+            });
+            if (applyRes.error) return applyRes;
+          }
+
+          const nowIso = new Date().toISOString();
+          reqRow.status = decision;
+          reqRow.reviewed_by = userId;
+          reqRow.reviewed_at = nowIso;
+          reqRow.review_note = reviewNote;
+          reqRow.updated_at = nowIso;
+
+          tableRows('audit_logs').unshift({
+            id: nextId('f9000001'),
+            tenant_id: tenantId,
+            branch_id: null,
+            actor_id: userId,
+            action: decision === 'APPROVED' ? 'MARK_CHANGE_APPROVED' : 'MARK_CHANGE_REJECTED',
+            entity_type: 'mark_change_request',
+            entity_id: reqRow.id,
+            new_values: { assessment_id: reqRow.assessment_id, review_note: reviewNote },
+            created_at: nowIso,
+          });
+
+          return { data: reqRow, error: null };
         }
         default:
           return { data: null, error: null };

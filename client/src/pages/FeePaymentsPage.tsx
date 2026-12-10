@@ -84,6 +84,7 @@ const METHOD_TABS: Array<{ key: 'all' | FeePaymentMethod; label: string }> = [
   { key: 'BANK', label: 'Bank' },
   { key: 'CASH', label: 'Cash' },
   { key: 'STRIPE', label: 'Stripe & Link' },
+  { key: 'WALLET', label: 'Guardian Wallet' },
 ];
 
 export default function FeePaymentsPage() {

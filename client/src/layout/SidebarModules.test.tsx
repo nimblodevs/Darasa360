@@ -14,11 +14,15 @@ const mocks = vi.hoisted(() => ({
     currentBranchId: 'all',
     isAdmin: true,
     isPlatformAdmin: false,
+    portalPersona: 'ADMIN' as 'ADMIN' | 'PLATFORM_ADMIN' | 'STAFF' | 'TEACHER' | 'PARENT' | 'STUDENT' | 'GUEST',
     guardian: null,
-    can: vi.fn(() => true),
+    student: null,
+    can: vi.fn<(mod: string) => boolean>(() => true),
     canAction: vi.fn(() => true),
     canWallet: vi.fn(() => false),
     canPar: vi.fn(() => false),
+    canTeacherPortal: vi.fn(() => true),
+    canStudentPortal: vi.fn(() => false),
     canManageTenantModule: vi.fn(() => true),
     branchName: vi.fn(() => 'All branches'),
   },
@@ -42,7 +46,11 @@ describe('Sidebar split module mounting', () => {
     vi.clearAllMocks();
     mocks.workspace.isAdmin = true;
     mocks.workspace.isPlatformAdmin = false;
+    mocks.workspace.portalPersona = 'ADMIN';
     mocks.workspace.can.mockReturnValue(true);
+    mocks.workspace.canAction.mockReturnValue(true);
+    mocks.workspace.canTeacherPortal.mockReturnValue(true);
+    mocks.workspace.canStudentPortal.mockReturnValue(false);
     mocks.workspace.canManageTenantModule.mockReturnValue(true);
     mocks.workspace.tenant.settings = { boardingEnabled: false };
   });
@@ -131,5 +139,59 @@ describe('Sidebar split module mounting', () => {
 
     expect(screen.queryByRole('link', { name: 'Boarding Setup' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Hostels' })).not.toBeInTheDocument();
+  });
+
+  it('scopes Teacher sidebar exclusively to Dashboard, Teacher Portal, Book borrowing, and Reports', () => {
+    mocks.workspace.isAdmin = false;
+    mocks.workspace.isPlatformAdmin = false;
+    mocks.workspace.portalPersona = 'TEACHER';
+    mocks.workspace.can.mockImplementation((mod: string) =>
+      ['dashboard', 'library'].includes(mod)
+    );
+    mocks.workspace.canAction.mockReturnValue(false);
+    mocks.workspace.canManageTenantModule.mockReturnValue(false);
+    mocks.workspace.canTeacherPortal.mockReturnValue(true);
+    mocks.workspace.canStudentPortal.mockReturnValue(false);
+
+    render(
+      <MemoryRouter initialEntries={['/']}>
+        <Sidebar />
+      </MemoryRouter>
+    );
+
+    const allowedLinks = [
+      'Dashboard',
+      'Teacher Overview',
+      'My Classes',
+      'Attendance Register',
+      'Grading',
+      'Assignments',
+      'Timetable',
+      'Notices & Pastoral',
+      'Class Reports',
+      'Book Catalog',
+      'Circulation & Loans',
+      'Library Reports',
+    ];
+    for (const label of allowedLinks) {
+      expect(screen.getByRole('link', { name: label })).toBeInTheDocument();
+    }
+
+    const forbiddenLinks = [
+      'Student Records',
+      'Classrooms',
+      'Invoices',
+      'Issue Book',
+      'Library Setup',
+      'Stocktake & Weeding',
+      'Gate Log',
+      'Live Trips & Boarding',
+      'Student Home',
+      'My Children',
+      'Audit Logs',
+    ];
+    for (const label of forbiddenLinks) {
+      expect(screen.queryByRole('link', { name: label })).not.toBeInTheDocument();
+    }
   });
 });

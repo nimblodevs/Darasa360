@@ -104,8 +104,8 @@ join public.tenants tenant on tenant.slug = seed.slug
 cross join (
   values
     ('School Administrator / Principal', 'TENANT', '["dashboard", "organization", "users", "roles", "curricula", "grade_levels", "calendar", "classrooms", "students", "enrollments", "cocurricular", "library", "timetable", "invoices", "finance", "boarding", "transport", "audit"]'),
-    ('Class Teacher', 'BRANCH', '["dashboard", "calendar", "classrooms", "students", "enrollments", "timetable", "library"]'),
-    ('Subject Teacher', 'BRANCH', '["dashboard", "curricula", "grade_levels", "students", "timetable", "library"]'),
+    ('Class Teacher', 'BRANCH', '["dashboard", "library:view"]'),
+    ('Subject Teacher', 'BRANCH', '["dashboard", "library:view"]'),
     ('Bursar', 'TENANT', '["dashboard", "invoices", "finance"]'),
     ('Parent / Guardian', 'TENANT', '["dashboard", "calendar", "timetable", "invoices"]'),
     ('Student', 'BRANCH', '["dashboard", "calendar", "timetable", "library"]')
@@ -1325,8 +1325,17 @@ begin
     join seed_schools seed on seed.slug = tenant.slug
   loop
     perform private.seed_finance_defaults(v_tenant_id);
+    perform private.seed_teacher_portal_defaults(v_tenant_id);
   end loop;
 end $$;
+
+update public.classrooms c
+set class_teacher_id = p.id
+from public.profiles p
+where c.tenant_id = p.tenant_id
+  and c.class_teacher_id is null
+  and lower(p.email) like 'teacher@%'
+  and c.name ilike '%Acacia%';
 
 insert into public.jenga_merchant_configs (
   tenant_id,
@@ -1349,5 +1358,54 @@ select
 from public.tenants tenant
 join seed_schools seed on seed.slug = tenant.slug
 on conflict (tenant_id) do nothing;
+
+insert into public.portal_announcements (
+  tenant_id,
+  branch_id,
+  target_audience,
+  title,
+  body,
+  priority,
+  published_by_name
+)
+select
+  tenant.id,
+  null,
+  'ALL',
+  'Welcome to the Term 3 Academic Portal',
+  'Teachers, parents, and learners can now review timetables, attendance logs, grades, and campus notices directly in Darasa360.',
+  'NORMAL',
+  'Principal Office'
+from public.tenants tenant
+join seed_schools seed on seed.slug = tenant.slug
+where not exists (
+  select 1
+  from public.portal_announcements existing
+  where existing.tenant_id = tenant.id
+    and existing.title = 'Welcome to the Term 3 Academic Portal'
+);
+
+insert into public.teaching_notes (
+  tenant_id,
+  teacher_id,
+  title,
+  body,
+  published
+)
+select
+  tenant.id,
+  p.id,
+  'Quadratic Formula & Discriminant Worked Guide',
+  'Step-by-step summary of b^2 - 4ac root classification with 5 worked practice questions for weekend revision.',
+  true
+from public.tenants tenant
+join seed_schools seed on seed.slug = tenant.slug
+join public.profiles p on p.tenant_id = tenant.id and lower(p.email) like 'teacher@%'
+where not exists (
+  select 1
+  from public.teaching_notes tn
+  where tn.tenant_id = tenant.id
+    and tn.title = 'Quadratic Formula & Discriminant Worked Guide'
+);
 
 commit;

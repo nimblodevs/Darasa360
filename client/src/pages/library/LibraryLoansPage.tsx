@@ -346,7 +346,14 @@ export default function LibraryLoansPage() {
                 </Link>
               </Button>
             </div>
-          ) : null
+          ) : (
+            <Button size="sm" asChild className="whitespace-nowrap">
+              <Link to="/library">
+                <BookPlus className="size-4" />
+                Borrow a book
+              </Link>
+            </Button>
+          )
         }
       />
 

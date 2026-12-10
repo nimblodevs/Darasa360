@@ -3,7 +3,7 @@ export type ScopeLevel = 'TENANT' | 'BRANCH';
 export type GradingType = 'PERCENTAGE' | 'GPA' | 'RUBRIC';
 export type StudentStatus = 'APPLICANT' | 'ACTIVE' | 'TRANSFERRED' | 'GRADUATED' | 'WITHDRAWN';
 export type InvoiceStatus = 'DRAFT' | 'ISSUED' | 'PARTIALLY_PAID' | 'PAID' | 'OVERDUE' | 'VOID';
-export type FeePaymentMethod = 'CASH' | 'BANK' | 'MPESA' | 'STRIPE' | 'UNSPECIFIED';
+export type FeePaymentMethod = 'CASH' | 'BANK' | 'MPESA' | 'STRIPE' | 'WALLET' | 'UNSPECIFIED';
 export type UserRole = 'user' | 'admin';
 export type SchoolType = 'STANDALONE' | 'MULTI_BRANCH';
 
@@ -194,6 +194,7 @@ export interface Student {
   id: string;
   tenant_id: string;
   branch_id: string;
+  user_id?: string | null;
   admission_number: string;
   first_name: string;
   last_name: string;
@@ -478,7 +479,23 @@ export type FinanceMappingKey =
   | 'FEE_BANK'
   | 'FEE_MPESA'
   | 'FEE_STRIPE'
-  | 'FEE_UNSPECIFIED';
+  | 'FEE_UNSPECIFIED'
+  | 'FEES_ADVANCE'
+  | 'GRNI'
+  | 'ACCOUNTS_PAYABLE'
+  | 'VAT_INPUT'
+  | 'WHT_PAYABLE'
+  | 'PURCHASE_PRICE_VARIANCE'
+  | 'COGS'
+  | 'STOCK_SALES_INCOME'
+  | 'INVENTORY_LOSS'
+  | 'PETTY_CASH'
+  | 'SUSPENSE'
+  | 'ACCUMULATED_SURPLUS'
+  | 'LIBRARY_FINE_INCOME'
+  | 'ACTIVITY_INCOME'
+  | 'BURSARY_EXPENSE';
+
 export type JournalSourceType =
   | 'MANUAL'
   | 'FEE_INVOICE'
@@ -487,12 +504,27 @@ export type JournalSourceType =
   | 'SUPPLIER_INVOICE'
   | 'SUPPLIER_PAYMENT'
   | 'STOCK_ISSUE'
+  | 'STOCK_SALE'
+  | 'STOCK_ADJUSTMENT'
+  | 'GOODS_RECEIPT'
+  | 'PETTY_CASH'
+  | 'OPENING_BALANCE'
+  | 'REVERSAL'
+  | 'WALLET_TOPUP'
+  | 'WALLET_SETTLEMENT'
   | 'ADJUSTMENT';
+
 export type JournalEntryStatus = 'POSTED' | 'REVERSED';
 
 export interface FinanceSettings {
   tenant_id: string;
   base_currency: string;
+  allow_negative_stock?: boolean;
+  strict_budget?: boolean;
+  vat_recoverable?: boolean;
+  match_tolerance_pct?: number;
+  default_payment_terms_days?: number;
+  receipt_required_above?: number;
   created_at: string;
   updated_at: string;
 }
@@ -517,6 +549,8 @@ export interface FiscalPeriod {
   start_date: string;
   end_date: string;
   status: FiscalPeriodStatus;
+  locked_by?: string | null;
+  locked_at?: string | null;
   created_at: string;
 }
 
@@ -530,6 +564,7 @@ export interface Account {
   is_postable: boolean;
   normal_balance: NormalBalance;
   is_active: boolean;
+  is_system?: boolean;
   created_at: string;
 }
 
@@ -560,6 +595,8 @@ export interface JournalEntry {
   source_type: JournalSourceType;
   source_id: string | null;
   description: string;
+  reference?: string | null;
+  idempotency_key?: string | null;
   status: JournalEntryStatus;
   reversed_by_entry_id: string | null;
   created_by: string | null;
@@ -576,6 +613,123 @@ export interface JournalLine {
   debit: number;
   credit: number;
   memo: string | null;
+  created_at: string;
+}
+
+export interface PeriodCloseCheckResult {
+  period_id: string;
+  period_name: string;
+  trial_balance_diff: number;
+  trial_balance_ok: boolean;
+  gl_fees_receivable: number;
+  subledger_fees_receivable: number;
+  ar_variance: number;
+  unapproved_expenses_count: number;
+  draft_invoices_count: number;
+  checked_at: string;
+}
+
+export type BudgetStatus = 'DRAFT' | 'APPROVED' | 'LOCKED';
+export interface Budget {
+  id: string;
+  tenant_id: string;
+  fiscal_year_id: string;
+  cost_centre_id: string | null;
+  name: string;
+  status: BudgetStatus;
+  created_by: string | null;
+  approved_by: string | null;
+  approved_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface BudgetLine {
+  id: string;
+  tenant_id: string;
+  budget_id: string;
+  account_id: string;
+  period_id: string | null;
+  allocated_amount: number;
+  notes: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export type ExpenseStatus = 'DRAFT' | 'SUBMITTED' | 'APPROVED' | 'PAID' | 'REJECTED' | 'VOID';
+export type ExpensePaymentMethod = 'CASH' | 'BANK' | 'MPESA' | 'PETTY_CASH';
+
+export interface Expense {
+  id: string;
+  tenant_id: string;
+  branch_id: string | null;
+  expense_no: string;
+  expense_date: string;
+  cost_centre_id: string | null;
+  account_id: string;
+  payee_name: string;
+  description: string;
+  amount: number;
+  vat_amount: number;
+  total_amount: number;
+  payment_method: ExpensePaymentMethod;
+  payment_reference: string | null;
+  receipt_url: string | null;
+  status: ExpenseStatus;
+  rejection_reason: string | null;
+  created_by: string | null;
+  approved_by: string | null;
+  paid_by: string | null;
+  approved_at: string | null;
+  paid_at: string | null;
+  journal_entry_id: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PettyCashFloat {
+  id: string;
+  tenant_id: string;
+  branch_id: string | null;
+  name: string;
+  custodian_id: string | null;
+  gl_account_id: string;
+  float_limit: number;
+  current_balance: number;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export type PettyCashTxType = 'OPENING' | 'DISBURSEMENT' | 'REPLENISHMENT' | 'RETURN';
+
+export interface PettyCashTransaction {
+  id: string;
+  tenant_id: string;
+  float_id: string;
+  tx_no: string;
+  tx_date: string;
+  tx_type: PettyCashTxType;
+  account_id: string | null;
+  cost_centre_id: string | null;
+  payee_name: string | null;
+  description: string;
+  amount: number;
+  receipt_ref: string | null;
+  created_by: string | null;
+  approved_by: string | null;
+  journal_entry_id: string | null;
+  created_at: string;
+}
+
+export interface ApprovalAction {
+  id: string;
+  tenant_id: string;
+  entity_type: string;
+  entity_id: string;
+  actor_id: string | null;
+  action: 'SUBMITTED' | 'APPROVED' | 'REJECTED' | 'RETURNED' | 'PAID';
+  comment: string | null;
   created_at: string;
 }
 
@@ -2953,4 +3107,977 @@ export interface StudentPassout {
   watchlistFlagged: boolean;
   notes: string | null;
   created_at: string;
+}
+
+// Teacher, Parent & Student Portals
+export type PortalPersona = 'ADMIN' | 'TEACHER' | 'PARENT' | 'STUDENT' | 'STAFF';
+
+export type AttendanceStatus = 'PRESENT' | 'ABSENT' | 'LATE' | 'EXCUSED' | 'SUSPENDED';
+
+export type AttendanceSessionType = 'DAILY' | 'LESSON';
+export type AttendanceSessionStatus = 'OPEN' | 'SUBMITTED' | 'LOCKED';
+
+export interface AttendanceSession {
+  id: string;
+  tenant_id: string;
+  branch_id: string | null;
+  classroom_id: string;
+  session_date: string;
+  type: AttendanceSessionType;
+  timetable_entry_id: string | null;
+  status: AttendanceSessionStatus;
+  version: number;
+  opened_by: string | null;
+  submitted_by: string | null;
+  submitted_at: string | null;
+  locked_at: string | null;
+  edited_after_submit: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface StudentAttendanceRecord {
+  id: string;
+  tenant_id: string;
+  branch_id: string | null;
+  academic_term_id: string | null;
+  exam_session_id?: string | null;
+  classroom_id: string;
+  classroom_name?: string;
+  session_id?: string | null;
+  student_id: string;
+  student_name?: string;
+  admission_number?: string;
+  attendance_date: string;
+  status: AttendanceStatus;
+  arrival_time?: string | null;
+  prefill_source?: string | null;
+  version?: number;
+  remarks: string | null;
+  recorded_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AttendanceCorrectionItem {
+  student_id: string;
+  student_name?: string;
+  from_status?: AttendanceStatus;
+  to_status: AttendanceStatus;
+  arrival_time?: string | null;
+  remarks?: string | null;
+}
+
+export interface AttendanceCorrectionRequest {
+  id: string;
+  tenant_id: string;
+  session_id: string;
+  classroom_id?: string;
+  classroom_name?: string;
+  session_date?: string;
+  requested_by: string;
+  requested_by_name?: string;
+  reason: string;
+  changes: AttendanceCorrectionItem[];
+  status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
+  reviewed_by: string | null;
+  reviewed_at: string | null;
+  review_note: string | null;
+  created_at: string;
+}
+
+export type AssessmentType =
+  | 'CAT'
+  | 'EXAM'
+  | 'QUIZ'
+  | 'PRACTICAL'
+  | 'ASSIGNMENT'
+  | 'PROJECT'
+  | 'OTHER';
+
+export type AssessmentMode = 'NUMERIC' | 'RUBRIC';
+export type AssessmentWorkflowStatus = 'DRAFT' | 'OPEN' | 'SUBMITTED' | 'LOCKED';
+export type AssessmentScoreStatus = 'SCORED' | 'ABSENT' | 'EXCUSED' | 'NOT_SAT';
+
+export interface RubricLevel {
+  id: string;
+  tenant_id: string;
+  scale_id: string;
+  code: string;
+  label: string;
+  points: number;
+  sort_order: number;
+}
+
+export interface RubricScale {
+  id: string;
+  tenant_id: string;
+  name: string;
+  created_at: string;
+  levels: RubricLevel[];
+}
+
+export interface Assessment {
+  id: string;
+  tenant_id: string;
+  branch_id: string | null;
+  academic_term_id: string | null;
+  classroom_id: string;
+  classroom_name?: string;
+  subject_id: string;
+  subject_name?: string;
+  subject_code?: string;
+  title: string;
+  type: AssessmentType;
+  mode?: AssessmentMode;
+  rubric_scale_id?: string | null;
+  status?: AssessmentWorkflowStatus;
+  lock_at?: string | null;
+  submitted_at?: string | null;
+  locked_at?: string | null;
+  version?: number;
+  max_score: number;
+  weight_percent: number;
+  due_date: string | null;
+  published: boolean;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AssessmentScore {
+  id: string;
+  tenant_id: string;
+  assessment_id: string;
+  student_id: string;
+  student_name?: string;
+  admission_number?: string;
+  score: number | null;
+  status?: AssessmentScoreStatus;
+  rubric_level_id?: string | null;
+  version?: number;
+  grade_symbol: string | null;
+  remarks: string | null;
+  graded_by: string | null;
+  graded_at: string;
+  updated_at?: string;
+}
+
+export interface ScoreRowInput {
+  student_id: string;
+  score?: number | null;
+  status?: AssessmentScoreStatus;
+  rubric_level_id?: string | null;
+  comment?: string | null;
+  base_version?: number | null;
+}
+
+export interface ScoreRowResult {
+  student_id: string;
+  result: 'SAVED' | 'UNCHANGED' | 'CONFLICT' | 'INVALID';
+  version?: number;
+  error?: string;
+  server?: {
+    score: number | null;
+    status: AssessmentScoreStatus;
+    rubric_level_id: string | null;
+    version: number;
+  };
+}
+
+export interface AssessmentScoreHistoryItem {
+  id: string;
+  tenant_id: string;
+  score_id: string;
+  assessment_id: string;
+  student_id: string;
+  student_name?: string;
+  old_score: number | null;
+  new_score: number | null;
+  old_status: string | null;
+  new_status: string;
+  old_rubric_level_id: string | null;
+  new_rubric_level_id: string | null;
+  changed_by: string | null;
+  changed_by_name?: string | null;
+  reason: string | null;
+  change_request_id: string | null;
+  changed_at: string;
+}
+
+export interface MarkChangeItem {
+  student_id: string;
+  student_name?: string;
+  old_score?: number | null;
+  score?: number | null;
+  old_status?: AssessmentScoreStatus;
+  status?: AssessmentScoreStatus;
+  rubric_level_id?: string | null;
+  comment?: string | null;
+  base_version?: number | null;
+}
+
+export interface MarkChangeRequest {
+  id: string;
+  tenant_id: string;
+  assessment_id: string;
+  assessment_title?: string;
+  requested_by: string;
+  requested_by_name?: string | null;
+  reason: string;
+  changes: MarkChangeItem[];
+  status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
+  reviewed_by: string | null;
+  reviewed_by_name?: string | null;
+  reviewed_at: string | null;
+  review_note: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AssessmentAnalysis {
+  assessment_id: string;
+  enrolled_count: number;
+  scored_count: number;
+  missing_count: number;
+  absent_count: number;
+  excused_count: number;
+  not_sat_count: number;
+  mean: number | null;
+  median: number | null;
+  min: number | null;
+  max: number | null;
+  std_dev: number | null;
+  pass_rate_percent: number | null;
+  grade_buckets: Array<{ label: string; count: number }>;
+  top_students: Array<{ student_id: string; student_name: string; admission_number: string; score: number }>;
+  bottom_students: Array<{ student_id: string; student_name: string; admission_number: string; score: number }>;
+  missing_students: Array<{ student_id: string; student_name: string; admission_number: string }>;
+}
+
+export interface ImportPreviewRow {
+  row_number: number;
+  identifier: string;
+  student_id: string | null;
+  student_name: string | null;
+  raw_value: string;
+  parsed_score: number | null;
+  parsed_status: AssessmentScoreStatus | null;
+  parsed_rubric_level_id: string | null;
+  comment: string | null;
+  status: 'VALID' | 'ERROR' | 'CONFLICT' | 'DUPLICATE' | 'UNMATCHED';
+  error_message: string | null;
+}
+
+export interface ImportPreviewResult {
+  assessment_id: string;
+  valid_count: number;
+  error_count: number;
+  conflict_count: number;
+  rows: ImportPreviewRow[];
+}
+
+export type AssignmentStatus = 'ACTIVE' | 'CLOSED';
+export type SubmissionStatus = 'PENDING' | 'SUBMITTED' | 'REVIEWED';
+
+export interface ClassAssignment {
+  id: string;
+  tenant_id: string;
+  branch_id: string | null;
+  academic_term_id: string | null;
+  classroom_id: string;
+  classroom_name?: string;
+  subject_id: string;
+  subject_name?: string;
+  title: string;
+  instructions: string;
+  due_date: string;
+  status: AssignmentStatus;
+  created_by: string | null;
+  teacher_name?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AssignmentSubmission {
+  id: string;
+  tenant_id: string;
+  assignment_id: string;
+  student_id: string;
+  student_name?: string;
+  status: SubmissionStatus;
+  submission_note: string | null;
+  submitted_at: string | null;
+  teacher_feedback: string | null;
+  updated_at: string;
+}
+
+export type StudentBehaviorCategory = 'COMMENDATION' | 'CONDUCT' | 'PASTORAL';
+
+export interface StudentBehaviorNote {
+  id: string;
+  tenant_id: string;
+  branch_id: string | null;
+  student_id: string;
+  student_name?: string;
+  recorded_by: string | null;
+  recorded_by_name: string | null;
+  category: StudentBehaviorCategory;
+  title: string;
+  notes: string;
+  incident_date: string;
+  created_at: string;
+}
+
+export type PortalAnnouncementAudience =
+  | 'ALL'
+  | 'TEACHERS'
+  | 'PARENTS'
+  | 'STUDENTS'
+  | 'CLASSROOM';
+
+export interface PortalAnnouncement {
+  id: string;
+  tenant_id: string;
+  branch_id: string | null;
+  target_audience: PortalAnnouncementAudience;
+  classroom_id: string | null;
+  classroom_name?: string | null;
+  title: string;
+  body: string;
+  priority: 'NORMAL' | 'IMPORTANT';
+  published_by: string | null;
+  published_by_name: string | null;
+  created_at: string;
+}
+
+export interface TeacherClassStudent {
+  student_id: string;
+  admission_number: string;
+  first_name: string;
+  last_name: string;
+  gender: string;
+  status: StudentStatus;
+  primary_guardian_name: string | null;
+  primary_guardian_phone: string | null;
+  masked_guardian_phone?: string | null;
+  flags?: string[];
+  has_allergy_alert?: boolean;
+  has_welfare_flag?: boolean;
+}
+
+export interface TeacherClassRoster {
+  classroom_id: string;
+  classroom_name: string;
+  grade_level_name: string;
+  branch_id: string;
+  branch_name: string;
+  capacity: number;
+  is_class_teacher?: boolean;
+  subjects: Array<{
+    subject_id: string;
+    subject_name: string;
+    subject_code: string;
+    lessons_per_week: number;
+  }>;
+  students: TeacherClassStudent[];
+}
+
+export type StaffScopedRole =
+  | 'CLASS_TEACHER'
+  | 'HOD'
+  | 'EXAMS_OFFICER'
+  | 'PATRON'
+  | 'COACH'
+  | 'BOARDING_MASTER'
+  | 'MATRON'
+  | 'DUTY_TEACHER'
+  | 'ATTENDANCE_CLERK';
+
+export interface StaffRoleAssignment {
+  id: string;
+  tenant_id: string;
+  staff_id: string;
+  role: StaffScopedRole;
+  stream_id: string | null;
+  department_name: string | null;
+  activity_id: string | null;
+  hostel_id: string | null;
+  duty_date: string | null;
+  duty_label: string | null;
+  start_date: string;
+  end_date: string | null;
+  created_at: string;
+}
+
+export interface TeacherScope {
+  staff_id: string;
+  is_admin: boolean;
+  roles: StaffScopedRole[];
+  assignments: StaffRoleAssignment[];
+  class_teacher_stream_ids: string[];
+  teaching_stream_ids: string[];
+  hod_departments: string[];
+  cover_stream_ids_today: string[];
+  activity_ids: string[];
+  hostel_ids: string[];
+}
+
+export interface PortalSettings {
+  tenant_id: string;
+  parent_messaging: 'OFF' | 'TEMPLATES_ONLY' | 'FREE_TEXT';
+  quiet_hours_start: string;
+  quiet_hours_end: string;
+  messages_per_teacher_per_hour: number;
+  marks_lock_grace_hours: number;
+  remarks_open_at: string | null;
+  remarks_close_at: string | null;
+  register_open_time: string;
+  register_due_time: string;
+  lesson_attendance_enabled: boolean;
+  cbc_rubrics_enabled: boolean;
+  updated_at: string;
+}
+
+export interface TeacherTodayTask {
+  id: string;
+  type: 'REGISTER_DUE' | 'MARKS_DUE' | 'REMARKS_DUE' | 'APPROVAL' | 'COVER';
+  title: string;
+  subtitle: string;
+  href: string;
+  priority: 'HIGH' | 'NORMAL';
+}
+
+export interface TeacherTodayDashboard {
+  date: string;
+  nextLesson: {
+    timetable_entry_id: string;
+    subject_name: string;
+    classroom_id: string;
+    classroom_name: string;
+    period_name: string;
+    start_time: string;
+    end_time: string;
+    room_name: string | null;
+    register_status: AttendanceSessionStatus | 'UNOPENED';
+  } | null;
+  todayLessons: Array<{
+    timetable_entry_id: string;
+    subject_id: string;
+    subject_name: string;
+    classroom_id: string;
+    classroom_name: string;
+    period_name: string;
+    start_time: string;
+    end_time: string;
+    room_name: string | null;
+    is_cover?: boolean;
+  }>;
+  coverToday: Array<{
+    id: string;
+    timetable_entry_id: string;
+    classroom_name: string;
+    subject_name: string;
+    period_name: string;
+    start_time: string;
+    end_time: string;
+    original_teacher_name: string;
+    note: string | null;
+  }>;
+  tasks: TeacherTodayTask[];
+  alerts: Array<{
+    student_id: string;
+    student_name: string;
+    classroom_id: string;
+    classroom_name: string;
+    consecutive_absences: number;
+    last_absent_date: string;
+  }>;
+  duties: StaffRoleAssignment[];
+  recentNotices: PortalAnnouncement[];
+  unreadNoticesCount: number;
+  widgetErrors: Partial<Record<'timetable' | 'tasks' | 'alerts' | 'duties' | 'notices', string>>;
+}
+
+export type RemarkAuthorType = 'CLASS_TEACHER' | 'SUBJECT_TEACHER' | 'PRINCIPAL';
+export type RemarkStatus = 'DRAFT' | 'SUBMITTED' | 'APPROVED' | 'RETURNED';
+export type RemarkSnippetCategory =
+  | 'EXCELLENT'
+  | 'GOOD'
+  | 'IMPROVING'
+  | 'DECLINING'
+  | 'NEEDS_SUPPORT'
+  | 'BEHAVIOUR'
+  | 'ATTENDANCE';
+
+export interface ReportRemark {
+  id: string;
+  tenant_id: string;
+  classroom_id: string;
+  student_id: string;
+  student_name?: string;
+  admission_number?: string;
+  academic_term_id: string | null;
+  author_type: RemarkAuthorType;
+  subject_id: string | null;
+  author_staff_id: string;
+  text: string;
+  status: RemarkStatus;
+  review_note: string | null;
+  version: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface RemarkSnippet {
+  id: string;
+  tenant_id: string;
+  owner_staff_id: string | null;
+  category: RemarkSnippetCategory;
+  body: string;
+  created_at: string;
+}
+
+export type SchemeStatus = 'DRAFT' | 'SUBMITTED' | 'APPROVED' | 'ARCHIVED' | 'RETURNED';
+export type TopicDeliveryStatus = 'PLANNED' | 'IN_PROGRESS' | 'COVERED' | 'MOVED' | 'SKIPPED';
+export type LessonPlanStatus = 'DRAFT' | 'SUBMITTED' | 'APPROVED' | 'RETURNED';
+export type LessonDeliveryOutcome = 'TAUGHT' | 'PARTLY_TAUGHT' | 'NOT_TAUGHT';
+
+export interface SchemeOfWork {
+  id: string;
+  tenant_id: string;
+  teacher_id: string;
+  teacher_name?: string;
+  subject_id: string;
+  subject_name?: string;
+  grade_level_id: string;
+  grade_level_name?: string;
+  academic_term_id: string | null;
+  title: string;
+  status: SchemeStatus;
+  reviewed_by: string | null;
+  review_note: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SchemeWeek {
+  id: string;
+  tenant_id: string;
+  scheme_id: string;
+  week_no: number;
+  topic: string;
+  subtopic: string | null;
+  objectives: string | null;
+  activities: string | null;
+  resources: string | null;
+  assessment_note: string | null;
+}
+
+export interface SchemeTopic {
+  id: string;
+  tenant_id: string;
+  scheme_id: string;
+  week_no: number;
+  order_in_week: number;
+  lessons_allocated: number;
+  strand: string | null;
+  sub_strand: string | null;
+  topic: string;
+  specific_learning_outcomes: string | null;
+  suggested_activities: string | null;
+  resources: string | null;
+  assessment_method: string | null;
+  delivery_status: TopicDeliveryStatus;
+  status_reason: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface LessonFlowStage {
+  id: string;
+  label: string;
+  minutes: number;
+  notes: string;
+  color: 'sky' | 'violet' | 'emerald' | 'amber' | 'slate';
+}
+
+export interface LessonPlanContent {
+  strand?: string;
+  sub_strand?: string;
+  topic?: string;
+  specific_focus?: string;
+  objectives?: string;
+  key_inquiry_question?: string;
+  starter?: string;
+  activities?: string;
+  flow_stages?: LessonFlowStage[];
+  resources?: string;
+  assessment?: string;
+  differentiation?: string;
+  homework?: string;
+}
+
+export interface LessonPlan {
+  id: string;
+  tenant_id: string;
+  teacher_id: string;
+  teacher_name?: string;
+  scheme_week_id: string | null;
+  scheme_topic_id?: string | null;
+  timetable_entry_id: string | null;
+  classroom_id: string | null;
+  classroom_name?: string;
+  subject_id: string | null;
+  subject_name?: string;
+  plan_date: string;
+  duration_minutes?: number;
+  status?: LessonPlanStatus;
+  submitted_at?: string | null;
+  reviewed_by?: string | null;
+  reviewed_at?: string | null;
+  review_note?: string | null;
+  title: string;
+  content: LessonPlanContent;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface LessonPlanReview {
+  id: string;
+  tenant_id: string;
+  lesson_plan_id: string;
+  actor_id: string;
+  actor_name?: string;
+  action: 'CREATED' | 'UPDATED' | 'SUBMITTED' | 'APPROVED' | 'RETURNED';
+  comment: string | null;
+  created_at: string;
+}
+
+export interface WorkCoveredEntry {
+  id: string;
+  tenant_id: string;
+  teacher_id: string;
+  timetable_entry_id: string | null;
+  classroom_id: string;
+  classroom_name?: string;
+  subject_id: string;
+  subject_name?: string;
+  scheme_week_id: string | null;
+  scheme_topic_id?: string | null;
+  lesson_plan_id?: string | null;
+  covered_date: string;
+  topic_covered: string;
+  outcome_status?: LessonDeliveryOutcome;
+  learners_present?: number | null;
+  learners_achieved?: number | null;
+  challenges?: string | null;
+  follow_up?: string | null;
+  carry_forward?: boolean;
+  carried_from_id?: string | null;
+  notes: string | null;
+  created_at: string;
+}
+
+export interface TeachingNote {
+  id: string;
+  tenant_id: string;
+  branch_id: string | null;
+  teacher_id: string;
+  teacher_name?: string;
+  classroom_id: string | null;
+  classroom_name?: string | null;
+  subject_id: string | null;
+  subject_name?: string | null;
+  title: string;
+  body: string;
+  resource_url: string | null;
+  published: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ExamSession {
+  id: string;
+  tenant_id: string;
+  branch_id: string | null;
+  academic_term_id: string | null;
+  title: string;
+  template_key: string;
+  total_marks: number;
+  pass_mark: number;
+  grading_scale_id: string | null;
+  start_date: string;
+  end_date: string;
+  daily_start_time: string;
+  daily_end_time: string;
+  exam_days: string[];
+  classroom_ids: string[];
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface WeeklyLessonSlot {
+  slot_key: string;
+  timetable_entry_id: string;
+  date: string;
+  day_of_week: string;
+  period_name: string;
+  start_time: string;
+  end_time: string;
+  duration_minutes: number;
+  classroom_id: string;
+  classroom_name: string;
+  grade_level_id: string;
+  subject_id: string;
+  subject_name: string;
+  room_name: string | null;
+  is_cover: boolean;
+  plan: LessonPlan | null;
+  delivery: WorkCoveredEntry | null;
+  carried_forward_prompt: {
+    from_date: string;
+    topic_covered: string;
+    follow_up: string | null;
+    work_covered_id: string;
+  } | null;
+  is_past_unrecorded: boolean;
+}
+
+export interface HodTeacherSupervisionRow {
+  teacher_id: string;
+  teacher_name: string;
+  teacher_email: string;
+  scheduled: number;
+  plans: number;
+  prepared_percent: number;
+  recorded: number;
+  not_recorded: number;
+  awaiting_review: number;
+  behind_plan: number;
+}
+
+export interface HodCoverageGapRow {
+  classroom_id: string;
+  classroom_name: string;
+  subject_id: string;
+  subject_name: string;
+  teacher_id: string;
+  teacher_name: string;
+  planned_lessons: number;
+  delivered_lessons: number;
+  behind_by: number;
+}
+
+export interface HodSupervisionDashboard {
+  week_start: string;
+  week_end: string;
+  total_scheduled: number;
+  total_prepared: number;
+  prepared_percent: number;
+  awaiting_review_count: number;
+  not_recorded_count: number;
+  coverage_behind_count: number;
+  teachers: HodTeacherSupervisionRow[];
+  review_queue: LessonPlan[];
+  coverage_gaps: HodCoverageGapRow[];
+  latest_plans: LessonPlan[];
+}
+
+export type MessageTemplateKey =
+  | 'ABSENCE_CHECK_IN'
+  | 'ACADEMIC_PROGRESS_UPDATE'
+  | 'HOMEWORK_REMINDER'
+  | 'MEETING_INVITE';
+
+export interface ParentMessageLog {
+  id: string;
+  tenant_id: string;
+  sender_staff_id: string;
+  student_id: string;
+  student_name?: string;
+  guardian_id: string;
+  guardian_name?: string;
+  channel: 'SMS' | 'EMAIL' | 'IN_APP';
+  template_key: MessageTemplateKey | null;
+  body: string;
+  status: 'QUEUED' | 'SENT' | 'FAILED' | 'BLOCKED';
+  blocked_reason: string | null;
+  not_before: string | null;
+  sent_at: string | null;
+  created_at: string;
+}
+
+export interface TimetableSwapRequest {
+  id: string;
+  tenant_id: string;
+  requester_staff_id: string;
+  requester_name?: string;
+  requester_entry_id: string;
+  requester_slot_label?: string;
+  partner_staff_id: string;
+  partner_name?: string;
+  partner_entry_id: string | null;
+  partner_slot_label?: string | null;
+  swap_date: string;
+  reason: string | null;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
+  partner_accepted: 'YES' | 'NO' | null;
+  approved_by: string | null;
+  review_note: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface StaffLeaveBalance {
+  id: string;
+  tenant_id: string;
+  staff_id: string;
+  leave_type: string;
+  allocated_days: number;
+  used_days: number;
+  year: number;
+}
+
+export interface StaffLeaveRequest {
+  id: string;
+  tenant_id: string;
+  staff_id: string;
+  leave_type: string;
+  from_date: string;
+  to_date: string;
+  days_requested: number;
+  affected_lessons_count: number;
+  reason: string;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
+  reviewed_by: string | null;
+  review_note: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface StaffPayslip {
+  id: string;
+  tenant_id: string;
+  staff_id: string;
+  period_label: string;
+  pay_date: string;
+  gross_pay: number;
+  deductions: number;
+  net_pay: number;
+  currency: string;
+  masked_account: string;
+  created_at: string;
+}
+
+export interface StaffDocument {
+  id: string;
+  tenant_id: string;
+  staff_id: string;
+  title: string;
+  category: string;
+  reference_masked: string | null;
+  issued_date: string | null;
+  expires_at: string | null;
+  created_at: string;
+}
+
+export interface TeacherSelfProfile {
+  id: string;
+  full_name: string;
+  email: string;
+  phone: string | null;
+  residential_address: string | null;
+  emergency_contact_name: string | null;
+  emergency_contact_phone: string | null;
+  avatar_url: string | null;
+  staff_number: string | null;
+  job_title: string | null;
+  department_name: string | null;
+}
+
+export interface ChildGradeSummaryItem {
+  assessment_id: string;
+  title: string;
+  type: AssessmentType;
+  subject_id: string;
+  subject_name: string;
+  max_score: number;
+  score: number | null;
+  percent: number | null;
+  grade_symbol: string | null;
+  remarks: string | null;
+  due_date: string | null;
+}
+
+export interface ChildAssignmentItem {
+  assignment_id: string;
+  title: string;
+  subject_name: string;
+  instructions: string;
+  due_date: string;
+  status: AssignmentStatus;
+  submission_status: SubmissionStatus;
+  submission_note: string | null;
+  submitted_at: string | null;
+  teacher_feedback: string | null;
+}
+
+export interface ParentChildAcademicSnapshot {
+  studentId: string;
+  attendanceSummary: {
+    totalDays: number;
+    presentDays: number;
+    lateDays: number;
+    absentDays: number;
+    excusedDays: number;
+    attendanceRatePercent: number | null;
+  };
+  attendanceRecords: StudentAttendanceRecord[];
+  grades: ChildGradeSummaryItem[];
+  averageScorePercent: number | null;
+  assignments: ChildAssignmentItem[];
+  behaviorNotes: StudentBehaviorNote[];
+  boarding: {
+    hostelName: string | null;
+    roomNumber: string | null;
+    bedLabel: string | null;
+    boardingStatus: string | null;
+  } | null;
+  librarySummary: {
+    activeLoansCount: number;
+    overdueLoansCount: number;
+    outstandingFineAmount: number;
+    loans: LibraryLoan[];
+  };
+  announcements: PortalAnnouncement[];
+}
+
+export interface StudentPortalSnapshot {
+  student: Student;
+  branchName: string;
+  currency: string;
+  currentEnrollment: {
+    academicYear: string;
+    gradeLevel: string;
+    classroomId: string | null;
+    classroomName: string | null;
+  } | null;
+  academics: ParentChildAcademicSnapshot;
+  activities: Array<{
+    activityId: string;
+    name: string;
+    type: string;
+    role: string;
+    status: string;
+  }>;
+  upcomingEvents: Array<{
+    id: string;
+    title: string;
+    type: string;
+    event_date: string;
+    venue: string;
+    activityName: string;
+  }>;
 }

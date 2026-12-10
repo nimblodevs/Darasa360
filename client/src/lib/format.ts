@@ -1,5 +1,7 @@
 import type {
   AccountType,
+  ExpensePaymentMethod,
+  ExpenseStatus,
   FeePaymentMethod,
   FinanceMappingKey,
   InvoiceStatus,
@@ -13,12 +15,17 @@ import type {
   TenantStatus,
 } from '@/types/types';
 
-export function formatCurrency(amount: number | string | null | undefined, currency = 'KES'): string {
+export function formatCurrency(
+  amount: number | string | null | undefined,
+  currency = 'KES',
+  decimals = 2
+): string {
   const value = Number(amount ?? 0);
   return new Intl.NumberFormat('en-KE', {
     style: 'currency',
     currency,
-    maximumFractionDigits: 0,
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals,
   }).format(Number.isFinite(value) ? value : 0);
 }
 
@@ -137,6 +144,7 @@ export const FEE_PAYMENT_METHOD_LABEL: Record<FeePaymentMethod, string> = {
   BANK: 'Bank Transfer',
   MPESA: 'M-Pesa',
   STRIPE: 'Stripe & Link',
+  WALLET: 'Guardian Wallet',
   UNSPECIFIED: 'Unspecified',
 };
 
@@ -151,11 +159,26 @@ export const ACCOUNT_TYPE_LABEL: Record<AccountType, string> = {
 export const FINANCE_MAPPING_LABEL: Record<FinanceMappingKey, string> = {
   FEE_RECEIVABLE: 'Fee receivable control',
   FEE_INCOME: 'Fee income revenue',
-  FEE_CASH: 'Cash receipts',
-  FEE_BANK: 'Bank receipts',
-  FEE_MPESA: 'M-Pesa receipts',
+  FEE_CASH: 'Cash receipts & disbursements',
+  FEE_BANK: 'Bank clearing & disbursements',
+  FEE_MPESA: 'M-Pesa clearing',
   FEE_STRIPE: 'Stripe clearing',
   FEE_UNSPECIFIED: 'Unclassified receipts',
+  FEES_ADVANCE: 'Fees received in advance (Wallets)',
+  GRNI: 'Goods received not invoiced (GRNI)',
+  ACCOUNTS_PAYABLE: 'Accounts payable',
+  VAT_INPUT: 'VAT input recoverable',
+  WHT_PAYABLE: 'Withholding tax payable',
+  PURCHASE_PRICE_VARIANCE: 'Purchase price variance',
+  COGS: 'Cost of goods sold (Stores)',
+  STOCK_SALES_INCOME: 'Uniform & bookshop sales',
+  INVENTORY_LOSS: 'Inventory loss & write-offs',
+  PETTY_CASH: 'Petty cash float control',
+  SUSPENSE: 'Suspense / clearing control',
+  ACCUMULATED_SURPLUS: 'Accumulated surplus / deficit',
+  LIBRARY_FINE_INCOME: 'Library fines income',
+  ACTIVITY_INCOME: 'Co-curricular & trips income',
+  BURSARY_EXPENSE: 'Bursaries & fee waivers',
 };
 
 export const SUBSCRIPTION_TIER_LABEL: Record<SubscriptionTier, string> = {
@@ -191,7 +214,31 @@ export const JOURNAL_SOURCE_LABEL: Record<JournalSourceType, string> = {
   SUPPLIER_INVOICE: 'Supplier Invoice',
   SUPPLIER_PAYMENT: 'Supplier Payment',
   STOCK_ISSUE: 'Stock Issue',
+  STOCK_SALE: 'Stock Sale',
+  STOCK_ADJUSTMENT: 'Stock Adjustment',
+  GOODS_RECEIPT: 'Goods Receipt',
+  PETTY_CASH: 'Petty Cash',
+  OPENING_BALANCE: 'Opening Balance',
+  REVERSAL: 'Reversal',
+  WALLET_TOPUP: 'Wallet Top-up',
+  WALLET_SETTLEMENT: 'Wallet Settlement',
   ADJUSTMENT: 'Adjustment',
+};
+
+export const EXPENSE_STATUS_LABEL: Record<ExpenseStatus, string> = {
+  DRAFT: 'Draft',
+  SUBMITTED: 'Pending Approval',
+  APPROVED: 'Approved',
+  PAID: 'Paid',
+  REJECTED: 'Rejected',
+  VOID: 'Void',
+};
+
+export const EXPENSE_PAYMENT_METHOD_LABEL: Record<ExpensePaymentMethod, string> = {
+  CASH: 'Cash',
+  BANK: 'Bank Transfer',
+  MPESA: 'M-Pesa',
+  PETTY_CASH: 'Petty Cash',
 };
 
 export const TENANT_STATUS_LABEL: Record<TenantStatus, string> = {

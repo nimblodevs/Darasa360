@@ -3,6 +3,8 @@ import { Link, NavLink, useLocation } from 'react-router-dom';
 import {
   BarChart3,
   BedDouble,
+  BellRing,
+  BookCheck,
   BookMarked,
   BookOpen,
   Building2,
@@ -26,6 +28,7 @@ import {
   Link2,
   Mail,
   MapPin,
+  Megaphone,
   MessageSquareText,
   PackageCheck,
   Plus,
@@ -69,10 +72,12 @@ interface NavItem {
   anyModule?: ModuleKey[];
   walletPermission?: WalletPermission;
   parPermission?: GuardianPermission;
+  portalRule?: 'TEACHER_PORTAL' | 'STUDENT_PORTAL';
   icon: typeof LayoutDashboard;
   platformOnly?: boolean;
   exact?: boolean;
   managerOnly?: boolean;
+  teacherReport?: boolean;
   match?: (pathname: string) => boolean;
   children?: SidebarSubItem[];
 }
@@ -215,6 +220,7 @@ const NAV_GROUPS: NavGroup[] = [
       },
       { label: 'Invoices', to: '/invoices', module: 'invoices', icon: Receipt },
       { label: 'Fee Payments', to: '/finance/payments', module: 'finance', icon: Wallet },
+      { label: 'Expenses & Budgets', to: '/finance/expenses', module: 'finance', icon: Receipt },
       { label: 'Student Wallets', to: '/admin/wallets', walletPermission: 'WALLET_READ_ALL', icon: Wallet },
       {
         label: 'Wallet Reconcile',
@@ -229,10 +235,27 @@ const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
+    label: 'Teacher Portal',
+    items: [
+      { label: 'Teacher Overview', to: '/teacher', portalRule: 'TEACHER_PORTAL', icon: LayoutDashboard, exact: true },
+      { label: 'My Classes', to: '/teacher/classes', portalRule: 'TEACHER_PORTAL', icon: BookOpen },
+      { label: 'Attendance Register', to: '/teacher/attendance', portalRule: 'TEACHER_PORTAL', icon: ClipboardCheck },
+      { label: 'Grading', to: '/teacher/gradebook', portalRule: 'TEACHER_PORTAL', icon: GraduationCap },
+      { label: 'Assignments', to: '/teacher/assignments', portalRule: 'TEACHER_PORTAL', icon: BookCheck },
+      { label: 'Report Remarks', to: '/teacher/remarks', portalRule: 'TEACHER_PORTAL', icon: FileSpreadsheet },
+      { label: 'Planning & Schemes', to: '/teacher/planning', portalRule: 'TEACHER_PORTAL', icon: BookOpen },
+      { label: 'Timetable', to: '/teacher/timetable', portalRule: 'TEACHER_PORTAL', icon: CalendarClock },
+      { label: 'Notices & Pastoral', to: '/teacher/notices', portalRule: 'TEACHER_PORTAL', icon: Megaphone },
+      { label: 'Class Reports', to: '/teacher/reports', portalRule: 'TEACHER_PORTAL', icon: BarChart3 },
+      { label: 'Profile & Leave', to: '/teacher/me', portalRule: 'TEACHER_PORTAL', icon: User },
+    ],
+  },
+  {
     label: 'Guardian Portal',
     items: [
       { label: 'My Profile', to: '/profile', parPermission: 'PAR_READ_OWN', icon: User, exact: true },
       { label: 'My Children', to: '/profile/children', parPermission: 'PAR_READ_OWN', icon: Users },
+      { label: 'Notices & Gate', to: '/profile/notices', parPermission: 'PAR_READ_OWN', icon: BellRing },
       { label: 'My Wallet', to: '/wallet', walletPermission: 'WALLET_READ_OWN', icon: Wallet, exact: true },
       {
         label: 'Transactions',
@@ -240,6 +263,16 @@ const NAV_GROUPS: NavGroup[] = [
         walletPermission: 'WALLET_READ_OWN',
         icon: Receipt,
       },
+    ],
+  },
+  {
+    label: 'Student Portal',
+    items: [
+      { label: 'Student Home', to: '/student', portalRule: 'STUDENT_PORTAL', icon: LayoutDashboard, exact: true },
+      { label: 'My Timetable', to: '/student/timetable', portalRule: 'STUDENT_PORTAL', icon: CalendarDays },
+      { label: 'Grades & Attendance', to: '/student/academics', portalRule: 'STUDENT_PORTAL', icon: GraduationCap },
+      { label: 'Assignments', to: '/student/assignments', portalRule: 'STUDENT_PORTAL', icon: BookCheck },
+      { label: 'Campus Life', to: '/student/campus', portalRule: 'STUDENT_PORTAL', icon: Compass },
     ],
   },
   {
@@ -286,7 +319,7 @@ const NAV_GROUPS: NavGroup[] = [
       { label: 'Reservations & Fines', to: '/library/reservations', module: 'library', icon: Receipt, managerOnly: true },
       { label: 'Stocktake & Weeding', to: '/library/stocktake', module: 'library', icon: ClipboardCheck, managerOnly: true },
       { label: 'Class Sets', to: '/library/class-sets', module: 'library', icon: PackageCheck, managerOnly: true },
-      { label: 'Library Reports', to: '/library/reports', module: 'library', icon: BarChart3, managerOnly: true },
+      { label: 'Library Reports', to: '/library/reports', module: 'library', icon: BarChart3, managerOnly: true, teacherReport: true },
       { label: 'Library Setup', to: '/library/setup', module: 'library', icon: Settings, managerOnly: true },
     ],
   },
@@ -372,8 +405,12 @@ function NavList({
     canAction,
     canWallet,
     canPar,
+    canTeacherPortal,
+    canStudentPortal,
     canManageTenantModule,
     guardian,
+    student,
+    portalPersona,
     isAdmin,
     isPlatformAdmin,
     tenant,
@@ -394,6 +431,7 @@ function NavList({
       canAction?.('library', 'edit') ||
       canManageTenantModule?.('library')
   );
+  const isTeacherScoped = portalPersona === 'TEACHER' && !isAdmin && !isPlatformAdmin;
 
   const groups = useMemo(
     () =>
@@ -401,6 +439,13 @@ function NavList({
         return {
           ...group,
           items: group.items.filter((item) => {
+            if (isTeacherScoped) {
+              const allowedForTeacher =
+                item.to === '/' ||
+                item.portalRule === 'TEACHER_PORTAL' ||
+                (item.module === 'library' && (!item.managerOnly || Boolean(item.teacherReport)));
+              if (!allowedForTeacher) return false;
+            }
             if (item.platformOnly && !isPlatformAdmin) return false;
             if (item.walletPermission) {
               const allowed = canWallet
@@ -430,6 +475,20 @@ function NavList({
                   );
               if (!allowed) return false;
             }
+            if (item.portalRule === 'TEACHER_PORTAL') {
+              const allowed =
+                typeof canTeacherPortal === 'function'
+                  ? canTeacherPortal()
+                  : Boolean(isAdmin || isPlatformAdmin);
+              if (!allowed) return false;
+            }
+            if (item.portalRule === 'STUDENT_PORTAL') {
+              const allowed =
+                typeof canStudentPortal === 'function'
+                  ? canStudentPortal()
+                  : Boolean(student || isAdmin || isPlatformAdmin);
+              if (!allowed) return false;
+            }
             if (item.anyModule && !item.anyModule.some((mod) => can(mod))) {
               return false;
             }
@@ -456,7 +515,12 @@ function NavList({
               ) {
                 return false;
               }
-              if (item.module === 'library' && item.managerOnly && !canManageLibrary) {
+              if (
+                item.module === 'library' &&
+                item.managerOnly &&
+                !canManageLibrary &&
+                !(item.teacherReport && isTeacherScoped)
+              ) {
                 return false;
               }
             }
@@ -464,7 +528,23 @@ function NavList({
           }),
         };
       }).filter((group) => group.items.length > 0),
-    [boardingEnabled, transportEnabled, visitorsEnabled, can, canWallet, canPar, canManageTenantModule, canManageLibrary, guardian, isAdmin, isPlatformAdmin]
+    [
+      boardingEnabled,
+      transportEnabled,
+      visitorsEnabled,
+      can,
+      canWallet,
+      canPar,
+      canTeacherPortal,
+      canStudentPortal,
+      canManageTenantModule,
+      canManageLibrary,
+      guardian,
+      student,
+      isTeacherScoped,
+      isAdmin,
+      isPlatformAdmin,
+    ]
   );
 
   return (

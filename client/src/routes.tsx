@@ -29,6 +29,7 @@ import FeePaymentsPage from './pages/FeePaymentsPage';
 import GeneralLedgerPage from './pages/GeneralLedgerPage';
 import ChartOfAccountsPage from './pages/ChartOfAccountsPage';
 import FinanceSetupPage from './pages/FinanceSetupPage';
+import ExpensesPage from './pages/ExpensesPage';
 import FeePlansPage from './pages/FeePlansPage';
 import FeeSetupPage from './pages/FeeSetupPage';
 import FeeBalancesPage from './pages/FeeBalancesPage';
@@ -89,6 +90,24 @@ import VisitorsPassoutsPage from './pages/visitors/VisitorsPassoutsPage';
 import VisitorsSecurityPage from './pages/visitors/VisitorsSecurityPage';
 import VisitorsReportsPage from './pages/visitors/VisitorsReportsPage';
 import VisitorsSettingsPage from './pages/visitors/VisitorsSettingsPage';
+import GuardianNoticesPage from './pages/profile/GuardianNoticesPage';
+import TeacherDashboardPage from './pages/teacher/TeacherDashboardPage';
+import TeacherClassesPage from './pages/teacher/TeacherClassesPage';
+import TeacherAttendancePage from './pages/teacher/TeacherAttendancePage';
+import TeacherAssignmentsPage from './pages/teacher/TeacherAssignmentsPage';
+import TeacherGradebookPage from './pages/teacher/TeacherGradebookPage';
+import TeacherTimetablePage from './pages/teacher/TeacherTimetablePage';
+import TeacherNoticesPage from './pages/teacher/TeacherNoticesPage';
+import TeacherPlanningPage from './pages/teacher/TeacherPlanningPage';
+import TeacherRemarksPage from './pages/teacher/TeacherRemarksPage';
+import TeacherReportsPage from './pages/teacher/TeacherReportsPage';
+import TeacherSelfServicePage from './pages/teacher/TeacherSelfServicePage';
+import TeacherStudentProfilePage from './pages/teacher/TeacherStudentProfilePage';
+import StudentPortalDashboardPage from './pages/student/StudentDashboardPage';
+import StudentTimetablePage from './pages/student/StudentTimetablePage';
+import StudentAcademicsPage from './pages/student/StudentAcademicsPage';
+import StudentAssignmentsPage from './pages/student/StudentAssignmentsPage';
+import StudentCampusPage from './pages/student/StudentCampusPage';
 
 export interface RouteConfig {
   name: string;
@@ -166,8 +185,10 @@ export const routes: RouteConfig[] = [
   { name: 'Student Balances', path: '/finance/fees/balances', element: <FeeBalancesPage /> },
   { name: 'Class Links', path: '/finance/fees/links', element: <FeeLinksPage /> },
   { name: 'Finance Setup', path: '/finance/setup', element: <FinanceSetupPage /> },
+  { name: 'Expenses & Budgets', path: '/finance/expenses', element: <ExpensesPage /> },
   { name: 'My Profile', path: '/profile', element: <GuardianProfilePage /> },
   { name: 'My Children', path: '/profile/children', element: <GuardianChildrenPage /> },
+  { name: 'Notices & Gate Passes', path: '/profile/notices', element: <GuardianNoticesPage /> },
   {
     name: 'Child Detail',
     path: '/profile/children/:studentId',
@@ -238,5 +259,27 @@ export const routes: RouteConfig[] = [
   { name: 'Safeguarding Watchlist', path: '/visitors/security', element: <VisitorsSecurityPage /> },
   { name: 'Gate Reports', path: '/visitors/reports', element: <VisitorsReportsPage /> },
   { name: 'Gate Settings', path: '/visitors/settings', element: <VisitorsSettingsPage /> },
+  { name: 'Teacher Portal', path: '/teacher', element: <TeacherDashboardPage /> },
+  { name: 'Teacher Classes', path: '/teacher/classes', element: <TeacherClassesPage /> },
+  {
+    name: 'Teacher Student Profile',
+    path: '/teacher/classes/:streamId/students/:studentId',
+    element: <TeacherStudentProfilePage />,
+    visible: false,
+  },
+  { name: 'Teacher Attendance', path: '/teacher/attendance', element: <TeacherAttendancePage /> },
+  { name: 'Teacher Grading', path: '/teacher/gradebook', element: <TeacherGradebookPage /> },
+  { name: 'Teacher Assignments', path: '/teacher/assignments', element: <TeacherAssignmentsPage /> },
+  { name: 'Teacher Remarks', path: '/teacher/remarks', element: <TeacherRemarksPage /> },
+  { name: 'Teacher Planning', path: '/teacher/planning', element: <TeacherPlanningPage /> },
+  { name: 'Teacher Timetable', path: '/teacher/timetable', element: <TeacherTimetablePage /> },
+  { name: 'Teacher Notices', path: '/teacher/notices', element: <TeacherNoticesPage /> },
+  { name: 'Teacher Reports', path: '/teacher/reports', element: <TeacherReportsPage /> },
+  { name: 'Teacher Profile & Leave', path: '/teacher/me', element: <TeacherSelfServicePage /> },
+  { name: 'Student Portal', path: '/student', element: <StudentPortalDashboardPage /> },
+  { name: 'Student Timetable', path: '/student/timetable', element: <StudentTimetablePage /> },
+  { name: 'Student Academics', path: '/student/academics', element: <StudentAcademicsPage /> },
+  { name: 'Student Assignments', path: '/student/assignments', element: <StudentAssignmentsPage /> },
+  { name: 'Student Campus Life', path: '/student/campus', element: <StudentCampusPage /> },
   { name: 'Audit Logs', path: '/audit-logs', element: <AuditLogsPage /> },
 ];

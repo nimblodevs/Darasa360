@@ -10,6 +10,10 @@ import {
   fetchUserBranchRoles,
   switchSchool as switchSchoolRequest,
 } from '@/lib/api';
+import {
+  fetchMyStudentProfile,
+  fetchPreviewStudentForTenant,
+} from '@/lib/portalsApi';
 import { hasParPermission } from '@/lib/par-permissions';
 import { hasWalletPermission } from '@/lib/wallet-permissions';
 import { useAuth } from '@/contexts/AuthContext';
@@ -19,9 +23,11 @@ import type {
   GuardianPermission,
   ModuleKey,
   PermissionAction,
+  PortalPersona,
   Profile,
   Role,
   SchoolDirectoryEntry,
+  Student,
   Tenant,
   UserBranchRole,
   WalletPermission,
@@ -60,6 +66,9 @@ interface WorkspaceContextValue {
   profiles: Profile[];
   schools: SchoolDirectoryEntry[];
   guardian: Guardian | null;
+  student: Student | null;
+  activeTeacherId: string | null;
+  portalPersona: PortalPersona;
   homeTenantId: string | null;
   isPlatformAdmin: boolean;
   switchSchool: (tenantId: string | null) => Promise<void>;
@@ -73,6 +82,8 @@ interface WorkspaceContextValue {
   canAction: (module: ModuleKey, action: PermissionAction) => boolean;
   canWallet: (permission: WalletPermission) => boolean;
   canPar: (permission: GuardianPermission) => boolean;
+  canTeacherPortal: () => boolean;
+  canStudentPortal: () => boolean;
   canManageTenantModule: (module: ModuleKey) => boolean;
   isAdmin: boolean;
   branchName: (id: string | null | undefined) => string;
@@ -96,6 +107,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [schools, setSchools] = useState<SchoolDirectoryEntry[]>([]);
   const [guardian, setGuardian] = useState<Guardian | null>(null);
+  const [student, setStudent] = useState<Student | null>(null);
+  const [previewStudent, setPreviewStudent] = useState<Student | null>(null);
   const [loading, setLoading] = useState(true);
   const [currentBranchId, setCurrentBranchId] = useState<string>(ALL_BRANCHES);
 
@@ -110,21 +123,33 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       setProfiles([]);
       setSchools([]);
       setGuardian(null);
+      setStudent(null);
+      setPreviewStudent(null);
       setLoading(false);
       return;
     }
     setLoading(true);
     try {
       const nextTenant = await fetchTenant();
-      const [nextBranches, nextRoles, nextAssignments, nextProfiles, nextSchools, nextGuardian] =
-        await Promise.all([
-          fetchBranches(),
-          fetchRoles(nextTenant?.id),
-          fetchUserBranchRoles(),
-          fetchProfiles(nextTenant?.id),
-          isPlatformAdmin ? fetchSchoolDirectory() : Promise.resolve([]),
-          fetchMyGuardianProfile(user.id),
-        ]);
+      const [
+        nextBranches,
+        nextRoles,
+        nextAssignments,
+        nextProfiles,
+        nextSchools,
+        nextGuardian,
+        nextStudent,
+        nextPreviewStudent,
+      ] = await Promise.all([
+        fetchBranches(),
+        fetchRoles(nextTenant?.id),
+        fetchUserBranchRoles(),
+        fetchProfiles(nextTenant?.id),
+        isPlatformAdmin ? fetchSchoolDirectory() : Promise.resolve([]),
+        fetchMyGuardianProfile(user.id),
+        fetchMyStudentProfile(user.id),
+        nextTenant?.id ? fetchPreviewStudentForTenant(nextTenant.id) : Promise.resolve(null),
+      ]);
       setTenant(nextTenant);
       setBranches(nextBranches);
       setRoles(nextRoles);
@@ -132,6 +157,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       setProfiles(nextProfiles);
       setSchools(nextSchools);
       setGuardian(nextGuardian);
+      setStudent(nextStudent);
+      setPreviewStudent(nextPreviewStudent);
     } finally {
       setLoading(false);
     }
@@ -156,6 +183,58 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     () => assignments.filter((a) => a.user_id === profile?.id),
     [assignments, profile?.id]
   );
+
+  const devRoleName = devRole?.name?.toLowerCase() ?? '';
+  const assignedRoleNames = useMemo(
+    () =>
+      myAssignments
+        .map((a) => roles.find((r) => r.id === a.role_id)?.name?.toLowerCase() ?? '')
+        .filter(Boolean),
+    [myAssignments, roles]
+  );
+
+  const portalPersona = useMemo<PortalPersona>(() => {
+    if (devRole) {
+      if (devRoleName.includes('student') || devRoleName.includes('learner')) return 'STUDENT';
+      if (devRoleName.includes('parent') || devRoleName.includes('guardian')) return 'PARENT';
+      if (devRoleName.includes('teacher')) return 'TEACHER';
+      if (devRoleName.includes('admin') || devRoleName.includes('principal')) return 'ADMIN';
+      return 'STAFF';
+    }
+    if (profile?.is_platform_admin || isAdmin) return 'ADMIN';
+    if (student || assignedRoleNames.some((n) => n.includes('student'))) return 'STUDENT';
+    if (guardian || assignedRoleNames.some((n) => n.includes('parent') || n.includes('guardian'))) {
+      return 'PARENT';
+    }
+    if (assignedRoleNames.some((n) => n.includes('teacher'))) return 'TEACHER';
+    if (profile?.role === 'user' && assignedRoleNames.length === 0) return 'TEACHER';
+    return 'STAFF';
+  }, [devRole, devRoleName, profile?.is_platform_admin, profile?.role, isAdmin, student, guardian, assignedRoleNames]);
+
+  const resolvedStudent = useMemo<Student | null>(() => {
+    if (student) return student;
+    if (portalPersona === 'STUDENT') return previewStudent;
+    return null;
+  }, [student, portalPersona, previewStudent]);
+
+  const activeTeacherId = useMemo<string | null>(() => {
+    if (!profile) return null;
+    if (portalPersona === 'TEACHER') {
+      const isDirectTeacher = assignedRoleNames.some((n) => n.includes('teacher'));
+      if (isDirectTeacher && !devRole) return profile.id;
+      const teacherProfile =
+        profiles.find((p) => {
+          const roleMatch = assignments.some(
+            (a) =>
+              a.user_id === p.id &&
+              (roles.find((r) => r.id === a.role_id)?.name?.toLowerCase().includes('teacher') ?? false)
+          );
+          return roleMatch;
+        }) ?? profiles.find((p) => p.email.includes('teacher'));
+      return teacherProfile?.id ?? profile.id;
+    }
+    return profile.id;
+  }, [profile, portalPersona, assignedRoleNames, devRole, profiles, assignments, roles]);
 
   const allowedBranchIds = useMemo(() => {
     if (isAdmin) return branches.map((b) => b.id);
@@ -255,11 +334,19 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
           isPlatformAdmin,
           isAdmin,
           can,
-          hasOwnProfile: Boolean(guardian),
+          hasOwnProfile: Boolean(guardian) || portalPersona === 'PARENT',
         },
         permission
       ),
-    [isPlatformAdmin, isAdmin, can, guardian]
+    [isPlatformAdmin, isAdmin, can, guardian, portalPersona]
+  );
+  const canTeacherPortal = useCallback(
+    () => isPlatformAdmin || isAdmin || portalPersona === 'TEACHER',
+    [isPlatformAdmin, isAdmin, portalPersona]
+  );
+  const canStudentPortal = useCallback(
+    () => isPlatformAdmin || isAdmin || Boolean(student) || portalPersona === 'STUDENT',
+    [isPlatformAdmin, isAdmin, student, portalPersona]
   );
   const canManageTenantModule = useCallback(
     (module: ModuleKey) =>
@@ -292,6 +379,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       profiles,
       schools,
       guardian,
+      student: resolvedStudent,
+      activeTeacherId,
+      portalPersona,
       homeTenantId: profile?.tenant_id ?? null,
       isPlatformAdmin,
       switchSchool,
@@ -305,6 +395,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       canAction,
       canWallet,
       canPar,
+      canTeacherPortal,
+      canStudentPortal,
       canManageTenantModule,
       isAdmin,
       branchName,
@@ -318,6 +410,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       profiles,
       schools,
       guardian,
+      resolvedStudent,
+      activeTeacherId,
+      portalPersona,
       profile?.tenant_id,
       isPlatformAdmin,
       switchSchool,
@@ -330,6 +425,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       canAction,
       canWallet,
       canPar,
+      canTeacherPortal,
+      canStudentPortal,
       canManageTenantModule,
       isAdmin,
       branchName,

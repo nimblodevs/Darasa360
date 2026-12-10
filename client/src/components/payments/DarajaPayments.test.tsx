@@ -310,15 +310,15 @@ describe('Safaricom M-Pesa Daraja APIs Integration', () => {
     await user.click(screen.getByRole('button', { name: /Safaricom \(Daraja\)/i }));
     await user.type(await screen.findByLabelText(/Safaricom M-Pesa number/i), '0712345678');
     await user.click(
-      screen.getByRole('button', { name: /Send Safaricom STK Push \(Ksh\s*12,000\)/i })
+      screen.getByRole('button', { name: /Send Safaricom STK Push \(Ksh\s*12,000(\.00)?\)/i })
     );
 
     await screen.findByText(/Safaricom STK sent to 254712345678/i);
     await user.click(
-      screen.getByRole('button', { name: /Simulate Safaricom PIN Confirm \(Ksh\s*12,000\)/i })
+      screen.getByRole('button', { name: /Simulate Safaricom PIN Confirm \(Ksh\s*12,000(\.00)?\)/i })
     );
     await screen.findByText('Safaricom M-Pesa settled');
-    expect(screen.getByText(/Remaining invoice balance: Ksh\s*50,000/i)).toBeInTheDocument();
+    expect(screen.getByText(/Remaining invoice balance: Ksh\s*50,000(\.00)?/i)).toBeInTheDocument();
 
     const { data: invoiceRow } = await supabase
       .from('invoices')

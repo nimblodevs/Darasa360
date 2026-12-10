@@ -1,13 +1,22 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Award, CalendarCheck, CreditCard, ShieldAlert, Wallet } from 'lucide-react';
+import {
+  ArrowLeft,
+  Award,
+  BedDouble,
+  BookOpen,
+  CalendarCheck,
+  CalendarClock,
+  CreditCard,
+  ShieldAlert,
+  Wallet,
+} from 'lucide-react';
 import { EmptyState, LoadingBlock } from '@/components/common/EmptyState';
 import { INVOICE_STATUS_TONE, StatusBadge, STUDENT_STATUS_TONE } from '@/components/common/StatusBadge';
 import { TablePagination } from '@/components/common/TablePagination';
 import { StripeCheckoutDialog } from '@/components/payments/StripeCheckoutDialog';
 import { GuardianChildTransportCard } from '@/components/transport/GuardianChildTransportCard';
-import { usePagination } from '@/hooks/use-pagination';
 import { WalletAccessDenied } from '@/components/wallets/WalletAccessDenied';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -23,6 +32,7 @@ import {
 } from '@/components/ui/table';
 import { useAuth } from '@/contexts/AuthContext';
 import { useWorkspace } from '@/contexts/WorkspaceContext';
+import { usePagination } from '@/hooks/use-pagination';
 import { fetchMyChildDetail } from '@/lib/api';
 import {
   formatCurrency,
@@ -35,7 +45,13 @@ import {
 import { getParErrorMessage } from '@/lib/par-errors';
 import { parKeys } from '@/lib/par-keys';
 import { hasParPermission } from '@/lib/par-permissions';
-import type { Invoice } from '@/types/types';
+import { fetchChildAcademicSnapshot } from '@/lib/portalsApi';
+import { getParentChildTimetable } from '@/lib/timetableApi';
+import type {
+  Invoice,
+  ParentChildAcademicSnapshot,
+  ParentChildTimetableResponse,
+} from '@/types/types';
 
 type ChildInvoice = Pick<
   Invoice,
@@ -48,6 +64,8 @@ export default function GuardianChildDetailPage() {
   const { profile } = useAuth();
   const { tenant, guardian, isPlatformAdmin, isAdmin, can, canPar } = useWorkspace();
   const [payingInvoice, setPayingInvoice] = useState<ChildInvoice | null>(null);
+  const [snapshot, setSnapshot] = useState<ParentChildAcademicSnapshot | null>(null);
+  const [timetable, setTimetable] = useState<ParentChildTimetableResponse | null>(null);
 
   const canReadOwn = canPar
     ? canPar('PAR_READ_OWN')
@@ -61,6 +79,30 @@ export default function GuardianChildDetailPage() {
     queryFn: () => fetchMyChildDetail(studentId),
     enabled: canReadOwn && Boolean(studentId) && (Boolean(guardian) || !isPlatformAdmin),
   });
+
+  const schoolId = tenant?.id ?? '';
+
+  useEffect(() => {
+    if (!schoolId || !data) return;
+    let cancelled = false;
+    Promise.all([
+      fetchChildAcademicSnapshot({
+        schoolId,
+        studentId: data.student.id,
+        canViewGrades: data.link.can_view_grades,
+        canViewAttendance: data.link.can_view_attendance,
+        canViewBehavior: data.link.can_view_behavior,
+      }),
+      getParentChildTimetable(data.student.id, { schoolId }).catch(() => null),
+    ]).then(([acad, tt]) => {
+      if (cancelled) return;
+      setSnapshot(acad);
+      setTimetable(tt);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [schoolId, data]);
 
   const enrollmentsList = useMemo(() => data?.enrollments ?? [], [data?.enrollments]);
   const invoicesList = useMemo(() => data?.invoices ?? [], [data?.invoices]);
@@ -118,7 +160,7 @@ export default function GuardianChildDetailPage() {
           <ArrowLeft className="h-4 w-4" />
           Back to my children
         </Link>
-        <Card className="rounded-2xl border-border/80 bg-card">
+        <Card className="rounded-xl border border-border bg-card">
           <CardContent className="flex flex-col items-start gap-3 p-6">
             <p className="text-sm text-destructive">
               {isError ? getParErrorMessage(error) : 'Student link could not be loaded.'}
@@ -154,7 +196,7 @@ export default function GuardianChildDetailPage() {
             />
           </div>
           <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-            <span>
+            <span className="tabular-nums">
               Admission {student.admission_number} · {student.branch_name}
             </span>
             <Badge variant="outline">{RELATIONSHIP_LABEL[link.relationship] ?? link.relationship}</Badge>
@@ -163,33 +205,28 @@ export default function GuardianChildDetailPage() {
                 Fee payer
               </Badge>
             ) : null}
-            {link.is_primary_communication ? (
-              <Badge className="border-purple-500/30 bg-purple-500/15 text-purple-700 dark:text-purple-300">
-                Primary contact
-              </Badge>
-            ) : null}
           </div>
         </div>
 
         {link.can_view_finance && link.is_financial_guardian ? (
           <Button asChild size="sm">
             <Link to="/wallet/settle">
-              <Wallet className="h-4 w-4" />
+              <Wallet className="mr-1.5 h-4 w-4" />
               Settle from wallet
             </Link>
           </Button>
         ) : null}
       </div>
 
-      <Card className="rounded-2xl border-border/80 bg-card shadow-xs">
-        <CardHeader className="border-b border-border/60 px-5 py-4">
+      <Card className="rounded-xl border border-border bg-card">
+        <CardHeader className="border-b border-border px-5 py-4">
           <CardTitle className="text-base">Student profile & enrollment</CardTitle>
         </CardHeader>
         <CardContent className="space-y-4 p-5">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <div>
               <p className="text-xs uppercase tracking-wider text-muted-foreground">Date of birth</p>
-              <p className="mt-1 text-sm font-medium text-foreground">
+              <p className="mt-1 text-sm font-medium tabular-nums text-foreground">
                 {formatDate(student.date_of_birth)}
               </p>
             </div>
@@ -204,7 +241,7 @@ export default function GuardianChildDetailPage() {
           </div>
 
           {enrollments.length > 0 ? (
-            <div className="overflow-hidden rounded-lg border border-border/60">
+            <div className="overflow-hidden rounded-lg border border-border">
               <div className="overflow-x-auto">
                 <Table>
                   <TableHeader>
@@ -246,51 +283,331 @@ export default function GuardianChildDetailPage() {
       </Card>
 
       {link.can_view_attendance ? (
-        <Card id="attendance" className="rounded-2xl border-border/80 bg-card shadow-xs">
-          <CardHeader className="flex flex-row items-center gap-2 border-b border-border/60 px-5 py-4">
-            <CalendarCheck className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-            <CardTitle className="text-base">Attendance summary</CardTitle>
+        <Card id="attendance" className="rounded-xl border border-border bg-card">
+          <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 border-b border-border px-5 py-4">
+            <div className="flex items-center gap-2">
+              <CalendarCheck className="h-4 w-4 text-emerald-600" />
+              <CardTitle className="text-base">Attendance summary</CardTitle>
+            </div>
+            {snapshot ? (
+              <span className="text-xs font-medium tabular-nums text-muted-foreground">
+                Rate:{' '}
+                <strong className="text-foreground">
+                  {snapshot.attendanceSummary.attendanceRatePercent !== null
+                    ? `${snapshot.attendanceSummary.attendanceRatePercent}%`
+                    : '—'}
+                </strong>{' '}
+                · Present {snapshot.attendanceSummary.presentDays} · Late{' '}
+                {snapshot.attendanceSummary.lateDays} · Excused{' '}
+                {snapshot.attendanceSummary.excusedDays} · Absent{' '}
+                {snapshot.attendanceSummary.absentDays}
+              </span>
+            ) : null}
           </CardHeader>
-          <CardContent className="p-5">
-            <p className="text-sm text-muted-foreground">
-              Attendance access is enabled for your link. Daily session registers for{' '}
-              <span className="font-medium text-foreground">{fullName}</span> appear here as terms
-              progress.
-            </p>
+          <CardContent className="p-0">
+            {!snapshot || snapshot.attendanceRecords.length === 0 ? (
+              <p className="p-5 text-sm text-muted-foreground">
+                No daily roll-call entries have been recorded for {fullName} yet this term.
+              </p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead className="border-b border-border bg-muted/30 text-xs font-medium text-muted-foreground">
+                    <tr>
+                      <th className="px-4 py-2.5">Date</th>
+                      <th className="px-4 py-2.5">Classroom</th>
+                      <th className="px-4 py-2.5">Status</th>
+                      <th className="px-4 py-2.5">Teacher Note</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border">
+                    {snapshot.attendanceRecords.map((rec) => (
+                      <tr key={rec.id} className="hover:bg-muted/20">
+                        <td className="px-4 py-3 tabular-nums text-foreground">
+                          {rec.attendance_date}
+                        </td>
+                        <td className="px-4 py-3 text-muted-foreground">
+                          {rec.classroom_name ?? 'Class'}
+                        </td>
+                        <td className="px-4 py-3 font-medium text-foreground">{rec.status}</td>
+                        <td className="px-4 py-3 text-xs text-muted-foreground">
+                          {rec.remarks || '—'}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </CardContent>
         </Card>
       ) : null}
 
       {link.can_view_grades ? (
-        <Card id="grades" className="rounded-2xl border-border/80 bg-card shadow-xs">
-          <CardHeader className="flex flex-row items-center gap-2 border-b border-border/60 px-5 py-4">
-            <Award className="h-4 w-4 text-blue-600 dark:text-blue-400" />
-            <CardTitle className="text-base">Academic grades & reports</CardTitle>
+        <Card id="grades" className="rounded-xl border border-border bg-card">
+          <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 border-b border-border px-5 py-4">
+            <div className="flex items-center gap-2">
+              <Award className="h-4 w-4 text-blue-600" />
+              <CardTitle className="text-base">Academic grades & reports</CardTitle>
+            </div>
+            {snapshot?.averageScorePercent !== null && snapshot?.averageScorePercent !== undefined ? (
+              <span className="text-xs font-medium tabular-nums text-foreground">
+                Term Average: {snapshot.averageScorePercent}%
+              </span>
+            ) : null}
           </CardHeader>
-          <CardContent className="p-5">
-            <p className="text-sm text-muted-foreground">
-              Grades visibility is enabled for your link. Published term reports and assessment
-              results for <span className="font-medium text-foreground">{fullName}</span> appear
-              here once released by the school.
-            </p>
+          <CardContent className="p-0">
+            {!snapshot || snapshot.grades.length === 0 ? (
+              <p className="p-5 text-sm text-muted-foreground">
+                Published assessment marks and term report cards for {fullName} appear here once released.
+              </p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead className="border-b border-border bg-muted/30 text-xs font-medium text-muted-foreground">
+                    <tr>
+                      <th className="px-4 py-2.5">Subject</th>
+                      <th className="px-4 py-2.5">Assessment</th>
+                      <th className="px-4 py-2.5">Type</th>
+                      <th className="px-4 py-2.5 text-right">Score</th>
+                      <th className="px-4 py-2.5 text-right">%</th>
+                      <th className="px-4 py-2.5">Grade</th>
+                      <th className="px-4 py-2.5">Remarks</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border">
+                    {snapshot.grades.map((g) => (
+                      <tr key={g.assessment_id} className="hover:bg-muted/20">
+                        <td className="px-4 py-3 font-medium text-foreground">{g.subject_name}</td>
+                        <td className="px-4 py-3 text-foreground">{g.title}</td>
+                        <td className="px-4 py-3 text-xs text-muted-foreground">{g.type}</td>
+                        <td className="px-4 py-3 text-right tabular-nums text-foreground">
+                          {g.score !== null ? `${g.score} / ${g.max_score}` : 'Pending'}
+                        </td>
+                        <td className="px-4 py-3 text-right tabular-nums font-medium text-foreground">
+                          {g.percent !== null ? `${g.percent}%` : '—'}
+                        </td>
+                        <td className="px-4 py-3 font-semibold text-primary">
+                          {g.grade_symbol ?? '—'}
+                        </td>
+                        <td className="px-4 py-3 text-xs text-muted-foreground">
+                          {g.remarks || '—'}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </CardContent>
         </Card>
       ) : null}
 
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+        <Card className="rounded-xl border border-border bg-card">
+          <CardHeader className="flex flex-row items-center gap-2 border-b border-border px-5 py-4">
+            <CalendarClock className="h-4 w-4 text-primary" />
+            <CardTitle className="text-base">
+              Class Timetable {timetable?.stream ? `· ${timetable.stream.label}` : ''}
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="p-0">
+            {!timetable || timetable.entries.length === 0 ? (
+              <p className="p-5 text-sm text-muted-foreground">
+                No weekly lessons published for this class yet.
+              </p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead className="border-b border-border bg-muted/30 text-xs font-medium text-muted-foreground">
+                    <tr>
+                      <th className="px-4 py-2.5">Day</th>
+                      <th className="px-4 py-2.5">Time</th>
+                      <th className="px-4 py-2.5">Subject · Teacher</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border">
+                    {timetable.entries.slice(0, 8).map((entry) => (
+                      <tr key={entry.id} className="hover:bg-muted/20">
+                        <td className="px-4 py-2.5 font-medium text-foreground">
+                          {entry.dayOfWeek}
+                        </td>
+                        <td className="px-4 py-2.5 text-xs tabular-nums text-muted-foreground">
+                          {entry.startTime}–{entry.endTime}
+                        </td>
+                        <td className="px-4 py-2.5 text-foreground">
+                          {entry.subjectName}{' '}
+                          <span className="text-xs text-muted-foreground">
+                            · {entry.teacherName}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+
+        <Card className="rounded-xl border border-border bg-card">
+          <CardHeader className="flex flex-row items-center gap-2 border-b border-border px-5 py-4">
+            <BookOpen className="h-4 w-4 text-primary" />
+            <CardTitle className="text-base">Homework & Class Assignments</CardTitle>
+          </CardHeader>
+          <CardContent className="p-0">
+            {!snapshot || snapshot.assignments.length === 0 ? (
+              <p className="p-5 text-sm text-muted-foreground">
+                No active homework tasks posted for {fullName}.
+              </p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead className="border-b border-border bg-muted/30 text-xs font-medium text-muted-foreground">
+                    <tr>
+                      <th className="px-4 py-2.5">Subject · Task</th>
+                      <th className="px-4 py-2.5">Due</th>
+                      <th className="px-4 py-2.5">Submission</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border">
+                    {snapshot.assignments.map((task) => (
+                      <tr key={task.assignment_id} className="hover:bg-muted/20">
+                        <td className="px-4 py-2.5">
+                          <p className="font-medium text-foreground">{task.title}</p>
+                          <p className="text-xs text-muted-foreground">{task.subject_name}</p>
+                        </td>
+                        <td className="px-4 py-2.5 text-xs tabular-nums text-muted-foreground">
+                          {task.due_date}
+                        </td>
+                        <td className="px-4 py-2.5 text-xs font-medium text-foreground">
+                          {task.submission_status}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      </div>
+
       {link.can_view_behavior ? (
-        <Card id="behavior" className="rounded-2xl border-border/80 bg-card shadow-xs">
-          <CardHeader className="flex flex-row items-center gap-2 border-b border-border/60 px-5 py-4">
-            <ShieldAlert className="h-4 w-4 text-purple-600 dark:text-purple-400" />
+        <Card id="behavior" className="rounded-xl border border-border bg-card">
+          <CardHeader className="flex flex-row items-center gap-2 border-b border-border px-5 py-4">
+            <ShieldAlert className="h-4 w-4 text-purple-600" />
             <CardTitle className="text-base">Conduct & behaviour</CardTitle>
           </CardHeader>
-          <CardContent className="p-5">
-            <p className="text-sm text-muted-foreground">
-              Behaviour visibility is enabled for your link. Pastoral remarks and commendations for{' '}
-              <span className="font-medium text-foreground">{fullName}</span> are shown here.
-            </p>
+          <CardContent className="p-0">
+            {!snapshot || snapshot.behaviorNotes.length === 0 ? (
+              <p className="p-5 text-sm text-muted-foreground">
+                No conduct incidents or pastoral notes on record for {fullName}.
+              </p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead className="border-b border-border bg-muted/30 text-xs font-medium text-muted-foreground">
+                    <tr>
+                      <th className="px-4 py-2.5">Date</th>
+                      <th className="px-4 py-2.5">Category</th>
+                      <th className="px-4 py-2.5">Title & Details</th>
+                      <th className="px-4 py-2.5">Recorded By</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border">
+                    {snapshot.behaviorNotes.map((note) => (
+                      <tr key={note.id} className="hover:bg-muted/20">
+                        <td className="px-4 py-3 text-xs tabular-nums text-muted-foreground">
+                          {note.incident_date}
+                        </td>
+                        <td className="px-4 py-3 text-xs font-medium text-foreground">
+                          {note.category}
+                        </td>
+                        <td className="px-4 py-3">
+                          <p className="font-medium text-foreground">{note.title}</p>
+                          <p className="text-xs text-muted-foreground">{note.notes}</p>
+                        </td>
+                        <td className="px-4 py-3 text-xs text-muted-foreground">
+                          {note.recorded_by_name ?? 'Faculty'}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </CardContent>
         </Card>
       ) : null}
+
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+        <Card className="rounded-xl border border-border bg-card">
+          <CardHeader className="flex flex-row items-center gap-2 border-b border-border px-5 py-4">
+            <BedDouble className="h-4 w-4 text-primary" />
+            <CardTitle className="text-base">Boarding Allocation</CardTitle>
+          </CardHeader>
+          <CardContent className="p-5">
+            {snapshot?.boarding ? (
+              <div className="grid grid-cols-3 gap-4 text-sm">
+                <div>
+                  <p className="text-xs text-muted-foreground">Hostel</p>
+                  <p className="mt-1 font-medium text-foreground">{snapshot.boarding.hostelName}</p>
+                </div>
+                <div>
+                  <p className="text-xs text-muted-foreground">Room</p>
+                  <p className="mt-1 font-medium text-foreground">
+                    {snapshot.boarding.roomNumber ?? '—'}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-xs text-muted-foreground">Bed</p>
+                  <p className="mt-1 font-medium text-foreground">
+                    {snapshot.boarding.bedLabel ?? '—'}
+                  </p>
+                </div>
+              </div>
+            ) : (
+              <p className="text-sm text-muted-foreground">Day scholar (no active boarding bed assigned).</p>
+            )}
+          </CardContent>
+        </Card>
+
+        <Card className="rounded-xl border border-border bg-card">
+          <CardHeader className="flex flex-row items-center justify-between gap-2 border-b border-border px-5 py-4">
+            <div className="flex items-center gap-2">
+              <BookOpen className="h-4 w-4 text-primary" />
+              <CardTitle className="text-base">Library Books</CardTitle>
+            </div>
+            <span className="text-xs text-muted-foreground tabular-nums">
+              {snapshot?.librarySummary.activeLoansCount ?? 0} borrowed ·{' '}
+              {snapshot?.librarySummary.overdueLoansCount ?? 0} overdue
+            </span>
+          </CardHeader>
+          <CardContent className="p-5">
+            {!snapshot || snapshot.librarySummary.loans.length === 0 ? (
+              <p className="text-sm text-muted-foreground">No library loans currently on record.</p>
+            ) : (
+              <div className="space-y-2 text-sm">
+                {snapshot.librarySummary.loans.slice(0, 4).map((loan) => (
+                  <div
+                    key={loan.id}
+                    className="flex items-center justify-between border-b border-border pb-2 last:border-b-0 last:pb-0"
+                  >
+                    <div>
+                      <p className="font-medium text-foreground">{loan.bookTitle}</p>
+                      <p className="text-xs text-muted-foreground tabular-nums">
+                        Due {loan.dueDate} · {loan.accessionNumber}
+                      </p>
+                    </div>
+                    <span className="text-xs font-medium text-foreground">{loan.status}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      </div>
 
       {tenant ? (
         <GuardianChildTransportCard
@@ -302,23 +619,23 @@ export default function GuardianChildDetailPage() {
             guardian
               ? `${guardian.first_name} ${guardian.last_name}`.trim()
               : profile
-              ? `${profile.first_name} ${profile.last_name}`.trim()
-              : 'Parent / Guardian'
+                ? `${profile.first_name} ${profile.last_name}`.trim()
+                : 'Parent / Guardian'
           }
         />
       ) : null}
 
       {link.can_view_finance ? (
-        <Card id="finance" className="overflow-hidden rounded-2xl border-border/80 bg-card shadow-xs">
-          <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 border-b border-border/60 px-5 py-4">
+        <Card id="finance" className="overflow-hidden rounded-xl border border-border bg-card">
+          <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-4">
             <div className="flex items-center gap-2">
-              <CreditCard className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+              <CreditCard className="h-4 w-4 text-amber-600" />
               <CardTitle className="text-base">Fee invoices</CardTitle>
             </div>
             {link.is_financial_guardian ? (
               <Button asChild size="sm" variant="outline">
                 <Link to="/wallet/settle">
-                  <Wallet className="h-3.5 w-3.5" />
+                  <Wallet className="mr-1.5 h-3.5 w-3.5" />
                   Pay from wallet
                 </Link>
               </Button>
@@ -364,16 +681,16 @@ export default function GuardianChildDetailPage() {
                         return (
                           <TableRow key={inv.id}>
                             <TableCell className="font-medium">{inv.invoice_number}</TableCell>
-                            <TableCell className="tabular text-right">
+                            <TableCell className="tabular-nums text-right">
                               {formatCurrency(inv.total_amount, inv.currency)}
                             </TableCell>
-                            <TableCell className="tabular text-right text-muted-foreground">
+                            <TableCell className="tabular-nums text-right text-muted-foreground">
                               {formatCurrency(inv.paid_amount, inv.currency)}
                             </TableCell>
-                            <TableCell className="tabular text-right font-semibold">
+                            <TableCell className="tabular-nums text-right font-semibold">
                               {formatCurrency(invBalance, inv.currency)}
                             </TableCell>
-                            <TableCell className="text-muted-foreground">
+                            <TableCell className="tabular-nums text-muted-foreground">
                               {formatDate(inv.due_date)}
                             </TableCell>
                             <TableCell>
@@ -390,7 +707,7 @@ export default function GuardianChildDetailPage() {
                                     variant="outline"
                                     onClick={() => setPayingInvoice(inv)}
                                   >
-                                    <CreditCard className="h-3.5 w-3.5" />
+                                    <CreditCard className="mr-1.5 h-3.5 w-3.5" />
                                     Pay online
                                   </Button>
                                 ) : (
@@ -411,7 +728,7 @@ export default function GuardianChildDetailPage() {
                   onPageChange={invoicesPagination.setPage}
                   onPageSizeChange={invoicesPagination.setPageSize}
                   itemLabel="invoices"
-                  className="rounded-lg border border-border/60 px-3"
+                  className="rounded-lg border border-border px-3"
                 />
               </>
             )}

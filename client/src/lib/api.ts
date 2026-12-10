@@ -1,5 +1,6 @@
 import type {
   Account,
+  AccountType,
   Activity,
   ActivityAchievement,
   ActivityEvent,
@@ -11,6 +12,7 @@ import type {
   ActivityTerm,
   AcademicTerm,
   AcademicYear,
+  ApprovalAction,
   DarajaB2CCommandId,
   DarajaB2CPayout,
   DarajaB2CPurposeCategory,
@@ -53,11 +55,15 @@ import type {
   BrilioSmsConfigResponse,
   BrilioSmsStateResponse,
   BrilioSmsType,
+  Budget,
+  BudgetLine,
   SmsProviderName,
   Classroom,
   CostCentre,
   Curriculum,
   Enrollment,
+  Expense,
+  ExpensePaymentMethod,
   AdminWalletAdjustmentResult,
   AdminWalletDetailResponse,
   AdminWalletListResponse,
@@ -69,6 +75,7 @@ import type {
   FeePaymentMethod,
   FeePlan,
   FinanceAccountMapping,
+  FinanceMappingKey,
   FinanceSettings,
   FiscalPeriod,
   FiscalYear,
@@ -97,8 +104,12 @@ import type {
   JournalEntry,
   JournalLine,
   ManagedUserInput,
+  NormalBalance,
   OnboardSchoolInput,
   OnboardSchoolResult,
+  PeriodCloseCheckResult,
+  PettyCashFloat,
+  PettyCashTransaction,
   PrimaryGuardianRole,
   Profile,
   RelationshipType,
@@ -1368,10 +1379,34 @@ export async function setInvoiceStatus(id: string, status: InvoiceStatus): Promi
 export async function fetchFinanceSettings(): Promise<FinanceSettings | null> {
   const { data, error } = await supabase
     .from('finance_settings')
-    .select('tenant_id, base_currency, created_at, updated_at')
+    .select(
+      'tenant_id, base_currency, allow_negative_stock, strict_budget, vat_recoverable, match_tolerance_pct, default_payment_terms_days, receipt_required_above, created_at, updated_at'
+    )
     .maybeSingle();
   if (error) fail(describeError(error));
   return (data as FinanceSettings | null) ?? null;
+}
+
+export async function updateFinanceSettings(payload: {
+  base_currency?: string;
+  allow_negative_stock?: boolean;
+  strict_budget?: boolean;
+  vat_recoverable?: boolean;
+  match_tolerance_pct?: number;
+  default_payment_terms_days?: number;
+  receipt_required_above?: number;
+}): Promise<FinanceSettings> {
+  const { data, error } = await supabase.rpc('update_finance_settings', {
+    p_base_currency: payload.base_currency ?? null,
+    p_allow_negative_stock: payload.allow_negative_stock ?? null,
+    p_strict_budget: payload.strict_budget ?? null,
+    p_vat_recoverable: payload.vat_recoverable ?? null,
+    p_match_tolerance_pct: payload.match_tolerance_pct ?? null,
+    p_default_payment_terms_days: payload.default_payment_terms_days ?? null,
+    p_receipt_required_above: payload.receipt_required_above ?? null,
+  });
+  if (error) fail(describeError(error));
+  return data as FinanceSettings;
 }
 
 export async function fetchFiscalYears(): Promise<FiscalYear[]> {
@@ -1387,21 +1422,87 @@ export async function fetchFiscalYears(): Promise<FiscalYear[]> {
 export async function fetchFiscalPeriods(): Promise<FiscalPeriod[]> {
   const { data, error } = await supabase
     .from('fiscal_periods')
-    .select('id, tenant_id, fiscal_year_id, academic_term_id, name, start_date, end_date, status, created_at')
+    .select(
+      'id, tenant_id, fiscal_year_id, academic_term_id, name, start_date, end_date, status, locked_by, locked_at, created_at'
+    )
     .order('start_date', { ascending: true })
     .limit(LIST_LIMIT);
   if (error) fail(describeError(error));
   return rows(data as FiscalPeriod[]);
 }
 
+export async function runPeriodCloseChecks(periodId: string): Promise<PeriodCloseCheckResult> {
+  const { data, error } = await supabase.rpc('run_period_close_checks', {
+    p_period_id: periodId,
+  });
+  if (error) fail(describeError(error));
+  return data as PeriodCloseCheckResult;
+}
+
+export async function lockFiscalPeriod(periodId: string): Promise<FiscalPeriod> {
+  const { data, error } = await supabase.rpc('lock_fiscal_period', {
+    p_period_id: periodId,
+  });
+  if (error) fail(describeError(error));
+  return data as FiscalPeriod;
+}
+
+export async function reopenFiscalPeriod(periodId: string): Promise<FiscalPeriod> {
+  const { data, error } = await supabase.rpc('reopen_fiscal_period', {
+    p_period_id: periodId,
+  });
+  if (error) fail(describeError(error));
+  return data as FiscalPeriod;
+}
+
 export async function fetchAccounts(): Promise<Account[]> {
   const { data, error } = await supabase
     .from('accounts')
-    .select('id, tenant_id, code, name, account_type, parent_id, is_postable, normal_balance, is_active, created_at')
+    .select(
+      'id, tenant_id, code, name, account_type, parent_id, is_postable, normal_balance, is_active, is_system, created_at'
+    )
     .order('code', { ascending: true })
     .limit(LIST_LIMIT);
   if (error) fail(describeError(error));
   return rows(data as Account[]);
+}
+
+export async function createGlAccount(payload: {
+  code: string;
+  name: string;
+  account_type: AccountType;
+  parent_id?: string | null;
+  is_postable?: boolean;
+  normal_balance?: NormalBalance;
+}): Promise<Account> {
+  const { data, error } = await supabase.rpc('create_gl_account', {
+    p_code: payload.code,
+    p_name: payload.name,
+    p_account_type: payload.account_type,
+    p_parent_id: payload.parent_id ?? null,
+    p_is_postable: payload.is_postable ?? true,
+    p_normal_balance: payload.normal_balance ?? null,
+  });
+  if (error) fail(describeError(error));
+  return data as Account;
+}
+
+export async function updateGlAccount(payload: {
+  account_id: string;
+  name?: string;
+  is_active?: boolean;
+  parent_id?: string | null;
+  is_postable?: boolean;
+}): Promise<Account> {
+  const { data, error } = await supabase.rpc('update_gl_account', {
+    p_account_id: payload.account_id,
+    p_name: payload.name ?? null,
+    p_is_active: payload.is_active ?? null,
+    p_parent_id: payload.parent_id ?? null,
+    p_is_postable: payload.is_postable ?? null,
+  });
+  if (error) fail(describeError(error));
+  return data as Account;
 }
 
 export async function fetchCostCentres(): Promise<CostCentre[]> {
@@ -1414,6 +1515,24 @@ export async function fetchCostCentres(): Promise<CostCentre[]> {
   return rows(data as CostCentre[]);
 }
 
+export async function upsertCostCentre(payload: {
+  id?: string | null;
+  name: string;
+  branch_id?: string | null;
+  head_staff_id?: string | null;
+  is_active?: boolean;
+}): Promise<CostCentre> {
+  const { data, error } = await supabase.rpc('upsert_cost_centre', {
+    p_id: payload.id ?? null,
+    p_name: payload.name,
+    p_branch_id: payload.branch_id ?? null,
+    p_head_staff_id: payload.head_staff_id ?? null,
+    p_is_active: payload.is_active ?? true,
+  });
+  if (error) fail(describeError(error));
+  return data as CostCentre;
+}
+
 export async function fetchFinanceAccountMappings(): Promise<FinanceAccountMapping[]> {
   const { data, error } = await supabase
     .from('finance_account_mappings')
@@ -1424,10 +1543,24 @@ export async function fetchFinanceAccountMappings(): Promise<FinanceAccountMappi
   return rows(data as FinanceAccountMapping[]);
 }
 
+export async function updateFinanceAccountMapping(
+  mappingKey: FinanceMappingKey,
+  accountId: string
+): Promise<FinanceAccountMapping> {
+  const { data, error } = await supabase.rpc('update_finance_account_mapping', {
+    p_mapping_key: mappingKey,
+    p_account_id: accountId,
+  });
+  if (error) fail(describeError(error));
+  return data as FinanceAccountMapping;
+}
+
 export async function fetchJournalEntries(): Promise<JournalEntry[]> {
   const { data, error } = await supabase
     .from('journal_entries')
-    .select('id, tenant_id, branch_id, entry_no, entry_date, period_id, source_type, source_id, description, status, reversed_by_entry_id, created_by, approved_by, posted_at')
+    .select(
+      'id, tenant_id, branch_id, entry_no, entry_date, period_id, source_type, source_id, description, reference, idempotency_key, status, reversed_by_entry_id, created_by, approved_by, posted_at'
+    )
     .order('entry_date', { ascending: false })
     .order('posted_at', { ascending: false })
     .limit(LIST_LIMIT);
@@ -1445,6 +1578,68 @@ export async function fetchJournalLines(): Promise<JournalLine[]> {
   return rows(data as JournalLine[]);
 }
 
+export async function postManualJournal(payload: {
+  entry_date: string;
+  branch_id: string | null;
+  description: string;
+  reference?: string | null;
+  lines: Array<{
+    account_id: string;
+    cost_centre_id?: string | null;
+    debit: number;
+    credit: number;
+    memo?: string | null;
+  }>;
+  idempotency_key?: string | null;
+}): Promise<JournalEntry> {
+  const { data, error } = await supabase.rpc('post_manual_journal', {
+    p_entry_date: payload.entry_date,
+    p_branch_id: payload.branch_id ?? null,
+    p_description: payload.description,
+    p_reference: payload.reference ?? null,
+    p_lines: payload.lines,
+    p_idempotency_key: payload.idempotency_key ?? null,
+  });
+  if (error) fail(describeError(error));
+  return data as JournalEntry;
+}
+
+export async function reverseGlJournal(payload: {
+  entry_id: string;
+  reversal_date?: string;
+  reason?: string;
+}): Promise<JournalEntry> {
+  const { data, error } = await supabase.rpc('reverse_gl_journal', {
+    p_entry_id: payload.entry_id,
+    p_reversal_date: payload.reversal_date ?? new Date().toISOString().slice(0, 10),
+    p_reason: payload.reason ?? 'Manual journal reversal',
+  });
+  if (error) fail(describeError(error));
+  return data as JournalEntry;
+}
+
+export async function postOpeningBalances(payload: {
+  entry_date: string;
+  description: string;
+  lines: Array<{
+    account_id: string;
+    cost_centre_id?: string | null;
+    debit: number;
+    credit: number;
+    memo?: string | null;
+  }>;
+  idempotency_key?: string | null;
+}): Promise<JournalEntry> {
+  const { data, error } = await supabase.rpc('post_opening_balances', {
+    p_entry_date: payload.entry_date,
+    p_description: payload.description,
+    p_lines: payload.lines,
+    p_idempotency_key: payload.idempotency_key ?? null,
+  });
+  if (error) fail(describeError(error));
+  return data as JournalEntry;
+}
+
 export async function fetchFeePayments(): Promise<FeePayment[]> {
   const { data, error } = await supabase
     .from('fee_payments')
@@ -1453,6 +1648,226 @@ export async function fetchFeePayments(): Promise<FeePayment[]> {
     .limit(LIST_LIMIT);
   if (error) fail(describeError(error));
   return rows(data as FeePayment[]);
+}
+
+export async function fetchBudgets(): Promise<Budget[]> {
+  const { data, error } = await supabase
+    .from('budgets')
+    .select('id, tenant_id, fiscal_year_id, cost_centre_id, name, status, created_by, approved_by, approved_at, created_at, updated_at')
+    .order('created_at', { ascending: false })
+    .limit(LIST_LIMIT);
+  if (error) fail(describeError(error));
+  return rows(data as Budget[]);
+}
+
+export async function fetchBudgetLines(): Promise<BudgetLine[]> {
+  const { data, error } = await supabase
+    .from('budget_lines')
+    .select('id, tenant_id, budget_id, account_id, period_id, allocated_amount, notes, created_at, updated_at')
+    .order('created_at', { ascending: true })
+    .limit(LIST_LIMIT);
+  if (error) fail(describeError(error));
+  return rows(data as BudgetLine[]);
+}
+
+export async function saveBudgetWithLines(payload: {
+  fiscal_year_id: string;
+  cost_centre_id: string | null;
+  name: string;
+  lines: Array<{
+    account_id: string;
+    period_id?: string | null;
+    allocated_amount: number;
+    notes?: string | null;
+  }>;
+}): Promise<Budget> {
+  const { data, error } = await supabase.rpc('save_budget_with_lines', {
+    p_fiscal_year_id: payload.fiscal_year_id,
+    p_cost_centre_id: payload.cost_centre_id ?? null,
+    p_name: payload.name,
+    p_lines: payload.lines,
+  });
+  if (error) fail(describeError(error));
+  return data as Budget;
+}
+
+export async function approveBudget(budgetId: string): Promise<Budget> {
+  const { data, error } = await supabase.rpc('approve_budget', {
+    p_budget_id: budgetId,
+  });
+  if (error) fail(describeError(error));
+  return data as Budget;
+}
+
+export async function fetchExpenses(): Promise<Expense[]> {
+  const { data, error } = await supabase
+    .from('expenses')
+    .select(
+      'id, tenant_id, branch_id, expense_no, expense_date, cost_centre_id, account_id, payee_name, description, amount, vat_amount, total_amount, payment_method, payment_reference, receipt_url, status, rejection_reason, created_by, approved_by, paid_by, approved_at, paid_at, journal_entry_id, created_at, updated_at'
+    )
+    .order('expense_date', { ascending: false })
+    .order('created_at', { ascending: false })
+    .limit(LIST_LIMIT);
+  if (error) fail(describeError(error));
+  return rows(data as Expense[]);
+}
+
+export async function createOrSubmitExpense(payload: {
+  branch_id: string | null;
+  expense_date: string;
+  cost_centre_id: string | null;
+  account_id: string;
+  payee_name: string;
+  description: string;
+  amount: number;
+  vat_amount?: number;
+  payment_method: ExpensePaymentMethod;
+  receipt_url?: string | null;
+  submit?: boolean;
+}): Promise<Expense> {
+  const { data, error } = await supabase.rpc('create_or_submit_expense', {
+    p_branch_id: payload.branch_id ?? null,
+    p_expense_date: payload.expense_date,
+    p_cost_centre_id: payload.cost_centre_id ?? null,
+    p_account_id: payload.account_id,
+    p_payee_name: payload.payee_name,
+    p_description: payload.description,
+    p_amount: payload.amount,
+    p_vat_amount: payload.vat_amount ?? 0,
+    p_payment_method: payload.payment_method,
+    p_receipt_url: payload.receipt_url ?? null,
+    p_submit: payload.submit ?? true,
+  });
+  if (error) fail(describeError(error));
+  return data as Expense;
+}
+
+export async function approveExpense(expenseId: string, comment?: string): Promise<Expense> {
+  const { data, error } = await supabase.rpc('approve_expense', {
+    p_expense_id: expenseId,
+    p_comment: comment ?? null,
+  });
+  if (error) fail(describeError(error));
+  return data as Expense;
+}
+
+export async function rejectExpense(expenseId: string, reason: string): Promise<Expense> {
+  const { data, error } = await supabase.rpc('reject_expense', {
+    p_expense_id: expenseId,
+    p_reason: reason,
+  });
+  if (error) fail(describeError(error));
+  return data as Expense;
+}
+
+export async function payExpense(expenseId: string, paymentReference?: string): Promise<Expense> {
+  const { data, error } = await supabase.rpc('pay_expense', {
+    p_expense_id: expenseId,
+    p_payment_reference: paymentReference ?? null,
+  });
+  if (error) fail(describeError(error));
+  return data as Expense;
+}
+
+export async function fetchPettyCashFloats(): Promise<PettyCashFloat[]> {
+  const { data, error } = await supabase
+    .from('petty_cash_floats')
+    .select(
+      'id, tenant_id, branch_id, name, custodian_id, gl_account_id, float_limit, current_balance, is_active, created_at, updated_at'
+    )
+    .order('name', { ascending: true })
+    .limit(LIST_LIMIT);
+  if (error) fail(describeError(error));
+  return rows(data as PettyCashFloat[]);
+}
+
+export async function fetchPettyCashTransactions(): Promise<PettyCashTransaction[]> {
+  const { data, error } = await supabase
+    .from('petty_cash_transactions')
+    .select(
+      'id, tenant_id, float_id, tx_no, tx_date, tx_type, account_id, cost_centre_id, payee_name, description, amount, receipt_ref, created_by, approved_by, journal_entry_id, created_at'
+    )
+    .order('tx_date', { ascending: false })
+    .order('created_at', { ascending: false })
+    .limit(LIST_LIMIT);
+  if (error) fail(describeError(error));
+  return rows(data as PettyCashTransaction[]);
+}
+
+export async function openPettyCashFloat(payload: {
+  branch_id: string | null;
+  name: string;
+  custodian_id: string | null;
+  float_limit: number;
+  initial_funding?: number;
+  funding_source?: 'CASH' | 'BANK' | 'MPESA';
+}): Promise<PettyCashFloat> {
+  const { data, error } = await supabase.rpc('open_petty_cash_float', {
+    p_branch_id: payload.branch_id ?? null,
+    p_name: payload.name,
+    p_custodian_id: payload.custodian_id ?? null,
+    p_float_limit: payload.float_limit,
+    p_initial_funding: payload.initial_funding ?? 0,
+    p_funding_source: payload.funding_source ?? 'BANK',
+  });
+  if (error) fail(describeError(error));
+  return data as PettyCashFloat;
+}
+
+export async function recordPettyCashDisbursement(payload: {
+  float_id: string;
+  tx_date: string;
+  account_id: string;
+  cost_centre_id: string | null;
+  payee_name: string;
+  description: string;
+  amount: number;
+  receipt_ref?: string | null;
+}): Promise<PettyCashTransaction> {
+  const { data, error } = await supabase.rpc('record_petty_cash_disbursement', {
+    p_float_id: payload.float_id,
+    p_tx_date: payload.tx_date,
+    p_account_id: payload.account_id,
+    p_cost_centre_id: payload.cost_centre_id ?? null,
+    p_payee_name: payload.payee_name,
+    p_description: payload.description,
+    p_amount: payload.amount,
+    p_receipt_ref: payload.receipt_ref ?? null,
+  });
+  if (error) fail(describeError(error));
+  return data as PettyCashTransaction;
+}
+
+export async function replenishPettyCashFloat(payload: {
+  float_id: string;
+  amount: number;
+  funding_source?: 'CASH' | 'BANK' | 'MPESA';
+  reference?: string | null;
+}): Promise<PettyCashTransaction> {
+  const { data, error } = await supabase.rpc('replenish_petty_cash_float', {
+    p_float_id: payload.float_id,
+    p_amount: payload.amount,
+    p_funding_source: payload.funding_source ?? 'BANK',
+    p_reference: payload.reference ?? null,
+  });
+  if (error) fail(describeError(error));
+  return data as PettyCashTransaction;
+}
+
+export async function fetchApprovalActions(
+  entityType?: string,
+  entityId?: string
+): Promise<ApprovalAction[]> {
+  let query = supabase
+    .from('approval_actions')
+    .select('id, tenant_id, entity_type, entity_id, actor_id, action, comment, created_at')
+    .order('created_at', { ascending: false })
+    .limit(LIST_LIMIT);
+  if (entityType) query = query.eq('entity_type', entityType);
+  if (entityId) query = query.eq('entity_id', entityId);
+  const { data, error } = await query;
+  if (error) fail(describeError(error));
+  return rows(data as ApprovalAction[]);
 }
 
 /* ------------------------------------------------------------------ */
@@ -2688,7 +3103,14 @@ export async function bulkGenerateTermInvoices(input: {
     );
   };
 
-  const createdInvoiceIds: string[] = [];
+  const payloadRows: Array<{
+    branch_id: string;
+    student_id: string;
+    currency: string;
+    total_amount: number;
+    status: 'DRAFT' | 'ISSUED';
+    due_date: string;
+  }> = [];
   let totalAmount = 0;
   let perStudentSample = 0;
 
@@ -2696,22 +3118,28 @@ export async function bulkGenerateTermInvoices(input: {
     const amount = lineAmountForGrade(target.gradeLevelId);
     if (amount <= 0) continue;
     if (perStudentSample === 0) perStudentSample = amount;
-    const invNumber = await nextInvoiceNumber();
-    const id = crypto.randomUUID();
-    await createInvoice({
-      id,
-      tenant_id: input.tenant.id,
+    payloadRows.push({
       branch_id: target.branchId,
       student_id: target.studentId,
-      invoice_number: invNumber,
       currency: input.currency,
       total_amount: amount,
-      paid_amount: 0,
       status: input.status,
       due_date: input.dueDate,
     });
-    createdInvoiceIds.push(id);
     totalAmount += amount;
+  }
+
+  const createdInvoiceIds: string[] = [];
+  if (payloadRows.length > 0) {
+    const { data: createdRows, error: bulkError } = await supabase.rpc(
+      'bulk_generate_term_invoices',
+      { p_invoices: payloadRows }
+    );
+    if (bulkError) fail(describeError(bulkError));
+    const list = rows(createdRows as Invoice[]);
+    for (const inv of list) {
+      createdInvoiceIds.push(inv.id);
+    }
   }
 
   const nowIso = new Date().toISOString();

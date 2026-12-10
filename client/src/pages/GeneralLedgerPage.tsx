@@ -1,6 +1,17 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowDownLeft, ArrowUpRight, BookOpen, Eye, Landmark, RotateCcw, Search } from 'lucide-react';
+import {
+  ArrowDownLeft,
+  ArrowUpRight,
+  BookOpen,
+  Eye,
+  Landmark,
+  Plus,
+  RotateCcw,
+  Search,
+  Trash2,
+} from 'lucide-react';
+import { toast } from 'sonner';
 import { EmptyState, LoadingBlock } from '@/components/common/EmptyState';
 import { ExportButton } from '@/components/common/ExportButton';
 import { PageHeader } from '@/components/common/PageHeader';
@@ -16,7 +27,16 @@ import {
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import {
   Select,
   SelectContent,
@@ -33,6 +53,8 @@ import {
   fetchFiscalPeriods,
   fetchJournalEntries,
   fetchJournalLines,
+  postManualJournal,
+  reverseGlJournal,
 } from '@/lib/api';
 import type { ExportColumn } from '@/lib/export';
 import { formatCurrency, formatDate, JOURNAL_SOURCE_LABEL } from '@/lib/format';
@@ -50,13 +72,54 @@ import type {
 const SOURCE_OPTIONS: JournalSourceType[] = [
   'FEE_INVOICE',
   'FEE_PAYMENT',
+  'WALLET_TOPUP',
+  'WALLET_SETTLEMENT',
   'ADJUSTMENT',
   'MANUAL',
+  'REVERSAL',
+  'OPENING_BALANCE',
   'EXPENSE',
+  'PETTY_CASH',
   'SUPPLIER_INVOICE',
   'SUPPLIER_PAYMENT',
+  'GOODS_RECEIPT',
   'STOCK_ISSUE',
+  'STOCK_SALE',
+  'STOCK_ADJUSTMENT',
 ];
+
+const NON_REVERSIBLE_SOURCES = new Set<JournalSourceType>([
+  'FEE_INVOICE',
+  'FEE_PAYMENT',
+  'REVERSAL',
+]);
+
+const SELECT_CLS =
+  'flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm text-foreground shadow-xs transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50';
+
+interface ManualLineDraft {
+  key: string;
+  accountId: string;
+  costCentreId: string;
+  memo: string;
+  debit: string;
+  credit: string;
+}
+
+function todayIso(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function makeLineDraft(idx: number): ManualLineDraft {
+  return {
+    key: `line-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+    accountId: '',
+    costCentreId: '',
+    memo: '',
+    debit: '',
+    credit: '',
+  };
+}
 
 export default function GeneralLedgerPage() {
   const { can, currentBranchId, scopedBranches, branchName } = useWorkspace();
@@ -80,6 +143,25 @@ export default function GeneralLedgerPage() {
   const branchFilter = branchOverride?.scope === currentBranchId ? branchOverride.value : currentBranchId;
   const setBranchFilter = (value: string) => setBranchOverride({ scope: currentBranchId, value });
   const [selectedEntryId, setSelectedEntryId] = useState<string | null>(null);
+
+  // Manual Journal Modal state
+  const [manualOpen, setManualOpen] = useState(false);
+  const [manualDate, setManualDate] = useState(todayIso);
+  const [manualBranchId, setManualBranchId] = useState<string>('');
+  const [manualReference, setManualReference] = useState('');
+  const [manualDescription, setManualDescription] = useState('');
+  const [manualIdempotencyKey, setManualIdempotencyKey] = useState('');
+  const [manualLines, setManualLines] = useState<ManualLineDraft[]>([
+    makeLineDraft(1),
+    makeLineDraft(2),
+  ]);
+  const [postingManual, setPostingManual] = useState(false);
+
+  // Reversal Modal state
+  const [reverseTarget, setReverseTarget] = useState<JournalEntry | null>(null);
+  const [reversalDate, setReversalDate] = useState(todayIso);
+  const [reversalReason, setReversalReason] = useState('');
+  const [reversing, setReversing] = useState(false);
 
   const fetchAll = useCallback(async () => {
     const [
@@ -153,6 +235,17 @@ export default function GeneralLedgerPage() {
   }, [hasAccess, fetchAll]);
 
   const accountMap = useMemo(() => new Map(accounts.map((item) => [item.id, item])), [accounts]);
+  const postableAccounts = useMemo(
+    () =>
+      accounts
+        .filter((a) => a.is_active && a.is_postable)
+        .sort((a, b) => a.code.localeCompare(b.code)),
+    [accounts]
+  );
+  const activeCostCentres = useMemo(
+    () => costCentres.filter((c) => c.is_active),
+    [costCentres]
+  );
   const costCentreMap = useMemo(
     () => new Map(costCentres.map((item) => [item.id, item])),
     [costCentres]
@@ -200,7 +293,7 @@ export default function GeneralLedgerPage() {
           return `${acc?.code ?? ''} ${acc?.name ?? ''} ${line.memo ?? ''}`;
         })
         .join(' ');
-      const haystack = `${entry.entry_no} ${entry.description} ${lineAccounts}`.toLowerCase();
+      const haystack = `${entry.entry_no} ${entry.reference ?? ''} ${entry.description} ${lineAccounts}`.toLowerCase();
       return haystack.includes(term);
     });
   }, [
@@ -261,6 +354,7 @@ export default function GeneralLedgerPage() {
       { header: 'Entry number', value: (entry) => entry.entry_no, width: 16 },
       { header: 'Entry date', value: (entry) => formatDate(entry.entry_date), width: 14 },
       { header: 'Source', value: (entry) => JOURNAL_SOURCE_LABEL[entry.source_type], width: 16 },
+      { header: 'Reference', value: (entry) => entry.reference ?? '', width: 16 },
       { header: 'Description', value: (entry) => entry.description, width: 34 },
       {
         header: 'Branch',
@@ -319,6 +413,108 @@ export default function GeneralLedgerPage() {
   const selectedEntry = selectedEntryId ? entryMap.get(selectedEntryId) ?? null : null;
   const selectedEntryLines = selectedEntry ? linesByEntry.get(selectedEntry.id) ?? [] : [];
 
+  const canReverseEntry = (entry: JournalEntry) =>
+    entry.status === 'POSTED' && !NON_REVERSIBLE_SOURCES.has(entry.source_type);
+
+  const manualTotals = useMemo(() => {
+    const totalDebit = manualLines.reduce((sum, l) => sum + (Number(l.debit) || 0), 0);
+    const totalCredit = manualLines.reduce((sum, l) => sum + (Number(l.credit) || 0), 0);
+    const diff = Math.abs(totalDebit - totalCredit);
+    const validLines = manualLines.every(
+      (l) =>
+        Boolean(l.accountId) &&
+        ((Number(l.debit) || 0) > 0 !== (Number(l.credit) || 0) > 0) &&
+        (Number(l.debit) || 0) >= 0 &&
+        (Number(l.credit) || 0) >= 0
+    );
+    const balanced = diff < 0.005 && totalDebit > 0 && validLines && manualLines.length >= 2;
+    return { totalDebit, totalCredit, diff, balanced };
+  }, [manualLines]);
+
+  const openManualDialog = () => {
+    setManualDate(todayIso());
+    setManualBranchId(currentBranchId === ALL_BRANCHES ? '' : currentBranchId);
+    setManualReference('');
+    setManualDescription('');
+    setManualIdempotencyKey(
+      typeof crypto !== 'undefined' && crypto.randomUUID
+        ? crypto.randomUUID()
+        : `jrn-${Date.now()}`
+    );
+    const firstAcc = postableAccounts[0]?.id ?? '';
+    const secondAcc = postableAccounts[1]?.id ?? firstAcc;
+    setManualLines([
+      { ...makeLineDraft(1), accountId: firstAcc },
+      { ...makeLineDraft(2), accountId: secondAcc },
+    ]);
+    setManualOpen(true);
+  };
+
+  const handlePostManualJournal = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!manualDescription.trim()) {
+      toast.error('Journal description is required.');
+      return;
+    }
+    if (!manualTotals.balanced) {
+      toast.error('Debits must equal credits and every line must have an account and positive amount.');
+      return;
+    }
+    setPostingManual(true);
+    try {
+      const created = await postManualJournal({
+        entry_date: manualDate,
+        description: manualDescription.trim(),
+        reference: manualReference.trim() || null,
+        branch_id: manualBranchId || null,
+        idempotency_key: manualIdempotencyKey || undefined,
+        lines: manualLines.map((l) => ({
+          account_id: l.accountId,
+          cost_centre_id: l.costCentreId || null,
+          memo: l.memo.trim() || undefined,
+          debit: Number(l.debit) || 0,
+          credit: Number(l.credit) || 0,
+        })),
+      });
+      toast.success(`Posted manual journal ${created.entry_no}.`);
+      setManualOpen(false);
+      await load();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Unable to post manual journal.');
+    } finally {
+      setPostingManual(false);
+    }
+  };
+
+  const openReverseDialog = (entry: JournalEntry) => {
+    setReverseTarget(entry);
+    setReversalDate(todayIso());
+    setReversalReason('');
+  };
+
+  const handleConfirmReverse = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!reverseTarget || !reversalReason.trim()) {
+      toast.error('Please enter a reason for reversing this journal entry.');
+      return;
+    }
+    setReversing(true);
+    try {
+      const rev = await reverseGlJournal({
+        entry_id: reverseTarget.id,
+        reversal_date: reversalDate,
+        reason: reversalReason.trim(),
+      });
+      toast.success(`Reversed ${reverseTarget.entry_no} via ${rev.entry_no}.`);
+      setReverseTarget(null);
+      await load();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Unable to reverse journal entry.');
+    } finally {
+      setReversing(false);
+    }
+  };
+
   if (!hasAccess) {
     return <FinanceAccessDenied title="General ledger" />;
   }
@@ -328,7 +524,7 @@ export default function GeneralLedgerPage() {
       <PageHeader
         eyebrow="Finance"
         title="General ledger"
-        description={`Double-entry journal entries and posting lines for ${branchName(
+        description={`Double-entry journal entries, manual postings, and reversals for ${branchName(
           currentBranchId === ALL_BRANCHES ? null : currentBranchId
         )}.`}
         actions={
@@ -350,11 +546,15 @@ export default function GeneralLedgerPage() {
                 disabled={loading}
               />
             )}
-            <Button variant="outline" size="sm" asChild>
+            <Button variant="outline" size="sm" asChild className="whitespace-nowrap">
               <Link to="/finance/accounts">
                 <Landmark className="h-4 w-4" />
                 Chart of accounts
               </Link>
+            </Button>
+            <Button size="sm" onClick={openManualDialog} className="whitespace-nowrap">
+              <Plus className="h-4 w-4" />
+              New manual journal
             </Button>
           </>
         }
@@ -408,7 +608,7 @@ export default function GeneralLedgerPage() {
                     entriesPagination.setPage(1);
                     linesPagination.setPage(1);
                   }}
-                  placeholder="Search entry no., description, account or memo"
+                  placeholder="Search entry no., reference, description, account or memo"
                   className="h-9 px-3 pl-9"
                   aria-label="Search journal entries"
                 />
@@ -507,6 +707,20 @@ export default function GeneralLedgerPage() {
                   ? entryMap.get(selectedEntry.reversed_by_entry_id) ?? null
                   : null
               }
+              headerActions={
+                canReverseEntry(selectedEntry) ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => openReverseDialog(selectedEntry)}
+                    className="whitespace-nowrap"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    Reverse entry
+                  </Button>
+                ) : null
+              }
               onClose={() => setSelectedEntryId(null)}
             />
           ) : null}
@@ -560,7 +774,7 @@ export default function GeneralLedgerPage() {
               {filteredEntries.length === 0 ? (
                 <EmptyState
                   title="No journal entries match these filters"
-                  description="Issue an invoice or record a payment to generate balanced ledger postings, or widen your filters."
+                  description="Issue an invoice, record a payment, or post a manual journal entry to generate balanced postings."
                 />
               ) : (
                 <Card>
@@ -577,7 +791,7 @@ export default function GeneralLedgerPage() {
                             <th className="whitespace-nowrap px-4 py-3 font-medium">Period</th>
                             <th className="whitespace-nowrap px-4 py-3 text-right font-medium">Amount</th>
                             <th className="whitespace-nowrap px-4 py-3 font-medium">Status</th>
-                            <th className="whitespace-nowrap px-4 py-3 text-right font-medium">Lines</th>
+                            <th className="whitespace-nowrap px-4 py-3 text-right font-medium">Actions</th>
                           </tr>
                         </thead>
                         <tbody>
@@ -606,14 +820,19 @@ export default function GeneralLedgerPage() {
                                     {entry.entry_no}
                                   </button>
                                 </td>
-                                <td className="tabular whitespace-nowrap px-4 py-3 text-muted-foreground">
+                                <td className="tabular-nums whitespace-nowrap px-4 py-3 text-muted-foreground">
                                   {formatDate(entry.entry_date)}
                                 </td>
                                 <td className="whitespace-nowrap px-4 py-3 text-foreground">
                                   {JOURNAL_SOURCE_LABEL[entry.source_type]}
                                 </td>
                                 <td className="max-w-xs truncate px-4 py-3 text-foreground">
-                                  {entry.description}
+                                  <span>{entry.description}</span>
+                                  {entry.reference ? (
+                                    <span className="ml-2 font-mono text-xs text-muted-foreground">
+                                      ({entry.reference})
+                                    </span>
+                                  ) : null}
                                 </td>
                                 <td className="whitespace-nowrap px-4 py-3 text-muted-foreground">
                                   {entry.branch_id ? branchName(entry.branch_id) : 'Tenant-wide'}
@@ -621,7 +840,7 @@ export default function GeneralLedgerPage() {
                                 <td className="whitespace-nowrap px-4 py-3 text-muted-foreground">
                                   {period?.name ?? '—'}
                                 </td>
-                                <td className="tabular whitespace-nowrap px-4 py-3 text-right font-medium text-foreground">
+                                <td className="tabular-nums whitespace-nowrap px-4 py-3 text-right font-medium text-foreground">
                                   {formatCurrency(total, baseCurrency)}
                                 </td>
                                 <td className="whitespace-nowrap px-4 py-3">
@@ -631,16 +850,30 @@ export default function GeneralLedgerPage() {
                                   />
                                 </td>
                                 <td className="whitespace-nowrap px-4 py-2 text-right">
-                                  <Button
-                                    variant="ghost"
-                                    size="icon"
-                                    className="h-8 w-8"
-                                    title="Inspect journal lines"
-                                    aria-label={`Inspect journal entry ${entry.entry_no}`}
-                                    onClick={() => setSelectedEntryId(entry.id)}
-                                  >
-                                    <Eye className="h-4 w-4" />
-                                  </Button>
+                                  <div className="inline-flex items-center justify-end gap-1">
+                                    <Button
+                                      variant="ghost"
+                                      size="icon"
+                                      className="h-8 w-8"
+                                      title="Inspect journal lines"
+                                      aria-label={`Inspect journal entry ${entry.entry_no}`}
+                                      onClick={() => setSelectedEntryId(entry.id)}
+                                    >
+                                      <Eye className="h-4 w-4" />
+                                    </Button>
+                                    {canReverseEntry(entry) ? (
+                                      <Button
+                                        variant="ghost"
+                                        size="icon"
+                                        className="h-8 w-8"
+                                        title="Reverse journal entry"
+                                        aria-label={`Reverse journal entry ${entry.entry_no}`}
+                                        onClick={() => openReverseDialog(entry)}
+                                      >
+                                        <RotateCcw className="h-3.5 w-3.5" />
+                                      </Button>
+                                    ) : null}
+                                  </div>
                                 </td>
                               </tr>
                             );
@@ -708,7 +941,7 @@ export default function GeneralLedgerPage() {
                                     '—'
                                   )}
                                 </td>
-                                <td className="tabular whitespace-nowrap px-4 py-3 text-muted-foreground">
+                                <td className="tabular-nums whitespace-nowrap px-4 py-3 text-muted-foreground">
                                   {entry ? formatDate(entry.entry_date) : '—'}
                                 </td>
                                 <td className="whitespace-nowrap px-4 py-3">
@@ -725,12 +958,12 @@ export default function GeneralLedgerPage() {
                                 <td className="px-4 py-3 text-muted-foreground">
                                   {line.memo ?? '—'}
                                 </td>
-                                <td className="tabular whitespace-nowrap px-4 py-3 text-right text-foreground">
+                                <td className="tabular-nums whitespace-nowrap px-4 py-3 text-right text-foreground">
                                   {Number(line.debit) > 0
                                     ? formatCurrency(line.debit, baseCurrency)
                                     : '—'}
                                 </td>
-                                <td className="tabular whitespace-nowrap px-4 py-3 text-right text-foreground">
+                                <td className="tabular-nums whitespace-nowrap px-4 py-3 text-right text-foreground">
                                   {Number(line.credit) > 0
                                     ? formatCurrency(line.credit, baseCurrency)
                                     : '—'}
@@ -772,13 +1005,13 @@ export default function GeneralLedgerPage() {
                         {sourceBreakdown.map((item) => (
                           <tr key={item.source} className="hover:bg-muted/40">
                             <td className="px-4 py-3 font-medium text-foreground">{item.label}</td>
-                            <td className="tabular px-4 py-3 text-right text-muted-foreground">
+                            <td className="tabular-nums px-4 py-3 text-right text-muted-foreground">
                               {item.count}
                             </td>
-                            <td className="tabular px-4 py-3 text-right text-muted-foreground">
+                            <td className="tabular-nums px-4 py-3 text-right text-muted-foreground">
                               {item.postedCount}
                             </td>
-                            <td className="tabular px-4 py-3 text-right font-semibold text-foreground">
+                            <td className="tabular-nums px-4 py-3 text-right font-semibold text-foreground">
                               {formatCurrency(item.volume, baseCurrency)}
                             </td>
                             <td className="px-4 py-2 text-right">
@@ -808,6 +1041,300 @@ export default function GeneralLedgerPage() {
           </Tabs>
         </>
       )}
+
+      {/* New Manual Journal Dialog */}
+      <Dialog open={manualOpen} onOpenChange={setManualOpen}>
+        <DialogContent className="max-h-[90dvh] max-w-[calc(100%-2rem)] overflow-y-auto md:max-w-3xl">
+          <DialogHeader>
+            <DialogTitle>New manual journal entry</DialogTitle>
+            <DialogDescription>
+              Post balanced adjustment or accrual lines directly to an open fiscal period.
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handlePostManualJournal} className="space-y-4">
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="manual-date">Entry date</Label>
+                <Input
+                  id="manual-date"
+                  type="date"
+                  value={manualDate}
+                  onChange={(e) => setManualDate(e.target.value)}
+                  required
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="manual-branch">Branch scope</Label>
+                <select
+                  id="manual-branch"
+                  value={manualBranchId}
+                  onChange={(e) => setManualBranchId(e.target.value)}
+                  className={SELECT_CLS}
+                >
+                  <option value="">Tenant-wide</option>
+                  {scopedBranches.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="manual-ref">Reference (optional)</Label>
+                <Input
+                  id="manual-ref"
+                  value={manualReference}
+                  onChange={(e) => setManualReference(e.target.value)}
+                  placeholder="e.g. JV-2026-014"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="manual-desc">Description</Label>
+              <Input
+                id="manual-desc"
+                value={manualDescription}
+                onChange={(e) => setManualDescription(e.target.value)}
+                placeholder="e.g. Month-end utilities accrual for Main Campus"
+                required
+              />
+            </div>
+
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <Label>Journal lines</Label>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() =>
+                    setManualLines((prev) => [...prev, makeLineDraft(prev.length + 1)])
+                  }
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Add line
+                </Button>
+              </div>
+
+              <div className="overflow-x-auto rounded-lg border border-border">
+                <table className="w-full min-w-[640px] text-sm">
+                  <thead>
+                    <tr className="border-b border-border bg-page/60 text-left text-xs uppercase tracking-[0.12em] text-muted-foreground">
+                      <th className="px-2.5 py-2 font-medium">Account</th>
+                      <th className="px-2.5 py-2 font-medium">Cost centre</th>
+                      <th className="px-2.5 py-2 font-medium">Memo</th>
+                      <th className="px-2.5 py-2 text-right font-medium">Debit</th>
+                      <th className="px-2.5 py-2 text-right font-medium">Credit</th>
+                      <th className="px-2 py-2 text-right font-medium" aria-label="Remove" />
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border/60">
+                    {manualLines.map((line, index) => (
+                      <tr key={line.key}>
+                        <td className="px-2 py-2">
+                          <select
+                            aria-label={`Line ${index + 1} account`}
+                            value={line.accountId}
+                            onChange={(e) =>
+                              setManualLines((prev) =>
+                                prev.map((row) =>
+                                  row.key === line.key ? { ...row, accountId: e.target.value } : row
+                                )
+                              )
+                            }
+                            className={SELECT_CLS}
+                          >
+                            <option value="">Select account…</option>
+                            {postableAccounts.map((acc) => (
+                              <option key={acc.id} value={acc.id}>
+                                {acc.code} · {acc.name}
+                              </option>
+                            ))}
+                          </select>
+                        </td>
+                        <td className="px-2 py-2">
+                          <select
+                            aria-label={`Line ${index + 1} cost centre`}
+                            value={line.costCentreId}
+                            onChange={(e) =>
+                              setManualLines((prev) =>
+                                prev.map((row) =>
+                                  row.key === line.key
+                                    ? { ...row, costCentreId: e.target.value }
+                                    : row
+                                )
+                              )
+                            }
+                            className={SELECT_CLS}
+                          >
+                            <option value="">None</option>
+                            {activeCostCentres.map((cc) => (
+                              <option key={cc.id} value={cc.id}>
+                                {cc.name}
+                              </option>
+                            ))}
+                          </select>
+                        </td>
+                        <td className="px-2 py-2">
+                          <Input
+                            aria-label={`Line ${index + 1} memo`}
+                            value={line.memo}
+                            onChange={(e) =>
+                              setManualLines((prev) =>
+                                prev.map((row) =>
+                                  row.key === line.key ? { ...row, memo: e.target.value } : row
+                                )
+                              )
+                            }
+                            placeholder="Line memo"
+                            className="h-9"
+                          />
+                        </td>
+                        <td className="px-2 py-2">
+                          <Input
+                            aria-label={`Line ${index + 1} debit`}
+                            type="number"
+                            step="0.01"
+                            min="0"
+                            value={line.debit}
+                            onChange={(e) =>
+                              setManualLines((prev) =>
+                                prev.map((row) =>
+                                  row.key === line.key
+                                    ? { ...row, debit: e.target.value, credit: e.target.value ? '' : row.credit }
+                                    : row
+                                )
+                              )
+                            }
+                            className="h-9 w-28 text-right tabular-nums"
+                          />
+                        </td>
+                        <td className="px-2 py-2">
+                          <Input
+                            aria-label={`Line ${index + 1} credit`}
+                            type="number"
+                            step="0.01"
+                            min="0"
+                            value={line.credit}
+                            onChange={(e) =>
+                              setManualLines((prev) =>
+                                prev.map((row) =>
+                                  row.key === line.key
+                                    ? { ...row, credit: e.target.value, debit: e.target.value ? '' : row.debit }
+                                    : row
+                                )
+                              )
+                            }
+                            className="h-9 w-28 text-right tabular-nums"
+                          />
+                        </td>
+                        <td className="px-2 py-2 text-right">
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            disabled={manualLines.length <= 2}
+                            onClick={() =>
+                              setManualLines((prev) => prev.filter((row) => row.key !== line.key))
+                            }
+                            aria-label={`Remove line ${index + 1}`}
+                            className="h-8 w-8"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </Button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                  <tfoot>
+                    <tr className="border-t border-border bg-page/60 font-semibold">
+                      <td colSpan={3} className="px-3 py-2 text-xs text-muted-foreground">
+                        {manualTotals.balanced
+                          ? 'Balanced entry ready to post'
+                          : `Out of balance by ${formatCurrency(manualTotals.diff, baseCurrency)}`}
+                      </td>
+                      <td className="tabular-nums px-2.5 py-2 text-right text-foreground">
+                        {formatCurrency(manualTotals.totalDebit, baseCurrency)}
+                      </td>
+                      <td className="tabular-nums px-2.5 py-2 text-right text-foreground">
+                        {formatCurrency(manualTotals.totalCredit, baseCurrency)}
+                      </td>
+                      <td />
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+            </div>
+
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setManualOpen(false)}
+                disabled={postingManual}
+              >
+                Cancel
+              </Button>
+              <Button type="submit" disabled={postingManual || !manualTotals.balanced}>
+                {postingManual ? 'Posting…' : 'Post journal entry'}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Reverse Journal Entry Dialog */}
+      <Dialog
+        open={Boolean(reverseTarget)}
+        onOpenChange={(open) => (!open ? setReverseTarget(null) : undefined)}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Reverse journal {reverseTarget?.entry_no}</DialogTitle>
+            <DialogDescription>
+              Posts an equal-and-opposite reversal batch in an open fiscal period and marks the original entry as Reversed.
+            </DialogDescription>
+          </DialogHeader>
+          {reverseTarget ? (
+            <form onSubmit={handleConfirmReverse} className="space-y-4">
+              <div className="space-y-1.5">
+                <Label htmlFor="rev-date">Reversal date</Label>
+                <Input
+                  id="rev-date"
+                  type="date"
+                  value={reversalDate}
+                  onChange={(e) => setReversalDate(e.target.value)}
+                  required
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="rev-reason">Reason for reversal</Label>
+                <Input
+                  id="rev-reason"
+                  value={reversalReason}
+                  onChange={(e) => setReversalReason(e.target.value)}
+                  placeholder="e.g. Posted to wrong expense account"
+                  required
+                />
+              </div>
+              <DialogFooter>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setReverseTarget(null)}
+                  disabled={reversing}
+                >
+                  Cancel
+                </Button>
+                <Button type="submit" variant="destructive" disabled={reversing}>
+                  {reversing ? 'Reversing…' : 'Confirm reversal'}
+                </Button>
+              </DialogFooter>
+            </form>
+          ) : null}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

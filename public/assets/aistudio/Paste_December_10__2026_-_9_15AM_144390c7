@@ -1,0 +1,2577 @@
+# Finance Back-Office: Implementation Guide
+
+**Modules:** Expenses & Budgeting · General Ledger · Procurement · Inventory/Stores
+**Stack assumed:** Node.js + Express, PostgreSQL, Drizzle ORM, TypeScript, Zod, multi-tenant (`schoolId` on every row)
+**Source:** the *Finance Back-Office Plan* (Expenses, Budgeting & Ledger, Procurement & Stores). This document turns that plan into buildable work: schema, services, API contracts, jobs, tests, and a phased delivery plan.
+
+> The code in this guide is **reference code**. It is written to be copied and adapted, not pasted blindly. Section 0 lists the things to align with your existing codebase first.
+
+---
+
+## Table of contents
+
+0. Align with your codebase first
+1. Scope and principles
+2. Architecture and conventions
+3. Defaults assumed for open decisions
+4. Database schema (Drizzle)
+5. Database guards (triggers) and seed data
+6. Core services (money, numbering, periods, posting, approvals)
+7. Stock, procurement, expenses, budgets, reconciliation services
+8. API: middleware, permissions, routes, contracts
+9. Reports (SQL)
+10. Background jobs
+11. Fees module integration
+12. Frontend contract (screens and endpoints)
+13. Transaction recipes (event → writes → journal)
+14. Testing plan
+15. Phased delivery plan with acceptance criteria
+16. Rollout, migration and go-live checklist
+17. Appendix: seed chart of accounts, account mapping keys, error codes
+
+---
+
+## 0. Align with your codebase first
+
+Before writing code, check these eight things against what already exists and adjust this guide's names to match:
+
+| # | Check | Why it matters |
+|---|---|---|
+| 1 | **ID type** (`uuid` vs `serial`/`integer`) | The schema below uses `uuid`. Swap the `pk()` helper if you use integers. |
+| 2 | **Money type used by the Fees module** | The ledger must use the same representation. This guide uses `numeric(14,2)` returned as strings and `decimal.js` for arithmetic. |
+| 3 | **Tenant and user tables** (`schools`, `users`) | Foreign keys in the schema import them. Fix the import paths. |
+| 4 | **Audit helper** | Your explicit audit-logging calls. The guide calls `audit(tx, {...})`. Map it to your function. |
+| 5 | **Auth middleware names** | The guide uses `authenticate`, `tenantScope`, `requireModuleAccess('FINANCE')`, `requireRoles([...])`. Rename to match. |
+| 6 | **Role names** | The guide uses `ADMIN`, `MANAGER`, `BURSAR`, `STAFF`, `TEACHER`, `PARENT`, `STUDENT`. |
+| 7 | **`StaffModuleAccess` keys** | Add `FINANCE`, `PROCUREMENT`, `STORES` to the allowed module keys. |
+| 8 | **Fees tables** (invoices, invoice items, payments, billing runs, fee categories) | Section 11 hooks into them. You need their column names, and fee categories need an `incomeAccountId`. |
+
+Also decide where file uploads (receipts, quotations, delivery notes) will live. Local disk is fine for development only. Production needs object storage (S3-compatible).
+
+---
+
+## 1. Scope and principles
+
+**In scope (v1):** chart of accounts and double-entry ledger; fiscal years and periods; budgets and budget-vs-actual; expenses and petty cash; bank and M-Pesa reconciliation (basic); suppliers, requisitions, purchase orders, goods receipts, supplier invoices and payments; stores, items, stock movements, issues, sales to students, stocktake; asset register (basic); core reports.
+
+**Out of scope (v1):** payroll posting, full tax filing, multi-currency, depreciation schedules, supplier portals.
+
+**Eight principles that drive every design choice:**
+
+1. **One posting service writes to the ledger.** No module inserts journal rows directly.
+2. **The ledger is immutable.** Corrections are reversing entries, never edits or deletes.
+3. **Every journal links to its source** (`sourceType` + `sourceId`) so any ledger line traces back to a document.
+4. **Everything that changes money or stock runs inside one database transaction** that includes the posting.
+5. **Posting is idempotent.** An `idempotencyKey` stops retries and double-clicks from double-posting.
+6. **Segregation of duties is enforced in code**, not by convention (creator ≠ approver, receiver ≠ payment approver, payment creator ≠ releaser).
+7. **Closed periods are closed.** Nothing posts into a locked period.
+8. **Sub-ledgers reconcile to control accounts.** Fees receivable, accounts payable and inventory each get a control check.
+
+---
+
+## 2. Architecture and conventions
+
+### 2.1 Folder layout
+
+```
+src/
+  db/
+    schema/
+      finance/            # Drizzle tables (section 4)
+        _helpers.ts
+        enums.ts
+        ledger.ts
+        budgeting.ts
+        procurement.ts
+        stores.ts
+        approvals.ts
+        index.ts
+    guards/
+      finance-guards.sql  # triggers (section 5)
+    seeds/
+      finance-defaults.ts # chart of accounts, mappings, settings
+  shared/
+    errors.ts             # BusinessError
+    audit.ts              # your existing audit helper
+    money.ts              # decimal helpers
+  modules/
+    finance/
+      posting/            # posting.service.ts, posting.rules.ts, mappings.service.ts
+      periods/            # period.service.ts, close.service.ts
+      accounts/
+      budgets/
+      expenses/
+      reconciliation/
+      reports/
+      finance.routes.ts
+    procurement/
+      suppliers/ requisitions/ purchase-orders/ receipts/ invoices/ payments/
+      procurement.routes.ts
+    stores/
+      items/ stock/ issues/ sales/ stocktakes/ assets/
+      stores.routes.ts
+    approvals/
+      approvals.service.ts
+  jobs/
+    finance.jobs.ts
+```
+
+Each feature folder follows `routes → controller → service → repository`. Controllers only parse and respond. **Services own transactions and business rules.** Repositories only run queries.
+
+### 2.2 Conventions
+
+| Topic | Rule |
+|---|---|
+| **Transactions** | Services open `db.transaction(async (tx) => ...)` and pass `tx` down. Posting, stock movement, status change and audit all share that `tx`. |
+| **Tenant scoping** | Every query includes `schoolId` from the authenticated context, never from the request body. Use one helper (`scoped(table, schoolId)`) so it can't be forgotten. |
+| **Money** | `numeric(14,2)` in the database, strings in JSON, `decimal.js` in code. **Never use JavaScript floats.** Unit costs use `numeric(14,4)`, quantities `numeric(14,3)`. |
+| **Dates** | Accounting dates are `YYYY-MM-DD` strings (`date` columns in `string` mode). Timestamps are `timestamptz`. |
+| **Document numbers** | Gapless, school-scoped, per-series, per-year, generated inside the transaction (section 6.2). Format `PO-2027-00042`. |
+| **Status changes** | Only through service functions that check the allowed transition, the actor's permission and segregation of duties, then write an `approval_actions` row and an audit entry. |
+| **Errors** | Throw `BusinessError(code, message, details?)`. Controllers map it to `422` with `{ error: { code, message, details } }`. Codes are listed in the appendix. |
+| **Soft state** | Posted or approved documents are never edited. Use cancel or reverse. |
+| **Dev database** | `drizzle-kit push` is fine in development. Before production, switch to `generate` + `migrate` and commit the migration files. Triggers are applied separately (section 5). |
+| **Module toggles** | Finance, Procurement and Stores are optional modules per school. Enabling one runs the seed (section 5.4). Routes are gated by `requireModuleAccess`. |
+
+---
+
+## 3. Defaults assumed for open decisions
+
+The plan listed open decisions. To keep building unblocked, this guide assumes the defaults below. Each is a setting or a one-place code change, so none is a dead end.
+
+| Decision | Default assumed | Where it's configurable |
+|---|---|---|
+| Accounting depth | Full double-entry | n/a |
+| Basis | Accrual | n/a |
+| Chart of accounts | Seeded school template, editable per school | `accounts` |
+| Approval thresholds | Per school, seeded defaults | `approval_thresholds` |
+| Quotations | Attachment on the PO, no comparison engine | `purchase_orders.quotationUrls` |
+| Uniform and item sales | Through a Fees invoice line | `stock_sales.feeInvoiceId` |
+| Inventory valuation | Weighted average cost | stock service |
+| Negative stock | Not allowed | `finance_settings.allowNegativeStock` |
+| Strict budget blocking | Warn only | `finance_settings.strictBudget` |
+| VAT recoverable | No (tax is part of cost) | `finance_settings.vatRecoverable` |
+| Three-way match tolerance | 2% on unit price | `finance_settings.matchTolerancePct` |
+| Year-end closing entries | None in v1 (surplus computed in reports) | reports |
+
+**Accountant review gate:** have a qualified accountant review the seeded chart of accounts, the posting rules (section 13) and the tax treatment before any school uses this with real money.
+
+---
+
+## 4. Database schema (Drizzle)
+
+Requires `drizzle-orm` ≥ 0.36 for the array-style table callback `(t) => [ ... ]`. On older versions, return an object instead.
+
+### 4.1 Helpers and enums
+
+```ts
+// src/db/schema/finance/_helpers.ts
+import { uuid, timestamp, numeric, date } from 'drizzle-orm/pg-core';
+import { schools } from '../core'; // ← your tenant table; adjust the path
+
+export const pk = () => uuid('id').primaryKey().defaultRandom();
+export const tenant = () =>
+  uuid('school_id').notNull().references(() => schools.id);
+export const stamps = () => ({
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+export const money = (n: string) => numeric(n, { precision: 14, scale: 2 });
+export const unitCost = (n: string) => numeric(n, { precision: 14, scale: 4 });
+export const qty = (n: string) => numeric(n, { precision: 14, scale: 3 });
+export const day = (n: string) => date(n, { mode: 'string' });
+// users: add .references(() => users.id) to match your conventions
+export const actor = (n: string) => uuid(n);
+```
+
+```ts
+// src/db/schema/finance/enums.ts
+import { pgEnum } from 'drizzle-orm/pg-core';
+
+export const accountTypeEnum = pgEnum('account_type', ['ASSET', 'LIABILITY', 'EQUITY', 'INCOME', 'EXPENSE']);
+export const normalBalanceEnum = pgEnum('normal_balance', ['DEBIT', 'CREDIT']);
+export const fiscalYearStatusEnum = pgEnum('fiscal_year_status', ['OPEN', 'CLOSED']);
+export const periodStatusEnum = pgEnum('period_status', ['OPEN', 'LOCKED']);
+export const journalSourceEnum = pgEnum('journal_source', [
+  'MANUAL', 'FEE_INVOICE', 'FEE_PAYMENT', 'EXPENSE', 'GOODS_RECEIPT',
+  'SUPPLIER_INVOICE', 'SUPPLIER_PAYMENT', 'STOCK_ISSUE', 'STOCK_SALE',
+  'STOCK_ADJUSTMENT', 'PETTY_CASH', 'OPENING_BALANCE', 'REVERSAL',
+]);
+export const journalStatusEnum = pgEnum('journal_status', ['POSTED', 'REVERSED']);
+export const budgetStatusEnum = pgEnum('budget_status', ['DRAFT', 'SUBMITTED', 'APPROVED', 'LOCKED']);
+export const expenseStatusEnum = pgEnum('expense_status', ['DRAFT', 'SUBMITTED', 'APPROVED', 'REJECTED', 'PAID', 'CANCELLED']);
+export const paymentMethodEnum = pgEnum('payment_method', ['CASH', 'MPESA', 'BANK', 'CHEQUE']);
+export const bankAccountTypeEnum = pgEnum('bank_account_type', ['BANK', 'MPESA', 'CASH']);
+export const statementLineStatusEnum = pgEnum('statement_line_status', ['UNMATCHED', 'MATCHED', 'IGNORED']);
+export const supplierStatusEnum = pgEnum('supplier_status', ['ACTIVE', 'BLOCKED']);
+export const requisitionStatusEnum = pgEnum('requisition_status', ['DRAFT', 'SUBMITTED', 'APPROVED', 'REJECTED', 'ORDERED', 'CLOSED', 'CANCELLED']);
+// SUBMITTED added to the plan's PO statuses so "pending approval" is queryable
+export const poStatusEnum = pgEnum('po_status', ['DRAFT', 'SUBMITTED', 'APPROVED', 'SENT', 'PARTIALLY_RECEIVED', 'RECEIVED', 'CANCELLED']);
+export const invoiceStatusEnum = pgEnum('supplier_invoice_status', ['RECEIVED', 'MATCHED', 'APPROVED', 'PARTIALLY_PAID', 'PAID', 'DISPUTED', 'CANCELLED']);
+export const supplierPaymentStatusEnum = pgEnum('supplier_payment_status', ['DRAFT', 'APPROVED', 'RELEASED', 'CANCELLED']);
+export const itemTypeEnum = pgEnum('item_type', ['CONSUMABLE', 'SALEABLE', 'ASSET']);
+export const movementTypeEnum = pgEnum('movement_type', ['RECEIPT', 'ISSUE', 'SALE', 'TRANSFER_IN', 'TRANSFER_OUT', 'ADJUSTMENT', 'WRITE_OFF', 'RETURN']);
+export const issuedToTypeEnum = pgEnum('issued_to_type', ['DEPARTMENT', 'STAFF', 'STUDENT']);
+export const stockDocStatusEnum = pgEnum('stock_doc_status', ['DRAFT', 'SUBMITTED', 'APPROVED', 'POSTED', 'CANCELLED']);
+export const stocktakeStatusEnum = pgEnum('stocktake_status', ['OPEN', 'COUNTED', 'POSTED']);
+export const assetStatusEnum = pgEnum('asset_status', ['IN_USE', 'STORED', 'UNDER_REPAIR', 'DISPOSED']);
+export const approvalDocEnum = pgEnum('approval_doc', [
+  'BUDGET', 'REQUISITION', 'PURCHASE_ORDER', 'EXPENSE', 'SUPPLIER_INVOICE',
+  'SUPPLIER_PAYMENT', 'STOCK_ISSUE', 'STOCKTAKE', 'JOURNAL', 'PERIOD_REOPEN',
+]);
+export const approvalActionEnum = pgEnum('approval_action', ['SUBMITTED', 'APPROVED', 'REJECTED', 'RETURNED', 'CANCELLED', 'RELEASED']);
+```
+
+### 4.2 Shared infrastructure tables
+
+```ts
+// src/db/schema/finance/approvals.ts
+import { pgTable, text, boolean, integer, uuid, timestamp, uniqueIndex, index } from 'drizzle-orm/pg-core';
+import { pk, tenant, stamps, money, actor } from './_helpers';
+import { approvalDocEnum, approvalActionEnum } from './enums';
+
+/** Gapless numbering: one row per (school, series, year). */
+export const documentSequences = pgTable('document_sequences', {
+  schoolId: tenant(),
+  series: text('series').notNull(),          // 'JE', 'PO', 'REQ', 'GRN', 'EXP', 'ISS', 'SAL', 'STK', 'PAY'
+  year: integer('year').notNull(),
+  lastValue: integer('last_value').notNull().default(0),
+}, (t) => [uniqueIndex('doc_seq_uq').on(t.schoolId, t.series, t.year)]);
+
+/** Per-school finance settings (one row per school). */
+export const financeSettings = pgTable('finance_settings', {
+  schoolId: tenant().primaryKey(),
+  baseCurrency: text('base_currency').notNull().default('KES'),
+  allowNegativeStock: boolean('allow_negative_stock').notNull().default(false),
+  strictBudget: boolean('strict_budget').notNull().default(false),
+  vatRecoverable: boolean('vat_recoverable').notNull().default(false),
+  matchTolerancePct: text('match_tolerance_pct').notNull().default('2'), // Decimal string
+  defaultPaymentTermsDays: integer('default_payment_terms_days').notNull().default(30),
+  receiptRequiredAbove: money('receipt_required_above').default('0'),
+  ...stamps(),
+});
+
+/** Maps a semantic key (FEES_RECEIVABLE, GRNI...) to a real account. */
+export const accountMappings = pgTable('account_mappings', {
+  id: pk(), schoolId: tenant(),
+  key: text('key').notNull(),
+  accountId: uuid('account_id').notNull(),
+  ...stamps(),
+}, (t) => [uniqueIndex('acct_map_uq').on(t.schoolId, t.key)]);
+
+/** Who may approve what, by amount. Highest minAmount <= document amount wins. */
+export const approvalThresholds = pgTable('approval_thresholds', {
+  id: pk(), schoolId: tenant(),
+  docType: approvalDocEnum('doc_type').notNull(),
+  minAmount: money('min_amount').notNull().default('0'),
+  requiredRole: text('required_role').notNull(),   // 'BURSAR' | 'MANAGER' | 'ADMIN' | 'BOM'
+  ...stamps(),
+}, (t) => [uniqueIndex('appr_thr_uq').on(t.schoolId, t.docType, t.minAmount)]);
+
+/** Audit-grade history of every workflow action. */
+export const approvalActions = pgTable('approval_actions', {
+  id: pk(), schoolId: tenant(),
+  docType: approvalDocEnum('doc_type').notNull(),
+  docId: uuid('doc_id').notNull(),
+  action: approvalActionEnum('action').notNull(),
+  fromStatus: text('from_status'), toStatus: text('to_status'),
+  actorId: actor('actor_id').notNull(),
+  comment: text('comment'),
+  at: timestamp('at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index('appr_act_doc_idx').on(t.schoolId, t.docType, t.docId)]);
+```
+
+### 4.3 Ledger tables (Part A)
+
+```ts
+// src/db/schema/finance/ledger.ts
+import { pgTable, text, boolean, uuid, timestamp, uniqueIndex, index, check } from 'drizzle-orm/pg-core';
+import { sql } from 'drizzle-orm';
+import { pk, tenant, stamps, money, day, actor } from './_helpers';
+import * as e from './enums';
+
+export const fiscalYears = pgTable('fiscal_years', {
+  id: pk(), schoolId: tenant(),
+  name: text('name').notNull(),                  // '2027'
+  startDate: day('start_date').notNull(), endDate: day('end_date').notNull(),
+  academicYearId: uuid('academic_year_id'),      // link to your academic year
+  status: e.fiscalYearStatusEnum('status').notNull().default('OPEN'),
+  ...stamps(),
+}, (t) => [uniqueIndex('fy_school_name_uq').on(t.schoolId, t.name)]);
+
+export const fiscalPeriods = pgTable('fiscal_periods', {
+  id: pk(), schoolId: tenant(),
+  fiscalYearId: uuid('fiscal_year_id').notNull().references(() => fiscalYears.id),
+  name: text('name').notNull(),                  // 'Term 1' or 'Jan 2027'
+  termId: uuid('term_id'),                       // optional link to your terms
+  startDate: day('start_date').notNull(), endDate: day('end_date').notNull(),
+  status: e.periodStatusEnum('status').notNull().default('OPEN'),
+  lockedBy: actor('locked_by'), lockedAt: timestamp('locked_at', { withTimezone: true }),
+  ...stamps(),
+}, (t) => [index('period_school_dates_idx').on(t.schoolId, t.startDate, t.endDate)]);
+
+export const accounts = pgTable('accounts', {
+  id: pk(), schoolId: tenant(),
+  code: text('code').notNull(), name: text('name').notNull(),
+  type: e.accountTypeEnum('type').notNull(),
+  normalBalance: e.normalBalanceEnum('normal_balance').notNull(),
+  parentId: uuid('parent_id'),
+  isPostable: boolean('is_postable').notNull().default(true),   // false for headers
+  isSystem: boolean('is_system').notNull().default(false),      // mapped accounts can't be deleted
+  isActive: boolean('is_active').notNull().default(true),
+  ...stamps(),
+}, (t) => [uniqueIndex('acct_school_code_uq').on(t.schoolId, t.code)]);
+
+export const costCentres = pgTable('cost_centres', {
+  id: pk(), schoolId: tenant(),
+  name: text('name').notNull(),
+  headStaffId: uuid('head_staff_id'),            // budget holder
+  isActive: boolean('is_active').notNull().default(true),
+  ...stamps(),
+}, (t) => [uniqueIndex('cc_school_name_uq').on(t.schoolId, t.name)]);
+
+export const journalEntries = pgTable('journal_entries', {
+  id: pk(), schoolId: tenant(),
+  entryNo: text('entry_no').notNull(),
+  date: day('date').notNull(),
+  periodId: uuid('period_id').notNull().references(() => fiscalPeriods.id),
+  sourceType: e.journalSourceEnum('source_type').notNull(),
+  sourceId: uuid('source_id'),
+  idempotencyKey: text('idempotency_key'),
+  reference: text('reference'),                  // M-Pesa code, cheque no, receipt no
+  description: text('description').notNull(),
+  status: e.journalStatusEnum('status').notNull().default('POSTED'),
+  reversedByEntryId: uuid('reversed_by_entry_id'),
+  createdBy: actor('created_by').notNull(), approvedBy: actor('approved_by'),
+  ...stamps(),
+}, (t) => [
+  uniqueIndex('je_school_no_uq').on(t.schoolId, t.entryNo),
+  uniqueIndex('je_idem_uq').on(t.schoolId, t.idempotencyKey),
+  index('je_school_date_idx').on(t.schoolId, t.date),
+  index('je_source_idx').on(t.schoolId, t.sourceType, t.sourceId),
+]);
+
+export const journalLines = pgTable('journal_lines', {
+  id: pk(),
+  entryId: uuid('entry_id').notNull().references(() => journalEntries.id, { onDelete: 'restrict' }),
+  schoolId: tenant(),                            // denormalised for tenant-safe reports
+  accountId: uuid('account_id').notNull().references(() => accounts.id),
+  debit: money('debit').notNull().default('0'),
+  credit: money('credit').notNull().default('0'),
+  costCentreId: uuid('cost_centre_id').references(() => costCentres.id),
+  memo: text('memo'),
+}, (t) => [
+  check('jl_non_negative', sql`${t.debit} >= 0 AND ${t.credit} >= 0`),
+  check('jl_one_side', sql`(${t.debit} > 0 AND ${t.credit} = 0) OR (${t.credit} > 0 AND ${t.debit} = 0)`),
+  index('jl_entry_idx').on(t.entryId),
+  index('jl_account_idx').on(t.schoolId, t.accountId),
+  index('jl_cc_idx').on(t.schoolId, t.costCentreId),
+]);
+
+export const bankAccounts = pgTable('bank_accounts', {
+  id: pk(), schoolId: tenant(),
+  name: text('name').notNull(),
+  type: e.bankAccountTypeEnum('type').notNull(),
+  accountNumberMasked: text('account_number_masked'),
+  ledgerAccountId: uuid('ledger_account_id').notNull().references(() => accounts.id),
+  openingBalance: money('opening_balance').notNull().default('0'),
+  isActive: boolean('is_active').notNull().default(true),
+  ...stamps(),
+});
+
+export const bankStatementLines = pgTable('bank_statement_lines', {
+  id: pk(), schoolId: tenant(),
+  bankAccountId: uuid('bank_account_id').notNull().references(() => bankAccounts.id),
+  importBatchId: text('import_batch_id'),
+  date: day('date').notNull(),
+  description: text('description'), reference: text('reference'),
+  amount: money('amount').notNull(),             // signed: + money in, - money out
+  status: e.statementLineStatusEnum('status').notNull().default('UNMATCHED'),
+  matchedJournalLineId: uuid('matched_journal_line_id'),
+  matchedBy: actor('matched_by'),
+  ...stamps(),
+}, (t) => [
+  uniqueIndex('bsl_matched_uq').on(t.matchedJournalLineId),   // a journal line matches at most one statement line
+  index('bsl_acct_status_idx').on(t.schoolId, t.bankAccountId, t.status),
+]);
+```
+
+### 4.4 Budgeting, expenses, petty cash
+
+```ts
+// src/db/schema/finance/budgeting.ts
+import { pgTable, text, uuid, uniqueIndex, index } from 'drizzle-orm/pg-core';
+import { pk, tenant, stamps, money, day, actor } from './_helpers';
+import * as e from './enums';
+import { fiscalYears, fiscalPeriods, accounts, costCentres, bankAccounts } from './ledger';
+
+export const budgets = pgTable('budgets', {
+  id: pk(), schoolId: tenant(),
+  fiscalYearId: uuid('fiscal_year_id').notNull().references(() => fiscalYears.id),
+  name: text('name').notNull(),
+  status: e.budgetStatusEnum('status').notNull().default('DRAFT'),
+  createdBy: actor('created_by').notNull(),
+  approvedBy: actor('approved_by'), approvedAt: day('approved_at'),
+  ...stamps(),
+}, (t) => [uniqueIndex('budget_year_name_uq').on(t.schoolId, t.fiscalYearId, t.name)]);
+
+export const budgetLines = pgTable('budget_lines', {
+  id: pk(), schoolId: tenant(),
+  budgetId: uuid('budget_id').notNull().references(() => budgets.id),
+  accountId: uuid('account_id').notNull().references(() => accounts.id),
+  costCentreId: uuid('cost_centre_id').references(() => costCentres.id),
+  periodId: uuid('period_id').references(() => fiscalPeriods.id),   // null = whole year
+  amount: money('amount').notNull(),
+  ...stamps(),
+}, (t) => [
+  uniqueIndex('bl_uq').on(t.budgetId, t.accountId, t.costCentreId, t.periodId),
+  index('bl_budget_idx').on(t.budgetId),
+]);
+
+export const pettyCashFloats = pgTable('petty_cash_floats', {
+  id: pk(), schoolId: tenant(),
+  name: text('name').notNull(),
+  custodianStaffId: uuid('custodian_staff_id').notNull(),
+  imprestAmount: money('imprest_amount').notNull(),
+  currentBalance: money('current_balance').notNull(),
+  ...stamps(),
+});
+
+export const expenses = pgTable('expenses', {
+  id: pk(), schoolId: tenant(),
+  expenseNo: text('expense_no').notNull(),
+  date: day('date').notNull(),
+  payeeName: text('payee_name').notNull(),
+  supplierId: uuid('supplier_id'),
+  accountId: uuid('account_id').notNull().references(() => accounts.id),
+  costCentreId: uuid('cost_centre_id').references(() => costCentres.id),
+  amount: money('amount').notNull(),             // net of tax
+  taxAmount: money('tax_amount').notNull().default('0'),
+  paymentMethod: e.paymentMethodEnum('payment_method').notNull(),
+  paidFromBankAccountId: uuid('paid_from_bank_account_id').references(() => bankAccounts.id),
+  pettyCashFloatId: uuid('petty_cash_float_id').references(() => pettyCashFloats.id),
+  reference: text('reference'), description: text('description'),
+  receiptUrl: text('receipt_url'),
+  status: e.expenseStatusEnum('status').notNull().default('DRAFT'),
+  submittedBy: actor('submitted_by').notNull(),
+  approvedBy: actor('approved_by'), paidBy: actor('paid_by'), paidAt: day('paid_at'),
+  journalEntryId: uuid('journal_entry_id'),
+  ...stamps(),
+}, (t) => [
+  uniqueIndex('exp_no_uq').on(t.schoolId, t.expenseNo),
+  index('exp_status_idx').on(t.schoolId, t.status),
+]);
+
+export const pettyCashTransactions = pgTable('petty_cash_transactions', {
+  id: pk(), schoolId: tenant(),
+  floatId: uuid('float_id').notNull().references(() => pettyCashFloats.id),
+  type: text('type').notNull(),                  // 'VOUCHER' | 'REPLENISH'
+  amount: money('amount').notNull(),             // signed: voucher negative, replenish positive
+  balanceAfter: money('balance_after').notNull(),
+  expenseId: uuid('expense_id'), journalEntryId: uuid('journal_entry_id'),
+  createdBy: actor('created_by').notNull(),
+  ...stamps(),
+});
+```
+
+### 4.5 Procurement tables (Part B)
+
+```ts
+// src/db/schema/finance/procurement.ts
+import { pgTable, text, uuid, integer, jsonb, uniqueIndex, index } from 'drizzle-orm/pg-core';
+import { pk, tenant, stamps, money, qty, unitCost, day, actor } from './_helpers';
+import * as e from './enums';
+import { accounts, costCentres, bankAccounts } from './ledger';
+
+export const suppliers = pgTable('suppliers', {
+  id: pk(), schoolId: tenant(),
+  name: text('name').notNull(), contactPerson: text('contact_person'),
+  phone: text('phone'), email: text('email'),
+  kraPin: text('kra_pin'),
+  bankDetailsEncrypted: text('bank_details_encrypted'),   // restricted field, masked in lists
+  paymentTermsDays: integer('payment_terms_days').notNull().default(30),
+  status: e.supplierStatusEnum('status').notNull().default('ACTIVE'),
+  ...stamps(),
+}, (t) => [uniqueIndex('supplier_name_uq').on(t.schoolId, t.name)]);
+
+export const requisitions = pgTable('requisitions', {
+  id: pk(), schoolId: tenant(),
+  reqNo: text('req_no').notNull(),
+  requestedByStaffId: uuid('requested_by_staff_id').notNull(),
+  createdBy: actor('created_by').notNull(),
+  costCentreId: uuid('cost_centre_id').notNull().references(() => costCentres.id),
+  neededBy: day('needed_by'), justification: text('justification'),
+  status: e.requisitionStatusEnum('status').notNull().default('DRAFT'),
+  estimatedTotal: money('estimated_total').notNull().default('0'),
+  approvedBy: actor('approved_by'),
+  ...stamps(),
+}, (t) => [uniqueIndex('req_no_uq').on(t.schoolId, t.reqNo)]);
+
+export const requisitionLines = pgTable('requisition_lines', {
+  id: pk(), requisitionId: uuid('requisition_id').notNull().references(() => requisitions.id),
+  schoolId: tenant(),
+  itemId: uuid('item_id'), description: text('description').notNull(),
+  quantity: qty('quantity').notNull(), estimatedUnitCost: unitCost('estimated_unit_cost').notNull().default('0'),
+});
+
+export const purchaseOrders = pgTable('purchase_orders', {
+  id: pk(), schoolId: tenant(),
+  poNo: text('po_no').notNull(),
+  supplierId: uuid('supplier_id').notNull().references(() => suppliers.id),
+  requisitionId: uuid('requisition_id').references(() => requisitions.id),
+  costCentreId: uuid('cost_centre_id').references(() => costCentres.id),
+  orderDate: day('order_date').notNull(), expectedDate: day('expected_date'),
+  status: e.poStatusEnum('status').notNull().default('DRAFT'),
+  subtotal: money('subtotal').notNull().default('0'),
+  taxTotal: money('tax_total').notNull().default('0'),
+  totalAmount: money('total_amount').notNull().default('0'),
+  quotationUrls: jsonb('quotation_urls').$type<string[]>().default([]),
+  createdBy: actor('created_by').notNull(), approvedBy: actor('approved_by'),
+  ...stamps(),
+}, (t) => [uniqueIndex('po_no_uq').on(t.schoolId, t.poNo), index('po_status_idx').on(t.schoolId, t.status)]);
+
+export const purchaseOrderLines = pgTable('purchase_order_lines', {
+  id: pk(), schoolId: tenant(),
+  poId: uuid('po_id').notNull().references(() => purchaseOrders.id),
+  itemId: uuid('item_id'),                       // null => service / direct-expense line
+  expenseAccountId: uuid('expense_account_id').references(() => accounts.id), // required when itemId is null
+  description: text('description').notNull(),
+  quantity: qty('quantity').notNull(),
+  unitPrice: unitCost('unit_price').notNull(),   // net of tax
+  taxRatePct: text('tax_rate_pct').notNull().default('0'),
+  receivedQty: qty('received_qty').notNull().default('0'),
+  invoicedQty: qty('invoiced_qty').notNull().default('0'),
+});
+
+export const goodsReceipts = pgTable('goods_receipts', {
+  id: pk(), schoolId: tenant(),
+  receiptNo: text('receipt_no').notNull(),
+  poId: uuid('po_id').notNull().references(() => purchaseOrders.id),
+  receivedDate: day('received_date').notNull(),
+  receivedBy: actor('received_by').notNull(),
+  deliveryNoteNo: text('delivery_note_no'), notes: text('notes'),
+  journalEntryId: uuid('journal_entry_id'),
+  ...stamps(),
+}, (t) => [uniqueIndex('grn_no_uq').on(t.schoolId, t.receiptNo)]);
+
+export const goodsReceiptLines = pgTable('goods_receipt_lines', {
+  id: pk(), schoolId: tenant(),
+  receiptId: uuid('receipt_id').notNull().references(() => goodsReceipts.id),
+  poLineId: uuid('po_line_id').notNull().references(() => purchaseOrderLines.id),
+  itemId: uuid('item_id'),
+  storeId: uuid('store_id'),                     // null for service lines
+  quantityReceived: qty('quantity_received').notNull(),
+  quantityRejected: qty('quantity_rejected').notNull().default('0'),
+  unitCost: unitCost('unit_cost').notNull(),     // cost booked into stock
+});
+
+export const supplierInvoices = pgTable('supplier_invoices', {
+  id: pk(), schoolId: tenant(),
+  supplierId: uuid('supplier_id').notNull().references(() => suppliers.id),
+  invoiceNo: text('invoice_no').notNull(),       // supplier's own number
+  invoiceDate: day('invoice_date').notNull(), dueDate: day('due_date').notNull(),
+  poId: uuid('po_id').references(() => purchaseOrders.id),
+  subtotal: money('subtotal').notNull(), taxAmount: money('tax_amount').notNull().default('0'),
+  totalAmount: money('total_amount').notNull(), paidAmount: money('paid_amount').notNull().default('0'),
+  status: e.invoiceStatusEnum('status').notNull().default('RECEIVED'),
+  matchResult: jsonb('match_result'),            // issues found by the three-way match
+  attachmentUrl: text('attachment_url'),
+  capturedBy: actor('captured_by').notNull(), approvedBy: actor('approved_by'),
+  journalEntryId: uuid('journal_entry_id'),
+  ...stamps(),
+}, (t) => [
+  uniqueIndex('sinv_supplier_no_uq').on(t.schoolId, t.supplierId, t.invoiceNo), // blocks duplicate captures
+  index('sinv_status_due_idx').on(t.schoolId, t.status, t.dueDate),
+]);
+
+export const supplierInvoiceLines = pgTable('supplier_invoice_lines', {
+  id: pk(), schoolId: tenant(),
+  invoiceId: uuid('invoice_id').notNull().references(() => supplierInvoices.id),
+  poLineId: uuid('po_line_id').references(() => purchaseOrderLines.id),
+  itemId: uuid('item_id'),
+  expenseAccountId: uuid('expense_account_id').references(() => accounts.id),
+  description: text('description').notNull(),
+  quantity: qty('quantity').notNull(), unitPrice: unitCost('unit_price').notNull(),
+  taxRatePct: text('tax_rate_pct').notNull().default('0'),
+  lineTotal: money('line_total').notNull(),      // net
+});
+
+export const supplierPayments = pgTable('supplier_payments', {
+  id: pk(), schoolId: tenant(),
+  paymentNo: text('payment_no').notNull(),
+  supplierInvoiceId: uuid('supplier_invoice_id').notNull().references(() => supplierInvoices.id),
+  date: day('date').notNull(),
+  amount: money('amount').notNull(),
+  withholdingTax: money('withholding_tax').notNull().default('0'),
+  method: e.paymentMethodEnum('method').notNull(), reference: text('reference'),
+  bankAccountId: uuid('bank_account_id').notNull().references(() => bankAccounts.id),
+  status: e.supplierPaymentStatusEnum('status').notNull().default('DRAFT'),
+  createdBy: actor('created_by').notNull(), approvedBy: actor('approved_by'), releasedBy: actor('released_by'),
+  journalEntryId: uuid('journal_entry_id'),
+  ...stamps(),
+}, (t) => [uniqueIndex('spay_no_uq').on(t.schoolId, t.paymentNo)]);
+```
+
+### 4.6 Stores tables
+
+```ts
+// src/db/schema/finance/stores.ts
+import { pgTable, text, boolean, uuid, primaryKey, uniqueIndex, index, timestamp } from 'drizzle-orm/pg-core';
+import { pk, tenant, stamps, money, qty, unitCost, day, actor } from './_helpers';
+import * as e from './enums';
+import { accounts, costCentres } from './ledger';
+
+export const stores = pgTable('stores', {
+  id: pk(), schoolId: tenant(),
+  name: text('name').notNull(),                  // Main Store, Uniform Shop...
+  custodianStaffId: uuid('custodian_staff_id'),
+  isActive: boolean('is_active').notNull().default(true),
+  ...stamps(),
+}, (t) => [uniqueIndex('store_name_uq').on(t.schoolId, t.name)]);
+
+export const itemCategories = pgTable('item_categories', {
+  id: pk(), schoolId: tenant(),
+  name: text('name').notNull(),
+  defaultExpenseAccountId: uuid('default_expense_account_id').references(() => accounts.id),
+  defaultInventoryAccountId: uuid('default_inventory_account_id').references(() => accounts.id),
+  ...stamps(),
+}, (t) => [uniqueIndex('itemcat_name_uq').on(t.schoolId, t.name)]);
+
+export const items = pgTable('items', {
+  id: pk(), schoolId: tenant(),
+  categoryId: uuid('category_id').notNull().references(() => itemCategories.id),
+  sku: text('sku').notNull(), name: text('name').notNull(), unit: text('unit').notNull(),
+  type: e.itemTypeEnum('type').notNull(),
+  reorderLevel: qty('reorder_level').notNull().default('0'),
+  standardCost: unitCost('standard_cost').notNull().default('0'),
+  sellingPrice: money('selling_price'),          // SALEABLE items only
+  isActive: boolean('is_active').notNull().default(true),
+  ...stamps(),
+}, (t) => [uniqueIndex('item_sku_uq').on(t.schoolId, t.sku)]);
+
+/** Derived state, only ever changed by the stock service. */
+export const stockBalances = pgTable('stock_balances', {
+  schoolId: tenant(),
+  storeId: uuid('store_id').notNull().references(() => stores.id),
+  itemId: uuid('item_id').notNull().references(() => items.id),
+  quantity: qty('quantity').notNull().default('0'),
+  averageCost: unitCost('average_cost').notNull().default('0'),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [primaryKey({ columns: [t.storeId, t.itemId] })]);
+
+/** Append-only. Quantity is signed: + in, - out. */
+export const stockMovements = pgTable('stock_movements', {
+  id: pk(), schoolId: tenant(),
+  storeId: uuid('store_id').notNull().references(() => stores.id),
+  itemId: uuid('item_id').notNull().references(() => items.id),
+  type: e.movementTypeEnum('type').notNull(),
+  quantity: qty('quantity').notNull(),
+  unitCost: unitCost('unit_cost').notNull(),
+  totalCost: money('total_cost').notNull(),      // signed, rounded to 2dp
+  balanceAfter: qty('balance_after').notNull(),
+  referenceType: text('reference_type').notNull(), referenceId: uuid('reference_id').notNull(),
+  journalEntryId: uuid('journal_entry_id'),
+  movedBy: actor('moved_by').notNull(),
+  movedAt: timestamp('moved_at', { withTimezone: true }).notNull().defaultNow(),
+  note: text('note'),
+}, (t) => [
+  index('sm_item_idx').on(t.schoolId, t.storeId, t.itemId, t.movedAt),
+  index('sm_ref_idx').on(t.schoolId, t.referenceType, t.referenceId),
+]);
+
+export const stockIssues = pgTable('stock_issues', {
+  id: pk(), schoolId: tenant(),
+  issueNo: text('issue_no').notNull(),
+  storeId: uuid('store_id').notNull().references(() => stores.id),
+  issuedToType: e.issuedToTypeEnum('issued_to_type').notNull(), issuedToId: uuid('issued_to_id').notNull(),
+  costCentreId: uuid('cost_centre_id').notNull().references(() => costCentres.id),
+  status: e.stockDocStatusEnum('status').notNull().default('DRAFT'),
+  requestedBy: actor('requested_by').notNull(), approvedBy: actor('approved_by'), issuedBy: actor('issued_by'),
+  issuedAt: timestamp('issued_at', { withTimezone: true }),
+  totalCost: money('total_cost').notNull().default('0'),
+  journalEntryId: uuid('journal_entry_id'),
+  ...stamps(),
+}, (t) => [uniqueIndex('issue_no_uq').on(t.schoolId, t.issueNo)]);
+
+export const stockIssueLines = pgTable('stock_issue_lines', {
+  id: pk(), schoolId: tenant(),
+  issueId: uuid('issue_id').notNull().references(() => stockIssues.id),
+  itemId: uuid('item_id').notNull().references(() => items.id),
+  quantity: qty('quantity').notNull(),
+  unitCost: unitCost('unit_cost'), totalCost: money('total_cost'),   // filled when posted
+});
+
+/** Items sold to students. Priced into a Fees invoice, never paid at the store counter. */
+export const stockSales = pgTable('stock_sales', {
+  id: pk(), schoolId: tenant(),
+  saleNo: text('sale_no').notNull(),
+  storeId: uuid('store_id').notNull().references(() => stores.id),
+  studentId: uuid('student_id').notNull(),
+  date: day('date').notNull(),
+  status: e.stockDocStatusEnum('status').notNull().default('DRAFT'),
+  totalPrice: money('total_price').notNull().default('0'),
+  totalCost: money('total_cost').notNull().default('0'),
+  feeInvoiceId: uuid('fee_invoice_id'),          // the Fees invoice carrying the charge
+  soldBy: actor('sold_by').notNull(),
+  journalEntryId: uuid('journal_entry_id'),
+  ...stamps(),
+}, (t) => [uniqueIndex('sale_no_uq').on(t.schoolId, t.saleNo)]);
+
+export const stockSaleLines = pgTable('stock_sale_lines', {
+  id: pk(), schoolId: tenant(),
+  saleId: uuid('sale_id').notNull().references(() => stockSales.id),
+  itemId: uuid('item_id').notNull().references(() => items.id),
+  quantity: qty('quantity').notNull(), unitPrice: money('unit_price').notNull(),
+  unitCost: unitCost('unit_cost'), totalCost: money('total_cost'),
+});
+
+export const stocktakes = pgTable('stocktakes', {
+  id: pk(), schoolId: tenant(),
+  stocktakeNo: text('stocktake_no').notNull(),
+  storeId: uuid('store_id').notNull().references(() => stores.id),
+  date: day('date').notNull(),
+  status: e.stocktakeStatusEnum('status').notNull().default('OPEN'),
+  countedBy: actor('counted_by'), approvedBy: actor('approved_by'),
+  journalEntryId: uuid('journal_entry_id'),
+  ...stamps(),
+}, (t) => [uniqueIndex('stk_no_uq').on(t.schoolId, t.stocktakeNo)]);
+
+export const stocktakeLines = pgTable('stocktake_lines', {
+  id: pk(), schoolId: tenant(),
+  stocktakeId: uuid('stocktake_id').notNull().references(() => stocktakes.id),
+  itemId: uuid('item_id').notNull().references(() => items.id),
+  systemQty: qty('system_qty').notNull(),        // snapshot when the count opens
+  countedQty: qty('counted_qty'),
+  varianceQty: qty('variance_qty'),
+});
+
+export const assets = pgTable('assets', {
+  id: pk(), schoolId: tenant(),
+  tagNo: text('tag_no').notNull(), description: text('description').notNull(),
+  itemId: uuid('item_id'), categoryId: uuid('category_id'),
+  purchaseDate: day('purchase_date'), cost: money('cost'),
+  location: text('location'), custodianStaffId: uuid('custodian_staff_id'),
+  status: e.assetStatusEnum('status').notNull().default('IN_USE'),
+  disposedAt: day('disposed_at'), disposalNote: text('disposal_note'),
+  ...stamps(),
+}, (t) => [uniqueIndex('asset_tag_uq').on(t.schoolId, t.tagNo)]);
+```
+
+---
+
+## 5. Database guards (triggers) and seed data
+
+### 5.1 Why triggers
+
+Application code enforces the rules, but the ledger is the one place where a bug must never be able to corrupt history. Three database-level guards make that impossible:
+
+1. A journal entry must balance (checked at commit).
+2. Journal lines can never be updated or deleted.
+3. Journal entries can only change their `status` and `reversed_by_entry_id`.
+
+`drizzle-kit push` does not create triggers, so keep them in a separate idempotent SQL file and run it after every push or migration (`npm run db:guards`).
+
+### 5.2 `src/db/guards/finance-guards.sql`
+
+```sql
+-- 1. Entries must balance (deferred so all lines can be inserted first)
+CREATE OR REPLACE FUNCTION fin_check_journal_balanced() RETURNS trigger AS $$
+DECLARE d numeric; c numeric; eid uuid;
+BEGIN
+  eid := COALESCE(NEW.entry_id, OLD.entry_id);
+  SELECT COALESCE(SUM(debit), 0), COALESCE(SUM(credit), 0) INTO d, c
+    FROM journal_lines WHERE entry_id = eid;
+  IF d <> c THEN
+    RAISE EXCEPTION 'Journal entry % is unbalanced (debit %, credit %)', eid, d, c;
+  END IF;
+  RETURN NULL;
+END; $$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS trg_journal_balanced ON journal_lines;
+CREATE CONSTRAINT TRIGGER trg_journal_balanced
+  AFTER INSERT ON journal_lines
+  DEFERRABLE INITIALLY DEFERRED
+  FOR EACH ROW EXECUTE FUNCTION fin_check_journal_balanced();
+
+-- 2. Lines are immutable
+CREATE OR REPLACE FUNCTION fin_block_line_change() RETURNS trigger AS $$
+BEGIN
+  RAISE EXCEPTION 'Journal lines are immutable. Post a reversing entry instead.';
+END; $$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS trg_journal_lines_immutable ON journal_lines;
+CREATE TRIGGER trg_journal_lines_immutable
+  BEFORE UPDATE OR DELETE ON journal_lines
+  FOR EACH ROW EXECUTE FUNCTION fin_block_line_change();
+
+-- 3. Entries: no deletes, and only status / reversed_by may change
+CREATE OR REPLACE FUNCTION fin_guard_journal_entry() RETURNS trigger AS $$
+BEGIN
+  IF TG_OP = 'DELETE' THEN
+    RAISE EXCEPTION 'Journal entries cannot be deleted';
+  END IF;
+  IF NEW.school_id <> OLD.school_id OR NEW.entry_no <> OLD.entry_no OR NEW.date <> OLD.date
+     OR NEW.period_id <> OLD.period_id OR NEW.source_type <> OLD.source_type
+     OR NEW.description IS DISTINCT FROM OLD.description THEN
+    RAISE EXCEPTION 'Posted journal entries are immutable';
+  END IF;
+  RETURN NEW;
+END; $$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS trg_journal_entry_guard ON journal_entries;
+CREATE TRIGGER trg_journal_entry_guard
+  BEFORE UPDATE OR DELETE ON journal_entries
+  FOR EACH ROW EXECUTE FUNCTION fin_guard_journal_entry();
+
+-- 4. Stock movements are append-only
+DROP TRIGGER IF EXISTS trg_stock_movements_immutable ON stock_movements;
+CREATE TRIGGER trg_stock_movements_immutable
+  BEFORE UPDATE OR DELETE ON stock_movements
+  FOR EACH ROW EXECUTE FUNCTION fin_block_line_change();
+```
+
+> The error message in guard 4 says "Journal lines", which is fine for a guard that should never fire. If you want a precise message, copy the function and change the text.
+
+**Dev reset note:** `db:reset` must truncate with `TRUNCATE ... CASCADE`, because the delete guards block row-level deletes. `TRUNCATE` does not fire row triggers.
+
+### 5.3 Seed data
+
+The seed lives in `src/db/seeds/finance-defaults.ts` and runs when a school enables Finance. The full chart of accounts, mapping keys and thresholds are in the appendix (section 17).
+
+```ts
+// src/db/seeds/finance-defaults.ts  (outline)
+export async function seedFinanceDefaults(tx: Tx, schoolId: string, ctx: { academicYear: AcademicYear; terms: Term[]; userId: string }) {
+  // 1. finance_settings row with defaults
+  // 2. chart of accounts from CHART_TEMPLATE (parents first, then children)
+  // 3. account_mappings from MAPPING_TEMPLATE (key -> account code)
+  // 4. cost centres: Academics, Boarding, Administration, Sports, Transport, Kitchen, Maintenance
+  // 5. fiscal year from the academic year; one period per term (status OPEN)
+  // 6. default bank accounts: Cash on hand, M-Pesa Paybill, Main bank (ledger accounts from mappings)
+  // 7. approval thresholds (see appendix)
+  // 8. default stores: Main Store, Stationery, Uniform Shop (optional, school can edit)
+  // 9. item categories with default expense/inventory accounts
+}
+```
+
+Make the seed **idempotent** (upsert on the unique keys), so re-running it after a failed enable never duplicates rows.
+
+### 5.4 Enabling the module
+
+On "Enable Finance" (school-level toggle): run the seed in one transaction, then set the module flag. Block enabling if the school has no academic year yet, because the fiscal year derives from it.
+
+---
+
+## 6. Core services (money, numbering, periods, posting, approvals)
+
+Shared types used below:
+
+```ts
+// src/db/index.ts (excerpt)
+export type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+```
+
+### 6.1 Money helpers and errors
+
+```ts
+// src/shared/money.ts
+import Decimal from 'decimal.js';
+Decimal.set({ rounding: Decimal.ROUND_HALF_UP, precision: 28 });
+
+export const D = (v: Decimal.Value | null | undefined) => new Decimal(v ?? 0);
+export const r2 = (v: Decimal.Value) => D(v).toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
+export const r4 = (v: Decimal.Value) => D(v).toDecimalPlaces(4, Decimal.ROUND_HALF_UP);
+export const m2 = (v: Decimal.Value) => r2(v).toFixed(2);          // string for numeric(14,2)
+export const sum = (xs: Decimal.Value[]) => xs.reduce<Decimal>((a, x) => a.plus(x), new Decimal(0));
+export const taxOf = (net: Decimal.Value, ratePct: Decimal.Value) => r2(D(net).times(D(ratePct)).div(100));
+```
+
+```ts
+// src/shared/errors.ts
+export class BusinessError extends Error {
+  constructor(public code: string, message: string, public details?: unknown, public status = 422) {
+    super(message);
+  }
+}
+export const notFound = (what: string) => new BusinessError('NOT_FOUND', `${what} not found`, undefined, 404);
+```
+
+### 6.2 Gapless numbering
+
+The row lock taken by `ON CONFLICT DO UPDATE` is held until the transaction commits, so concurrent requests queue up instead of colliding, and a rolled-back transaction rolls back its increment too (no gaps).
+
+```ts
+// src/modules/finance/numbering.service.ts
+import { sql } from 'drizzle-orm';
+
+export async function nextNumber(tx: Tx, schoolId: string, series: string, year: number, prefix = series, pad = 5) {
+  const res: any = await tx.execute(sql`
+    INSERT INTO document_sequences (school_id, series, year, last_value)
+    VALUES (${schoolId}, ${series}, ${year}, 1)
+    ON CONFLICT (school_id, series, year)
+    DO UPDATE SET last_value = document_sequences.last_value + 1
+    RETURNING last_value`);
+  const row = Array.isArray(res) ? res[0] : res.rows[0];       // postgres-js vs node-postgres
+  return `${prefix}-${year}-${String(row.last_value).padStart(pad, '0')}`;
+}
+```
+
+Series codes: `JE` journals, `REQ` requisitions, `PO` purchase orders, `GRN` receipts, `EXP` expenses, `PAY` supplier payments, `ISS` stock issues, `SAL` stock sales, `STK` stocktakes.
+
+### 6.3 Periods
+
+```ts
+// src/modules/finance/periods/period.service.ts
+import { and, eq, lte, gte } from 'drizzle-orm';
+
+export async function requireOpenPeriod(tx: Tx, schoolId: string, date: string) {
+  const [p] = await tx.select().from(fiscalPeriods)
+    .where(and(eq(fiscalPeriods.schoolId, schoolId), lte(fiscalPeriods.startDate, date), gte(fiscalPeriods.endDate, date)))
+    .limit(1);
+  if (!p) throw new BusinessError('NO_PERIOD', `No fiscal period covers ${date}. Create one first.`);
+  if (p.status !== 'OPEN') throw new BusinessError('PERIOD_LOCKED', `Period "${p.name}" is locked`, { periodId: p.id });
+  return p;
+}
+```
+
+### 6.4 Account mappings
+
+```ts
+// src/modules/finance/posting/mappings.service.ts
+export type AccountKey =
+  | 'FEES_RECEIVABLE' | 'FEES_ADVANCE' | 'DEFAULT_FEE_INCOME'
+  | 'GRNI' | 'ACCOUNTS_PAYABLE' | 'VAT_INPUT' | 'WHT_PAYABLE' | 'PURCHASE_PRICE_VARIANCE'
+  | 'COGS' | 'STOCK_SALES_INCOME' | 'INVENTORY_LOSS'
+  | 'PETTY_CASH' | 'CASH_ON_HAND' | 'MPESA_CLEARING' | 'SUSPENSE';
+
+export async function resolveAccounts<K extends AccountKey>(tx: Tx, schoolId: string, keys: K[]) {
+  const rows = await tx.select().from(accountMappings)
+    .where(and(eq(accountMappings.schoolId, schoolId), inArray(accountMappings.key, keys)));
+  const map = Object.fromEntries(rows.map(r => [r.key, r.accountId])) as Record<K, string>;
+  const missing = keys.filter(k => !map[k]);
+  if (missing.length) {
+    throw new BusinessError('MAPPING_MISSING', `Account mapping not configured: ${missing.join(', ')}`, { missing });
+  }
+  return map;
+}
+```
+
+### 6.5 The posting service
+
+This is the most important file in the module. **Nothing else inserts into `journal_entries` or `journal_lines`.**
+
+```ts
+// src/modules/finance/posting/posting.service.ts
+import Decimal from 'decimal.js';
+import { and, eq, inArray } from 'drizzle-orm';
+import { D, sum, m2 } from '../../../shared/money';
+
+export type JournalSource = typeof journalSourceEnum.enumValues[number];
+export type LineInput = { accountId: string; debit?: string; credit?: string; costCentreId?: string | null; memo?: string };
+export type PostJournalInput = {
+  schoolId: string; date: string; sourceType: JournalSource; sourceId?: string;
+  idempotencyKey?: string; reference?: string; description: string;
+  lines: LineInput[]; userId: string; approvedBy?: string;
+};
+
+export async function postJournal(tx: Tx, input: PostJournalInput) {
+  const { schoolId } = input;
+
+  // 1. Idempotency: a retry returns the original entry
+  if (input.idempotencyKey) {
+    const [existing] = await tx.select().from(journalEntries)
+      .where(and(eq(journalEntries.schoolId, schoolId), eq(journalEntries.idempotencyKey, input.idempotencyKey)))
+      .limit(1);
+    if (existing) return existing;
+  }
+
+  // 2. Normalise and validate lines
+  const lines = input.lines
+    .map(l => ({ ...l, debit: D(l.debit), credit: D(l.credit) }))
+    .filter(l => !(l.debit.isZero() && l.credit.isZero()));       // drop zero lines
+  if (lines.length < 2) throw new BusinessError('INVALID_ENTRY', 'A journal needs at least two non-zero lines');
+  for (const l of lines) {
+    const bad = l.debit.isNegative() || l.credit.isNegative()
+      || (l.debit.gt(0) && l.credit.gt(0))
+      || l.debit.decimalPlaces() > 2 || l.credit.decimalPlaces() > 2;
+    if (bad) throw new BusinessError('INVALID_ENTRY', 'Each line must have exactly one side, non-negative, max 2 decimals');
+  }
+  const totalDr = sum(lines.map(l => l.debit));
+  const totalCr = sum(lines.map(l => l.credit));
+  if (!totalDr.equals(totalCr)) {
+    throw new BusinessError('UNBALANCED_ENTRY', `Debits ${totalDr} do not equal credits ${totalCr}`);
+  }
+
+  // 3. Period must be open
+  const period = await requireOpenPeriod(tx, schoolId, input.date);
+
+  // 4. Accounts must exist, belong to this school, be active and postable
+  const ids = [...new Set(lines.map(l => l.accountId))];
+  const accs = await tx.select().from(accounts)
+    .where(and(eq(accounts.schoolId, schoolId), inArray(accounts.id, ids)));
+  if (accs.length !== ids.length) throw new BusinessError('ACCOUNT_NOT_FOUND', 'One or more accounts do not exist for this school');
+  const bad = accs.find(a => !a.isPostable || !a.isActive);
+  if (bad) throw new BusinessError('ACCOUNT_NOT_POSTABLE', `Account ${bad.code} ${bad.name} cannot be posted to`);
+
+  // 5. Write
+  const entryNo = await nextNumber(tx, schoolId, 'JE', Number(input.date.slice(0, 4)), 'JE');
+  const [entry] = await tx.insert(journalEntries).values({
+    schoolId, entryNo, date: input.date, periodId: period.id,
+    sourceType: input.sourceType, sourceId: input.sourceId, idempotencyKey: input.idempotencyKey,
+    reference: input.reference, description: input.description,
+    createdBy: input.userId, approvedBy: input.approvedBy,
+  }).returning();
+
+  await tx.insert(journalLines).values(lines.map(l => ({
+    entryId: entry.id, schoolId, accountId: l.accountId,
+    debit: l.debit.toFixed(2), credit: l.credit.toFixed(2),
+    costCentreId: l.costCentreId ?? null, memo: l.memo,
+  })));
+
+  await audit(tx, {
+    schoolId, userId: input.userId, action: 'JOURNAL_POSTED', entity: 'journal_entry', entityId: entry.id,
+    meta: { entryNo, total: totalDr.toFixed(2), sourceType: input.sourceType },
+  });
+  return entry;
+}
+
+/** Reverse = post the mirror image, then mark the original REVERSED. */
+export async function reverseJournal(tx: Tx, p: { schoolId: string; entryId: string; reason: string; userId: string; date?: string }) {
+  const [orig] = await tx.select().from(journalEntries)
+    .where(and(eq(journalEntries.id, p.entryId), eq(journalEntries.schoolId, p.schoolId))).for('update');
+  if (!orig) throw notFound('Journal entry');
+  if (orig.status === 'REVERSED') throw new BusinessError('INVALID_STATE', 'Entry is already reversed');
+  if (orig.sourceType === 'REVERSAL') throw new BusinessError('INVALID_STATE', 'A reversal cannot be reversed. Post a new entry.');
+
+  const lines = await tx.select().from(journalLines).where(eq(journalLines.entryId, orig.id));
+  const reversal = await postJournal(tx, {
+    schoolId: p.schoolId,
+    date: p.date ?? orig.date,                    // use today's date if the original period is locked
+    sourceType: 'REVERSAL', sourceId: orig.id,
+    idempotencyKey: `reversal:${orig.id}`,
+    description: `Reversal of ${orig.entryNo}: ${p.reason}`,
+    lines: lines.map(l => ({
+      accountId: l.accountId, costCentreId: l.costCentreId, memo: l.memo ?? undefined,
+      debit: l.credit, credit: l.debit,            // swap sides (zero is dropped by the poster)
+    })),
+    userId: p.userId,
+  });
+  await tx.update(journalEntries)
+    .set({ status: 'REVERSED', reversedByEntryId: reversal.id })
+    .where(eq(journalEntries.id, orig.id));
+  await audit(tx, { schoolId: p.schoolId, userId: p.userId, action: 'JOURNAL_REVERSED', entity: 'journal_entry', entityId: orig.id, meta: { reason: p.reason } });
+  return reversal;
+}
+```
+
+> **Reports sum every journal line, reversed or not.** An original entry and its reversal net to zero, so reports must not filter on `status`. The `status` column exists for display and filtering in the journal list only.
+
+### 6.6 Posting rules (one function per business event)
+
+Each rule only builds lines. The calling service passes them to `postJournal` inside its own transaction.
+
+```ts
+// src/modules/finance/posting/posting.rules.ts
+const dr = (accountId: string, amount: Decimal.Value, costCentreId?: string | null, memo?: string): LineInput =>
+  ({ accountId, debit: m2(amount), costCentreId, memo });
+const cr = (accountId: string, amount: Decimal.Value, costCentreId?: string | null, memo?: string): LineInput =>
+  ({ accountId, credit: m2(amount), costCentreId, memo });
+
+/** One summarised journal per billing run, credited per income account. */
+export async function feeInvoicesBilled(tx: Tx, schoolId: string, byIncome: { accountId?: string | null; amount: string }[]) {
+  const a = await resolveAccounts(tx, schoolId, ['FEES_RECEIVABLE', 'DEFAULT_FEE_INCOME']);
+  const total = sum(byIncome.map(x => x.amount));
+  return [dr(a.FEES_RECEIVABLE, total), ...byIncome.map(x => cr(x.accountId ?? a.DEFAULT_FEE_INCOME, x.amount))];
+}
+
+/** applied reduces receivables, unapplied (overpayment) becomes a liability. */
+export async function feePaymentReceived(tx: Tx, schoolId: string, p: { bankLedgerAccountId: string; applied: string; unapplied?: string }) {
+  const a = await resolveAccounts(tx, schoolId, ['FEES_RECEIVABLE', 'FEES_ADVANCE']);
+  const total = D(p.applied).plus(D(p.unapplied));
+  return [dr(p.bankLedgerAccountId, total), cr(a.FEES_RECEIVABLE, p.applied), cr(a.FEES_ADVANCE, D(p.unapplied))];
+}
+
+export async function goodsReceived(tx: Tx, schoolId: string, byInventoryAccount: { accountId: string; value: string }[]) {
+  const a = await resolveAccounts(tx, schoolId, ['GRNI']);
+  return [...byInventoryAccount.map(x => dr(x.accountId, x.value)), cr(a.GRNI, sum(byInventoryAccount.map(x => x.value)))];
+}
+
+/**
+ * stock: received value (GRNI) vs invoiced value, the difference is price variance.
+ * direct: service and non-stock lines expensed on the invoice.
+ * taxRecoverable: amount debited to VAT input (0 when VAT is part of cost).
+ */
+export async function supplierInvoiceMatched(tx: Tx, schoolId: string, p: {
+  stock: { grniValue: string; invoiceValue: string }[];
+  direct: { accountId: string; costCentreId?: string | null; amount: string }[];
+  taxRecoverable: string; total: string;
+}) {
+  const a = await resolveAccounts(tx, schoolId, ['GRNI', 'ACCOUNTS_PAYABLE', 'VAT_INPUT', 'PURCHASE_PRICE_VARIANCE']);
+  const grni = sum(p.stock.map(s => s.grniValue));
+  const ppv = sum(p.stock.map(s => s.invoiceValue)).minus(grni);          // + unfavourable, - favourable
+  const lines: LineInput[] = [dr(a.GRNI, grni)];
+  if (ppv.gt(0)) lines.push(dr(a.PURCHASE_PRICE_VARIANCE, ppv));
+  if (ppv.lt(0)) lines.push(cr(a.PURCHASE_PRICE_VARIANCE, ppv.abs()));
+  p.direct.forEach(d => lines.push(dr(d.accountId, d.amount, d.costCentreId)));
+  if (D(p.taxRecoverable).gt(0)) lines.push(dr(a.VAT_INPUT, p.taxRecoverable));
+  lines.push(cr(a.ACCOUNTS_PAYABLE, p.total));
+  return lines;
+}
+
+export async function supplierPaid(tx: Tx, schoolId: string, p: { gross: string; withholding: string; bankLedgerAccountId: string }) {
+  const a = await resolveAccounts(tx, schoolId, ['ACCOUNTS_PAYABLE', 'WHT_PAYABLE']);
+  const wht = D(p.withholding);
+  return [dr(a.ACCOUNTS_PAYABLE, p.gross), cr(p.bankLedgerAccountId, D(p.gross).minus(wht)), cr(a.WHT_PAYABLE, wht)];
+}
+
+export async function expensePaid(tx: Tx, schoolId: string, p: {
+  accountId: string; costCentreId?: string | null; net: string; tax: string; taxRecoverable: boolean; payFromLedgerAccountId: string;
+}) {
+  const a = await resolveAccounts(tx, schoolId, ['VAT_INPUT']).catch(() => null);
+  const tax = D(p.tax);
+  const lines: LineInput[] = [dr(p.accountId, p.taxRecoverable ? p.net : D(p.net).plus(tax), p.costCentreId)];
+  if (p.taxRecoverable && tax.gt(0)) lines.push(dr(a!.VAT_INPUT, tax));
+  lines.push(cr(p.payFromLedgerAccountId, D(p.net).plus(tax)));
+  return lines;
+}
+
+export const stockIssued = (p: { totalCost: string; expenseAccountId: string; inventoryAccountId: string; costCentreId: string }) =>
+  [dr(p.expenseAccountId, p.totalCost, p.costCentreId), cr(p.inventoryAccountId, p.totalCost)];
+
+/** The price goes on the student's fee invoice; the cost leaves inventory. Four lines, one entry. */
+export async function stockSold(tx: Tx, schoolId: string, p: { price: string; cost: string; inventoryAccountId: string }) {
+  const a = await resolveAccounts(tx, schoolId, ['FEES_RECEIVABLE', 'STOCK_SALES_INCOME', 'COGS']);
+  return [dr(a.FEES_RECEIVABLE, p.price), cr(a.STOCK_SALES_INCOME, p.price), dr(a.COGS, p.cost), cr(p.inventoryAccountId, p.cost)];
+}
+
+/** valueDelta < 0 is a loss; > 0 is a gain (credited to the same loss account). */
+export async function stockAdjusted(tx: Tx, schoolId: string, p: { valueDelta: Decimal; inventoryAccountId: string }) {
+  const a = await resolveAccounts(tx, schoolId, ['INVENTORY_LOSS']);
+  const v = p.valueDelta.abs();
+  return p.valueDelta.lt(0)
+    ? [dr(a.INVENTORY_LOSS, v), cr(p.inventoryAccountId, v)]
+    : [dr(p.inventoryAccountId, v), cr(a.INVENTORY_LOSS, v)];
+}
+
+export async function pettyCashReplenished(tx: Tx, schoolId: string, p: { amount: string; bankLedgerAccountId: string }) {
+  const a = await resolveAccounts(tx, schoolId, ['PETTY_CASH']);
+  return [dr(a.PETTY_CASH, p.amount), cr(p.bankLedgerAccountId, p.amount)];
+}
+```
+
+### 6.7 Approvals, thresholds and segregation of duties
+
+```ts
+// src/modules/approvals/approvals.service.ts
+const ROLE_RANK: Record<string, number> = { STAFF: 0, BURSAR: 1, MANAGER: 2, ADMIN: 3, BOM: 4 };
+
+/** Allowed status transitions per document type. Anything else is rejected. */
+export const TRANSITIONS = {
+  REQUISITION:      { DRAFT: ['SUBMITTED', 'CANCELLED'], SUBMITTED: ['APPROVED', 'REJECTED', 'DRAFT'], APPROVED: ['ORDERED', 'CLOSED', 'CANCELLED'], ORDERED: ['CLOSED'] },
+  PURCHASE_ORDER:   { DRAFT: ['SUBMITTED', 'CANCELLED'], SUBMITTED: ['APPROVED', 'DRAFT'], APPROVED: ['SENT', 'CANCELLED'], SENT: ['PARTIALLY_RECEIVED', 'RECEIVED', 'CANCELLED'], PARTIALLY_RECEIVED: ['RECEIVED'] },
+  EXPENSE:          { DRAFT: ['SUBMITTED', 'CANCELLED'], SUBMITTED: ['APPROVED', 'REJECTED'], APPROVED: ['PAID', 'CANCELLED'] },
+  SUPPLIER_INVOICE: { RECEIVED: ['MATCHED', 'DISPUTED', 'CANCELLED'], DISPUTED: ['MATCHED', 'CANCELLED'], MATCHED: ['APPROVED', 'DISPUTED'], APPROVED: ['PARTIALLY_PAID', 'PAID'], PARTIALLY_PAID: ['PAID'] },
+  SUPPLIER_PAYMENT: { DRAFT: ['APPROVED', 'CANCELLED'], APPROVED: ['RELEASED', 'CANCELLED'] },
+  STOCK_ISSUE:      { DRAFT: ['SUBMITTED', 'CANCELLED'], SUBMITTED: ['APPROVED', 'CANCELLED'], APPROVED: ['POSTED', 'CANCELLED'] },
+  BUDGET:           { DRAFT: ['SUBMITTED'], SUBMITTED: ['APPROVED', 'DRAFT'], APPROVED: ['LOCKED'] },
+} as const;
+
+export function assertTransition(docType: keyof typeof TRANSITIONS, from: string, to: string) {
+  const allowed = (TRANSITIONS[docType] as Record<string, readonly string[]>)[from] ?? [];
+  if (!allowed.includes(to)) throw new BusinessError('INVALID_STATE', `${docType}: cannot move from ${from} to ${to}`);
+}
+
+export async function requiredApproverRole(tx: Tx, schoolId: string, docType: string, amount: Decimal.Value) {
+  const rows = await tx.select().from(approvalThresholds)
+    .where(and(eq(approvalThresholds.schoolId, schoolId), eq(approvalThresholds.docType, docType as any)));
+  const eligible = rows.filter(r => D(r.minAmount).lte(amount)).sort((a, b) => D(b.minAmount).cmp(D(a.minAmount)));
+  return eligible[0]?.requiredRole ?? 'BURSAR';
+}
+
+/** Creator ≠ approver, and the approver's role must meet the threshold. */
+export function assertApprover(p: { actor: { id: string; role: string }; createdBy: string; requiredRole: string }) {
+  if (p.actor.id === p.createdBy) throw new BusinessError('SOD_VIOLATION', 'You cannot approve a document you created');
+  if ((ROLE_RANK[p.actor.role] ?? -1) < (ROLE_RANK[p.requiredRole] ?? 99)) {
+    throw new BusinessError('APPROVAL_THRESHOLD', `This amount needs approval by ${p.requiredRole} or higher`);
+  }
+}
+
+export function assertDifferentActors(a: string | null | undefined, b: string, message: string) {
+  if (a && a === b) throw new BusinessError('SOD_VIOLATION', message);
+}
+
+export async function recordAction(tx: Tx, p: { schoolId: string; docType: keyof typeof TRANSITIONS; docId: string; action: string; from?: string; to?: string; actorId: string; comment?: string }) {
+  await tx.insert(approvalActions).values({
+    schoolId: p.schoolId, docType: p.docType as any, docId: p.docId, action: p.action as any,
+    fromStatus: p.from, toStatus: p.to, actorId: p.actorId, comment: p.comment,
+  });
+}
+```
+
+**Segregation-of-duties rules to enforce, one place each:**
+
+| Rule | Enforced in |
+|---|---|
+| Requisition requester ≠ approver | `approveRequisition` → `assertApprover` |
+| PO creator ≠ approver | `approvePurchaseOrder` |
+| Goods receiver ≠ supplier-invoice approver | `approveSupplierInvoice` → `assertDifferentActors(receipt.receivedBy, actor.id)` |
+| Payment creator ≠ approver ≠ releaser | `approveSupplierPayment`, `releaseSupplierPayment` |
+| Expense submitter ≠ approver | `approveExpense` |
+| Stock issue requester ≠ approver (above threshold) | `approveStockIssue` |
+| Manual journal creator ≠ approver (above threshold) | `approveManualJournal` |
+
+---
+
+## 7. Stock, procurement, expenses, budgets, reconciliation services
+
+### 7.1 Stock movement service (weighted average cost)
+
+All stock changes go through `applyMovement`. It locks the balance row, enforces the negative-stock rule, recomputes the average cost on receipts, and appends an immutable movement.
+
+```ts
+// src/modules/stores/stock/stock.service.ts
+export async function applyMovement(tx: Tx, m: {
+  schoolId: string; storeId: string; itemId: string;
+  type: typeof movementTypeEnum.enumValues[number];
+  direction: 1 | -1;
+  quantity: string;                    // always positive
+  unitCost?: string;                   // required for receipts / transfers in
+  referenceType: string; referenceId: string; userId: string; note?: string;
+  settings: { allowNegativeStock: boolean };
+}) {
+  const qtyAbs = D(m.quantity);
+  if (qtyAbs.lte(0)) throw new BusinessError('INVALID_QUANTITY', 'Quantity must be greater than zero');
+
+  // Ensure the row exists, then lock it
+  await tx.insert(stockBalances)
+    .values({ schoolId: m.schoolId, storeId: m.storeId, itemId: m.itemId })
+    .onConflictDoNothing();
+  const [bal] = await tx.select().from(stockBalances)
+    .where(and(eq(stockBalances.schoolId, m.schoolId), eq(stockBalances.storeId, m.storeId), eq(stockBalances.itemId, m.itemId)))
+    .for('update');
+
+  const onHand = D(bal.quantity);
+  const avg = D(bal.averageCost);
+  let newAvg = avg;
+  let unitCost: Decimal;
+
+  if (m.direction === 1) {
+    unitCost = D(m.unitCost ?? avg);
+    const newQty = onHand.plus(qtyAbs);
+    newAvg = onHand.lte(0) ? unitCost                              // empty or negative: reset the average
+      : r4(onHand.times(avg).plus(qtyAbs.times(unitCost)).div(newQty));
+  } else {
+    unitCost = avg;                                                // issues leave at the current average
+    if (onHand.minus(qtyAbs).isNegative() && !m.settings.allowNegativeStock) {
+      throw new BusinessError('INSUFFICIENT_STOCK', 'Not enough stock on hand', { onHand: onHand.toString(), requested: m.quantity });
+    }
+  }
+
+  const delta = qtyAbs.times(m.direction);
+  const newOnHand = onHand.plus(delta);
+  const totalCost = r2(qtyAbs.times(unitCost)).times(m.direction);
+
+  await tx.update(stockBalances)
+    .set({ quantity: newOnHand.toFixed(3), averageCost: newAvg.toFixed(4), updatedAt: new Date() })
+    .where(and(eq(stockBalances.storeId, m.storeId), eq(stockBalances.itemId, m.itemId)));
+
+  const [mv] = await tx.insert(stockMovements).values({
+    schoolId: m.schoolId, storeId: m.storeId, itemId: m.itemId, type: m.type,
+    quantity: delta.toFixed(3), unitCost: unitCost.toFixed(4), totalCost: totalCost.toFixed(2),
+    balanceAfter: newOnHand.toFixed(3),
+    referenceType: m.referenceType, referenceId: m.referenceId, movedBy: m.userId, note: m.note,
+  }).returning();
+
+  return { movement: mv, unitCost, totalCost: totalCost.abs() };    // totalCost is positive for the caller
+}
+```
+
+**Operations built on `applyMovement`:**
+
+| Operation | Movements | Journal |
+|---|---|---|
+| Goods receipt | `RECEIPT` per accepted line | `goodsReceived` |
+| Issue to department/staff | `ISSUE` per line | `stockIssued` (cost to cost centre) |
+| Sale to student | `SALE` per line | `stockSold` |
+| Transfer between stores | `TRANSFER_OUT` then `TRANSFER_IN` at the **same unit cost** | none (same inventory account) |
+| Stocktake variance | `ADJUSTMENT` (+/-) | `stockAdjusted` |
+| Write-off | `WRITE_OFF` | `stockAdjusted` (loss) |
+| Return to store | `RETURN` (+) at original issue cost | reverse of `stockIssued` |
+
+**Concurrency rule:** always lock stock rows in a consistent order (sort by `storeId, itemId`) when one document touches several items, to avoid deadlocks.
+
+### 7.2 Procurement: receiving goods
+
+```ts
+// src/modules/procurement/receipts/receipts.service.ts
+export async function receiveGoods(input: {
+  schoolId: string; userId: string; poId: string; defaultStoreId: string;
+  receivedDate: string; deliveryNoteNo?: string; notes?: string;
+  lines: { poLineId: string; quantityReceived: string; quantityRejected?: string; storeId?: string }[];
+}) {
+  return db.transaction(async (tx) => {
+    const { schoolId, userId } = input;
+    const [po] = await tx.select().from(purchaseOrders)
+      .where(and(eq(purchaseOrders.id, input.poId), eq(purchaseOrders.schoolId, schoolId))).for('update');
+    if (!po) throw notFound('Purchase order');
+    if (!['APPROVED', 'SENT', 'PARTIALLY_RECEIVED'].includes(po.status)) {
+      throw new BusinessError('INVALID_STATE', `Cannot receive against a ${po.status} order`);
+    }
+
+    const settings = await getFinanceSettings(tx, schoolId);
+    const poLines = await tx.select().from(purchaseOrderLines).where(eq(purchaseOrderLines.poId, po.id)).for('update');
+    const byId = new Map(poLines.map(l => [l.id, l]));
+    const receiptNo = await nextNumber(tx, schoolId, 'GRN', Number(input.receivedDate.slice(0, 4)), 'GRN');
+
+    const [receipt] = await tx.insert(goodsReceipts).values({
+      schoolId, receiptNo, poId: po.id, receivedDate: input.receivedDate,
+      receivedBy: userId, deliveryNoteNo: input.deliveryNoteNo, notes: input.notes,
+    }).returning();
+
+    const valueByInventoryAccount = new Map<string, Decimal>();
+    const sorted = [...input.lines].sort((a, b) => a.poLineId.localeCompare(b.poLineId));   // stable lock order
+
+    for (const line of sorted) {
+      const pol = byId.get(line.poLineId);
+      if (!pol) throw new BusinessError('INVALID_LINE', 'Line does not belong to this order');
+      const rejected = D(line.quantityRejected);
+      const accepted = D(line.quantityReceived).minus(rejected);
+      if (accepted.isNegative()) throw new BusinessError('INVALID_QUANTITY', 'Rejected quantity exceeds received quantity');
+
+      const newReceived = D(pol.receivedQty).plus(accepted);
+      if (newReceived.gt(pol.quantity)) throw new BusinessError('OVER_RECEIPT', 'Cannot receive more than ordered', { poLineId: pol.id });
+
+      // Cost booked into stock: unit price, plus tax when VAT is not recoverable
+      const unitCostBooked = settings.vatRecoverable
+        ? D(pol.unitPrice)
+        : r4(D(pol.unitPrice).times(D(1).plus(D(pol.taxRatePct).div(100))));
+
+      let storeId: string | null = null;
+      if (pol.itemId && accepted.gt(0)) {
+        storeId = line.storeId ?? input.defaultStoreId;
+        const mv = await applyMovement(tx, {
+          schoolId, storeId, itemId: pol.itemId, type: 'RECEIPT', direction: 1,
+          quantity: accepted.toFixed(3), unitCost: unitCostBooked.toFixed(4),
+          referenceType: 'GOODS_RECEIPT', referenceId: receipt.id, userId, settings,
+        });
+        const invAcc = await inventoryAccountForItem(tx, schoolId, pol.itemId);
+        valueByInventoryAccount.set(invAcc, (valueByInventoryAccount.get(invAcc) ?? D(0)).plus(mv.totalCost));
+      }
+
+      await tx.insert(goodsReceiptLines).values({
+        schoolId, receiptId: receipt.id, poLineId: pol.id, itemId: pol.itemId, storeId,
+        quantityReceived: D(line.quantityReceived).toFixed(3), quantityRejected: rejected.toFixed(3),
+        unitCost: unitCostBooked.toFixed(4),
+      });
+      await tx.update(purchaseOrderLines).set({ receivedQty: newReceived.toFixed(3) }).where(eq(purchaseOrderLines.id, pol.id));
+    }
+
+    if (valueByInventoryAccount.size > 0) {
+      const lines = await goodsReceived(tx, schoolId, [...valueByInventoryAccount].map(([accountId, v]) => ({ accountId, value: v.toFixed(2) })));
+      const je = await postJournal(tx, {
+        schoolId, date: input.receivedDate, sourceType: 'GOODS_RECEIPT', sourceId: receipt.id,
+        idempotencyKey: `grn:${receipt.id}`, description: `Goods received ${receiptNo} (${po.poNo})`, lines, userId,
+      });
+      await tx.update(goodsReceipts).set({ journalEntryId: je.id }).where(eq(goodsReceipts.id, receipt.id));
+    }
+
+    const fresh = await tx.select().from(purchaseOrderLines).where(eq(purchaseOrderLines.poId, po.id));
+    const complete = fresh.every(l => D(l.receivedQty).gte(l.quantity));
+    const next = complete ? 'RECEIVED' : 'PARTIALLY_RECEIVED';
+    await tx.update(purchaseOrders).set({ status: next }).where(eq(purchaseOrders.id, po.id));
+    await recordAction(tx, { schoolId, docType: 'PURCHASE_ORDER', docId: po.id, action: 'RELEASED', from: po.status, to: next, actorId: userId, comment: `Receipt ${receiptNo}` });
+    await audit(tx, { schoolId, userId, action: 'GOODS_RECEIVED', entity: 'goods_receipt', entityId: receipt.id });
+    return receipt;
+  });
+}
+```
+
+Service lines (no `itemId`) update `receivedQty` only. There is no stock movement and no journal. Their cost is recognised when the supplier invoice is matched.
+
+### 7.3 Procurement: supplier invoice, three-way match, posting
+
+```ts
+// src/modules/procurement/invoices/match.ts
+export type MatchIssue = { code: string; poLineId?: string; detail?: Record<string, string> };
+
+export function matchInvoice(a: {
+  lines: { poLineId?: string | null; expenseAccountId?: string | null; quantity: string; unitPrice: string; taxRatePct: string; lineTotal: string }[];
+  poLines: Map<string, { unitPrice: string; taxRatePct: string; receivedQty: string; invoicedQty: string }>;
+  tolerancePct: string; subtotal: string;
+}) {
+  const issues: MatchIssue[] = [];
+  const tol = D(a.tolerancePct);
+
+  for (const l of a.lines) {
+    if (!l.poLineId) {
+      if (!l.expenseAccountId) issues.push({ code: 'NO_PO_LINE_OR_ACCOUNT' });   // non-PO lines need an expense account
+      continue;
+    }
+    const pol = a.poLines.get(l.poLineId);
+    if (!pol) { issues.push({ code: 'UNKNOWN_PO_LINE', poLineId: l.poLineId }); continue; }
+
+    const available = D(pol.receivedQty).minus(pol.invoicedQty);       // received but not yet invoiced
+    if (D(l.quantity).gt(available)) {
+      issues.push({ code: 'QTY_EXCEEDS_RECEIVED', poLineId: l.poLineId, detail: { invoiced: l.quantity, available: available.toString() } });
+    }
+    const base = D(pol.unitPrice).isZero() ? D(1) : D(pol.unitPrice);
+    const diffPct = D(l.unitPrice).minus(pol.unitPrice).abs().div(base).times(100);
+    if (diffPct.gt(tol)) {
+      issues.push({ code: 'PRICE_VARIANCE', poLineId: l.poLineId, detail: { po: pol.unitPrice, invoice: l.unitPrice, diffPct: diffPct.toFixed(2) } });
+    }
+    if (!D(l.taxRatePct).equals(pol.taxRatePct)) issues.push({ code: 'TAX_RATE_DIFFERS', poLineId: l.poLineId });
+  }
+
+  const computed = r2(sum(a.lines.map(l => l.lineTotal)));
+  if (!computed.equals(r2(a.subtotal))) {
+    issues.push({ code: 'SUBTOTAL_MISMATCH', detail: { computed: computed.toFixed(2), header: r2(a.subtotal).toFixed(2) } });
+  }
+  return { ok: issues.length === 0, issues };
+}
+```
+
+**Capture flow:**
+
+1. Reject if the supplier is `BLOCKED` (`SUPPLIER_BLOCKED`) or the (supplier, invoice number) pair already exists (unique index, return a friendly `DUPLICATE_INVOICE`).
+2. Insert the invoice and lines as `RECEIVED`.
+3. If a PO is linked, run `matchInvoice`. Store the result in `matchResult`.
+4. **Pass →** `MATCHED` and post (below). **Fail →** `DISPUTED`. A Bursar or higher can **override** with a mandatory reason, which logs an approval action and then posts.
+5. Approval (`MATCHED → APPROVED`) is a separate step with `assertApprover`, plus `assertDifferentActors(receipt.receivedBy, actor.id)`.
+
+**Posting at match:**
+
+```ts
+// inside postSupplierInvoice(tx, invoice, lines, po, settings, userId)
+const stock: { grniValue: string; invoiceValue: string }[] = [];
+const direct: { accountId: string; costCentreId?: string | null; amount: string }[] = [];
+let taxRecoverable = D(0);
+
+for (const l of lines) {
+  const pol = l.poLineId ? poLines.get(l.poLineId) : undefined;
+  const lineTax = taxOf(l.lineTotal, l.taxRatePct);
+  const gross = settings.vatRecoverable ? D(l.lineTotal) : D(l.lineTotal).plus(lineTax);
+  if (settings.vatRecoverable) taxRecoverable = taxRecoverable.plus(lineTax);
+
+  if (pol?.itemId) {                                   // stock line: clears GRNI
+    const booked = settings.vatRecoverable ? D(pol.unitPrice) : r4(D(pol.unitPrice).times(D(1).plus(D(pol.taxRatePct).div(100))));
+    stock.push({ grniValue: m2(D(l.quantity).times(booked)), invoiceValue: m2(gross) });
+  } else {                                             // service / non-stock line: expense now
+    direct.push({ accountId: (l.expenseAccountId ?? pol?.expenseAccountId)!, costCentreId: po?.costCentreId, amount: m2(gross) });
+  }
+  if (pol) await tx.update(purchaseOrderLines)
+    .set({ invoicedQty: D(pol.invoicedQty).plus(l.quantity).toFixed(3) }).where(eq(purchaseOrderLines.id, pol.id));
+}
+const jLines = await supplierInvoiceMatched(tx, schoolId, { stock, direct, taxRecoverable: m2(taxRecoverable), total: invoice.totalAmount });
+await postJournal(tx, { schoolId, date: invoice.invoiceDate, sourceType: 'SUPPLIER_INVOICE', sourceId: invoice.id,
+  idempotencyKey: `sinv:${invoice.id}`, reference: invoice.invoiceNo, description: `Supplier invoice ${invoice.invoiceNo}`, lines: jLines, userId });
+```
+
+> **Rounding caution:** the invoice header `totalAmount` must equal the sum of the gross line values. If it differs by a cent or two because of supplier rounding, either reject with `TOTAL_MISMATCH` or add a rounding line to `PURCHASE_PRICE_VARIANCE`. Decide once and test it.
+
+### 7.4 Supplier payment (create, approve, release)
+
+```ts
+export async function releaseSupplierPayment(p: { schoolId: string; paymentId: string; actor: { id: string; role: string } }) {
+  return db.transaction(async (tx) => {
+    const [pay] = await tx.select().from(supplierPayments)
+      .where(and(eq(supplierPayments.id, p.paymentId), eq(supplierPayments.schoolId, p.schoolId))).for('update');
+    if (!pay) throw notFound('Payment');
+    assertTransition('SUPPLIER_PAYMENT', pay.status, 'RELEASED');
+    assertDifferentActors(pay.createdBy, p.actor.id, 'The person who created a payment cannot release it');
+    assertDifferentActors(pay.approvedBy, p.actor.id, 'The approver cannot also release the payment');
+
+    const [inv] = await tx.select().from(supplierInvoices).where(eq(supplierInvoices.id, pay.supplierInvoiceId)).for('update');
+    if (!['APPROVED', 'PARTIALLY_PAID'].includes(inv.status)) throw new BusinessError('INVALID_STATE', 'Invoice is not approved for payment');
+    const outstanding = D(inv.totalAmount).minus(inv.paidAmount);
+    if (D(pay.amount).gt(outstanding)) throw new BusinessError('OVERPAYMENT', 'Payment exceeds the outstanding balance');
+
+    const [bank] = await tx.select().from(bankAccounts).where(eq(bankAccounts.id, pay.bankAccountId));
+    const lines = await supplierPaid(tx, p.schoolId, { gross: pay.amount, withholding: pay.withholdingTax, bankLedgerAccountId: bank.ledgerAccountId });
+    const je = await postJournal(tx, {
+      schoolId: p.schoolId, date: pay.date, sourceType: 'SUPPLIER_PAYMENT', sourceId: pay.id,
+      idempotencyKey: `spay:${pay.id}`, reference: pay.reference ?? undefined,
+      description: `Payment ${pay.paymentNo} for invoice ${inv.invoiceNo}`, lines, userId: p.actor.id, approvedBy: pay.approvedBy ?? undefined,
+    });
+
+    const paid = D(inv.paidAmount).plus(pay.amount);
+    await tx.update(supplierInvoices).set({ paidAmount: paid.toFixed(2), status: paid.gte(inv.totalAmount) ? 'PAID' : 'PARTIALLY_PAID' }).where(eq(supplierInvoices.id, inv.id));
+    await tx.update(supplierPayments).set({ status: 'RELEASED', releasedBy: p.actor.id, journalEntryId: je.id }).where(eq(supplierPayments.id, pay.id));
+    await recordAction(tx, { schoolId: p.schoolId, docType: 'SUPPLIER_PAYMENT', docId: pay.id, action: 'RELEASED', from: 'APPROVED', to: 'RELEASED', actorId: p.actor.id });
+    await audit(tx, { schoolId: p.schoolId, userId: p.actor.id, action: 'SUPPLIER_PAYMENT_RELEASED', entity: 'supplier_payment', entityId: pay.id });
+    return pay;
+  });
+}
+```
+
+### 7.5 Expenses and petty cash
+
+An expense posts only when it is **paid**. Approval alone creates no journal.
+
+```ts
+export async function payExpense(p: { schoolId: string; expenseId: string; actor: { id: string; role: string } }) {
+  return db.transaction(async (tx) => {
+    const [ex] = await tx.select().from(expenses)
+      .where(and(eq(expenses.id, p.expenseId), eq(expenses.schoolId, p.schoolId))).for('update');
+    if (!ex) throw notFound('Expense');
+    assertTransition('EXPENSE', ex.status, 'PAID');
+
+    const settings = await getFinanceSettings(tx, p.schoolId);
+    const total = D(ex.amount).plus(ex.taxAmount);
+    if (D(settings.receiptRequiredAbove).gt(0) && total.gt(settings.receiptRequiredAbove) && !ex.receiptUrl) {
+      throw new BusinessError('RECEIPT_REQUIRED', 'A receipt is required above the configured amount');
+    }
+
+    // Where does the money come from?
+    let payFromLedgerAccountId: string;
+    if (ex.pettyCashFloatId) {
+      const [fl] = await tx.select().from(pettyCashFloats).where(eq(pettyCashFloats.id, ex.pettyCashFloatId)).for('update');
+      if (D(fl.currentBalance).lt(total)) throw new BusinessError('INSUFFICIENT_PETTY_CASH', 'Float balance is too low');
+      const { PETTY_CASH } = await resolveAccounts(tx, p.schoolId, ['PETTY_CASH']);
+      payFromLedgerAccountId = PETTY_CASH;
+      const after = D(fl.currentBalance).minus(total);
+      await tx.update(pettyCashFloats).set({ currentBalance: after.toFixed(2) }).where(eq(pettyCashFloats.id, fl.id));
+      await tx.insert(pettyCashTransactions).values({
+        schoolId: p.schoolId, floatId: fl.id, type: 'VOUCHER', amount: total.negated().toFixed(2),
+        balanceAfter: after.toFixed(2), expenseId: ex.id, createdBy: p.actor.id,
+      });
+    } else {
+      const [bank] = await tx.select().from(bankAccounts).where(eq(bankAccounts.id, ex.paidFromBankAccountId!));
+      payFromLedgerAccountId = bank.ledgerAccountId;
+    }
+
+    const lines = await expensePaid(tx, p.schoolId, {
+      accountId: ex.accountId, costCentreId: ex.costCentreId, net: ex.amount, tax: ex.taxAmount,
+      taxRecoverable: settings.vatRecoverable, payFromLedgerAccountId,
+    });
+    const je = await postJournal(tx, {
+      schoolId: p.schoolId, date: ex.date, sourceType: ex.pettyCashFloatId ? 'PETTY_CASH' : 'EXPENSE', sourceId: ex.id,
+      idempotencyKey: `exp:${ex.id}`, reference: ex.reference ?? undefined, description: `${ex.expenseNo}: ${ex.payeeName}`,
+      lines, userId: p.actor.id, approvedBy: ex.approvedBy ?? undefined,
+    });
+    await tx.update(expenses).set({ status: 'PAID', paidBy: p.actor.id, paidAt: ex.date, journalEntryId: je.id }).where(eq(expenses.id, ex.id));
+    await audit(tx, { schoolId: p.schoolId, userId: p.actor.id, action: 'EXPENSE_PAID', entity: 'expense', entityId: ex.id });
+    return ex;
+  });
+}
+```
+
+**Petty cash replenishment:** the custodian submits the vouchers, the Bursar approves, and a replenishment posts `pettyCashReplenished` and restores the float to its imprest amount. Record a `REPLENISH` row in `petty_cash_transactions`.
+
+### 7.6 Budget check
+
+Called at requisition approval, PO approval and expense approval. It warns by default, and blocks when `strictBudget` is on.
+
+```ts
+export async function checkBudget(tx: Tx, p: { schoolId: string; accountId: string; costCentreId?: string | null; date: string; amount: string }) {
+  const res: any = await tx.execute(sql`
+    WITH fy AS (
+      SELECT id, start_date, end_date FROM fiscal_years
+      WHERE school_id = ${p.schoolId} AND ${p.date}::date BETWEEN start_date AND end_date LIMIT 1),
+    b AS (
+      SELECT COALESCE(SUM(bl.amount), 0) AS budget
+      FROM budget_lines bl
+      JOIN budgets bu ON bu.id = bl.budget_id AND bu.status IN ('APPROVED', 'LOCKED')
+      JOIN fy ON fy.id = bu.fiscal_year_id
+      WHERE bl.school_id = ${p.schoolId} AND bl.account_id = ${p.accountId}
+        AND (bl.cost_centre_id IS NULL OR bl.cost_centre_id = ${p.costCentreId ?? null}::uuid)),
+    a AS (
+      SELECT COALESCE(SUM(jl.debit - jl.credit), 0) AS actual
+      FROM journal_lines jl
+      JOIN journal_entries je ON je.id = jl.entry_id
+      JOIN fy ON je.date BETWEEN fy.start_date AND fy.end_date
+      WHERE jl.school_id = ${p.schoolId} AND jl.account_id = ${p.accountId}
+        AND (${p.costCentreId ?? null}::uuid IS NULL OR jl.cost_centre_id = ${p.costCentreId ?? null}::uuid))
+    SELECT b.budget, a.actual FROM b, a`);
+  const row = (Array.isArray(res) ? res[0] : res.rows[0]);
+  const budget = D(row.budget), actual = D(row.actual);
+  const remaining = budget.minus(actual);
+  return { budget: budget.toFixed(2), actual: actual.toFixed(2), remaining: remaining.toFixed(2),
+           hasBudget: budget.gt(0), wouldExceed: budget.gt(0) && D(p.amount).gt(remaining) };
+}
+```
+
+Limitations to keep in mind (all acceptable for v1):
+- It checks the **whole fiscal year**, not a single period.
+- For one account, use either account-wide lines or per-cost-centre lines, not both, or the budget is double counted.
+- It counts **posted** spend only. Approved-but-unpaid POs ("commitments") are not included. Add them in v1.1 by summing approved PO lines not yet invoiced.
+
+### 7.7 Bank and M-Pesa reconciliation
+
+Statement lines are signed from the bank's point of view (+ money in, − money out). A journal line on the bank's ledger account has the same sign as `debit − credit`.
+
+```ts
+export async function autoMatchStatement(tx: Tx, p: { schoolId: string; bankAccountId: string; userId: string }) {
+  const [bank] = await tx.select().from(bankAccounts).where(eq(bankAccounts.id, p.bankAccountId));
+  const unmatched = await tx.select().from(bankStatementLines)
+    .where(and(eq(bankStatementLines.schoolId, p.schoolId), eq(bankStatementLines.bankAccountId, p.bankAccountId), eq(bankStatementLines.status, 'UNMATCHED')));
+
+  const res: any = await tx.execute(sql`
+    SELECT jl.id, (jl.debit - jl.credit) AS amount, je.date, je.reference, je.description
+    FROM journal_lines jl JOIN journal_entries je ON je.id = jl.entry_id
+    WHERE jl.school_id = ${p.schoolId} AND jl.account_id = ${bank.ledgerAccountId}
+      AND je.status = 'POSTED' AND je.source_type <> 'REVERSAL'
+      AND NOT EXISTS (SELECT 1 FROM bank_statement_lines s WHERE s.matched_journal_line_id = jl.id)`);
+  const candidates: { id: string; amount: string; date: string; reference: string | null }[] = Array.isArray(res) ? res : res.rows;
+
+  const norm = (s?: string | null) => (s ?? '').replace(/\s+/g, '').toUpperCase();
+  const used = new Set<string>();
+  const suggestions: Record<string, string[]> = {};
+  let matched = 0;
+
+  for (const s of unmatched) {
+    const sameAmount = candidates.filter(c => !used.has(c.id) && D(c.amount).equals(s.amount) && Math.abs(daysBetween(c.date, s.date)) <= 5);
+    const byRef = s.reference ? sameAmount.filter(c => norm(c.reference) === norm(s.reference)) : [];
+    // Auto-match only when unambiguous: one reference match, or one amount match and no reference to compare
+    const pick = byRef.length === 1 ? byRef[0] : (!s.reference && sameAmount.length === 1 ? sameAmount[0] : null);
+    if (pick) {
+      used.add(pick.id);
+      await tx.update(bankStatementLines).set({ status: 'MATCHED', matchedJournalLineId: pick.id, matchedBy: p.userId }).where(eq(bankStatementLines.id, s.id));
+      matched++;
+    } else {
+      suggestions[s.id] = sameAmount.slice(0, 5).map(c => c.id);
+    }
+  }
+  return { matched, remaining: unmatched.length - matched, suggestions };
+}
+```
+
+For **M-Pesa**, store the M-Pesa receipt code in `journal_entries.reference` when the Fees module posts a payment, so statement lines match on it. Unidentified deposits get posted to the `SUSPENSE` account until someone assigns them, so the books never hold money with no home.
+
+### 7.8 Period close checks
+
+Locking a period runs these checks. Any `fail` blocks the lock unless an Admin overrides with a reason (recorded as an approval action and audited).
+
+| Check | Severity | Rule |
+|---|---|---|
+| Unreconciled statement lines | warn | Any `UNMATCHED` lines dated in the period |
+| Unmatched supplier invoices | warn | `RECEIVED` or `DISPUTED` invoices dated in the period |
+| Open stocktakes | **fail** | Any stocktake `OPEN` or `COUNTED` for the period |
+| Draft or unposted documents | warn | Approved expenses not yet paid, GRNs without journals |
+| **Inventory control** | **fail** | Ledger balance of inventory accounts ≠ Σ(`quantity × average_cost`) beyond a small tolerance (for example KES 1.00) |
+| **Payables control** | **fail** | Ledger balance of `ACCOUNTS_PAYABLE` ≠ Σ(`total − paid`) of posted unpaid invoices |
+| **Receivables control** | **fail** | Ledger balance of `FEES_RECEIVABLE` ≠ the Fees module's total outstanding at period end |
+
+```sql
+-- Inventory control (as at :asAt)
+WITH ledger AS (
+  SELECT COALESCE(SUM(jl.debit - jl.credit), 0) AS bal
+  FROM journal_lines jl JOIN journal_entries je ON je.id = jl.entry_id
+  WHERE jl.school_id = :schoolId AND je.date <= :asAt
+    AND jl.account_id IN (SELECT DISTINCT default_inventory_account_id FROM item_categories
+                          WHERE school_id = :schoolId AND default_inventory_account_id IS NOT NULL)),
+stock AS (
+  SELECT COALESCE(SUM(quantity * average_cost), 0) AS val FROM stock_balances WHERE school_id = :schoolId)
+SELECT ledger.bal AS ledger_balance, stock.val AS stock_valuation, ledger.bal - stock.val AS difference
+FROM ledger, stock;
+```
+
+> The stock side uses *current* balances, so run the inventory control at close time and don't run it historically. For historical views, derive quantity from `stock_movements` up to the date.
+
+**Reopening:** Admin only, with a mandatory reason, logged as a `PERIOD_REOPEN` approval action. Re-locking runs the checks again.
+
+---
+
+## 8. API: middleware, permissions, routes, contracts
+
+### 8.1 Middleware chain
+
+```ts
+// src/modules/finance/finance.routes.ts
+import { Router } from 'express';
+const router = Router();
+
+router.use(authenticate);                       // JWT -> req.user { id, role, schoolId }
+router.use(tenantScope);                        // sets req.schoolId from the token, never from the body
+router.use(requireModuleAccess('FINANCE'));     // school toggle + StaffModuleAccess for STAFF users
+
+router.post('/journals',
+  requireRoles(['ADMIN', 'MANAGER', 'BURSAR']),
+  validate(createManualJournalSchema),
+  asyncHandler(financeController.createManualJournal));
+
+router.post('/journals/:id/reverse',
+  requireRoles(['ADMIN', 'BURSAR']),
+  validate(reverseJournalSchema),
+  asyncHandler(financeController.reverseJournal));
+```
+
+```ts
+// Zod schema example (money is always a string)
+const money = z.string().regex(/^\d+(\.\d{1,2})?$/, 'Invalid amount');
+
+export const createManualJournalSchema = z.object({
+  body: z.object({
+    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    description: z.string().min(3).max(300),
+    reference: z.string().max(60).optional(),
+    lines: z.array(z.object({
+      accountId: z.string().uuid(),
+      debit: money.optional(), credit: money.optional(),
+      costCentreId: z.string().uuid().nullable().optional(),
+      memo: z.string().max(200).optional(),
+    })).min(2),
+  }),
+});
+```
+
+```ts
+// Controller: parse, call the service, respond. No business logic here.
+export const financeController = {
+  async createManualJournal(req: Request, res: Response) {
+    const entry = await db.transaction((tx) => postJournal(tx, {
+      ...req.body, schoolId: req.schoolId, userId: req.user.id, sourceType: 'MANUAL',
+      idempotencyKey: req.header('Idempotency-Key') ?? undefined,
+    }));
+    res.status(201).json({ data: entry });
+  },
+};
+```
+
+**Idempotency-Key header:** accept it on every POST that creates money or stock effects (payments, receipts, issues, journals). The frontend generates one per form submission, so a double-click or a retry after a timeout cannot duplicate anything.
+
+### 8.2 Permission matrix
+
+`✔` = allowed. `own` = only their own records or cost centre. `view` = read only. Module grants apply to `STAFF` users through `StaffModuleAccess`.
+
+| Action | Admin / Manager | Bursar | STAFF `FINANCE` | STAFF `PROCUREMENT` | STAFF `STORES` | Budget holder (HOD) | Teacher / staff |
+|---|---|---|---|---|---|---|---|
+| Chart of accounts, mappings, settings | ✔ | ✔ | view | – | – | – | – |
+| Manual journals | ✔ | ✔ | create (approval needed) | – | – | – | – |
+| Reverse journal | ✔ | ✔ | – | – | – | – | – |
+| Lock / reopen period | lock ✔, reopen Admin only | lock ✔ | – | – | – | – | – |
+| Create / edit budget | ✔ | ✔ | ✔ | – | – | propose for own cost centre | – |
+| Approve budget | ✔ | – | – | – | – | – | – |
+| Submit expense | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ (own) |
+| Approve expense | ✔ (above threshold) | ✔ (within threshold) | – | – | – | own cost centre, small amounts | – |
+| Pay expense | ✔ | ✔ | ✔ | – | – | – | – |
+| Create requisition | ✔ | ✔ | – | ✔ | ✔ | ✔ | ✔ (own department) |
+| Approve requisition | ✔ | ✔ | – | – | – | ✔ (first level) | – |
+| Suppliers (create, block) | ✔ | ✔ | – | ✔ | – | – | – |
+| Create PO | ✔ | ✔ | – | ✔ | – | – | – |
+| Approve PO | ✔ (above threshold) | ✔ (within threshold) | – | – | – | – | – |
+| Receive goods | ✔ | – | – | ✔ | ✔ | – | – |
+| Capture supplier invoice | ✔ | ✔ | ✔ | ✔ | – | – | – |
+| Approve supplier invoice | ✔ | ✔ | – | – | – | – | – |
+| Create supplier payment | ✔ | ✔ | ✔ | – | – | – | – |
+| Approve / release payment | ✔ | ✔ (different people) | – | – | – | – | – |
+| Issue stock | ✔ | – | – | – | ✔ | – | – |
+| Sell stock to student | ✔ | – | – | – | ✔ | – | – |
+| Stocktake (count / approve) | approve ✔ | approve ✔ | – | – | count ✔ | – | – |
+| Bank reconciliation | ✔ | ✔ | ✔ | – | – | – | – |
+| Reports | all | all | finance | procurement | stores | own cost centre | – |
+
+The matrix is a starting point. Encode it once as a permission map in code (`'expense.approve': ['ADMIN','MANAGER','BURSAR']`) and have routes reference permission names, not role lists, so it can change in one place.
+
+### 8.3 Route list
+
+```
+# Finance
+GET|POST   /finance/fiscal-years                 ; PATCH /finance/fiscal-years/:id
+GET|POST   /finance/periods                      ; POST /finance/periods/:id/lock | /reopen
+GET        /finance/periods/:id/close-checks
+GET|POST   /finance/accounts                     ; PATCH /finance/accounts/:id ; POST /finance/accounts/seed-defaults
+GET|PUT    /finance/account-mappings
+GET|PUT    /finance/settings
+GET|PUT    /finance/approval-thresholds
+GET|POST   /finance/cost-centres                 ; PATCH /finance/cost-centres/:id
+GET|POST   /finance/journals                     ; GET /finance/journals/:id ; POST /finance/journals/:id/reverse
+GET|POST   /finance/budgets                      ; GET|PUT /finance/budgets/:id/lines
+POST       /finance/budgets/:id/submit | /approve | /lock
+GET        /finance/budgets/:id/vs-actual
+GET        /finance/budget-check?accountId=&costCentreId=&date=&amount=
+GET|POST   /finance/expenses                     ; PATCH /finance/expenses/:id ; POST /finance/expenses/:id/submit | /approve | /reject | /pay
+GET|POST   /finance/petty-cash/floats            ; POST /finance/petty-cash/floats/:id/replenish ; GET .../transactions
+GET|POST   /finance/bank-accounts                ; PATCH /finance/bank-accounts/:id
+POST       /finance/bank-accounts/:id/statement-import        # CSV upload
+GET        /finance/bank-accounts/:id/statement-lines?status=
+POST       /finance/bank-accounts/:id/auto-match
+POST       /finance/statement-lines/:id/match | /unmatch | /ignore
+
+# Procurement
+GET|POST   /procurement/suppliers                ; PATCH /procurement/suppliers/:id ; POST .../block | /unblock
+GET|POST   /procurement/requisitions             ; PATCH .../:id ; POST .../:id/submit | /approve | /reject | /cancel
+GET|POST   /procurement/purchase-orders          ; POST /procurement/purchase-orders/from-requisition/:reqId
+POST       /procurement/purchase-orders/:id/submit | /approve | /send | /cancel
+GET|POST   /procurement/receipts                 ; GET /procurement/receipts/:id
+GET|POST   /procurement/supplier-invoices        ; POST .../:id/override-match | /approve | /dispute | /cancel
+GET|POST   /procurement/supplier-payments        ; POST .../:id/approve | /release | /cancel
+
+# Stores
+GET|POST   /stores                               ; PATCH /stores/:id
+GET|POST   /stores/categories | /stores/items    ; PATCH .../:id ; POST /stores/items/import  # CSV
+GET        /stores/balances?storeId=&lowStock=true
+GET        /stores/movements?itemId=&storeId=    # read-only
+GET|POST   /stores/issues                        ; POST .../:id/submit | /approve | /post | /cancel
+GET|POST   /stores/sales                         ; POST .../:id/post | /cancel
+POST       /stores/transfers
+POST       /stores/adjustments                   # write-off with reason
+GET|POST   /stores/stocktakes                    ; PUT .../:id/counts ; POST .../:id/submit-count | /approve | /post
+GET|POST   /stores/assets                        ; PATCH .../:id ; POST .../:id/dispose
+
+# Reports (section 9)
+GET        /finance/reports/trial-balance | income-expenditure | balance-sheet | cash-book | ledger | budget-vs-actual | payables-aging
+GET        /procurement/reports/spend-by-supplier | open-orders
+GET        /stores/reports/valuation | low-stock | usage-by-department | slow-movers
+GET        /approvals/inbox                      # documents waiting for the current user
+```
+
+### 8.4 Request and response contracts (key endpoints)
+
+Errors are always `{ "error": { "code": "...", "message": "...", "details": {} } }`. Lists accept `page`, `pageSize`, `sort`, and filters. They return `{ data: [...], meta: { page, pageSize, total } }`.
+
+**Submit an expense**
+```http
+POST /finance/expenses
+Idempotency-Key: 6f1c...
+```
+```json
+{
+  "date": "2027-02-14",
+  "payeeName": "Kamau Hardware",
+  "accountId": "<repairs-and-maintenance-account-id>",
+  "costCentreId": "<maintenance-cost-centre-id>",
+  "amount": "12500.00",
+  "taxAmount": "0.00",
+  "paymentMethod": "MPESA",
+  "paidFromBankAccountId": "<mpesa-account-id>",
+  "reference": "SGH7K2X1QP",
+  "description": "Door locks for Block B",
+  "receiptUrl": "/uploads/receipts/abc.jpg",
+  "submit": true
+}
+```
+Response `201`: `{ "data": { "id": "...", "expenseNo": "EXP-2027-00018", "status": "SUBMITTED", "budget": { "hasBudget": true, "remaining": "47500.00", "wouldExceed": false } } }`
+
+**Create a purchase order**
+```json
+{
+  "supplierId": "<id>",
+  "requisitionId": "<id or null>",
+  "costCentreId": "<id>",
+  "orderDate": "2027-02-15",
+  "expectedDate": "2027-02-22",
+  "quotationUrls": ["/uploads/quotes/q1.pdf"],
+  "lines": [
+    { "itemId": "<item-id>", "description": "A4 paper, 80gsm", "quantity": "200", "unitPrice": "620.0000", "taxRatePct": "16" },
+    { "itemId": null, "expenseAccountId": "<id>", "description": "Printer servicing", "quantity": "1", "unitPrice": "4500.0000", "taxRatePct": "16" }
+  ]
+}
+```
+The server computes `subtotal`, `taxTotal` and `totalAmount` from the lines and ignores any totals the client sends. Response includes `requiredApproverRole` so the UI can show who must approve.
+
+**Receive goods**
+```json
+{
+  "poId": "<id>", "defaultStoreId": "<store-id>", "receivedDate": "2027-02-22",
+  "deliveryNoteNo": "DN-8841",
+  "lines": [{ "poLineId": "<id>", "quantityReceived": "200", "quantityRejected": "5" }]
+}
+```
+Response: `{ "data": { "receiptNo": "GRN-2027-00007", "poStatus": "PARTIALLY_RECEIVED", "journalEntryNo": "JE-2027-00312" } }`
+
+**Capture a supplier invoice (with match result)**
+```json
+{
+  "supplierId": "<id>", "invoiceNo": "INV-5532", "invoiceDate": "2027-02-23", "dueDate": "2027-03-25",
+  "poId": "<id>", "subtotal": "124000.00", "taxAmount": "19840.00", "totalAmount": "143840.00",
+  "lines": [{ "poLineId": "<id>", "quantity": "195", "unitPrice": "620.0000", "taxRatePct": "16", "lineTotal": "120900.00" }]
+}
+```
+Response when it fails the match: `{ "data": { "status": "DISPUTED", "matchResult": { "ok": false, "issues": [ { "code": "SUBTOTAL_MISMATCH", "detail": { "computed": "120900.00", "header": "124000.00" } } ] } } }`
+
+**Issue stock to a department**
+```json
+{
+  "storeId": "<id>", "issuedToType": "DEPARTMENT", "issuedToId": "<cost-centre-or-dept-id>",
+  "costCentreId": "<id>",
+  "lines": [{ "itemId": "<id>", "quantity": "10" }]
+}
+```
+The posted response includes each line's `unitCost` and `totalCost` (set by the stock service, never supplied by the client).
+
+**Trial balance**
+```http
+GET /finance/reports/trial-balance?asAt=2027-03-31
+```
+```json
+{
+  "data": {
+    "asAt": "2027-03-31",
+    "rows": [{ "code": "1130", "name": "Main bank", "type": "ASSET", "debit": "1250000.00", "credit": "0.00" }],
+    "totals": { "debit": "9825000.00", "credit": "9825000.00" },
+    "balanced": true
+  }
+}
+```
+
+### 8.5 Business error codes the frontend should handle
+
+`PERIOD_LOCKED`, `NO_PERIOD`, `UNBALANCED_ENTRY`, `INVALID_ENTRY`, `ACCOUNT_NOT_FOUND`, `ACCOUNT_NOT_POSTABLE`, `MAPPING_MISSING`, `INVALID_STATE`, `SOD_VIOLATION`, `APPROVAL_THRESHOLD`, `SUPPLIER_BLOCKED`, `DUPLICATE_INVOICE`, `OVER_RECEIPT`, `OVERPAYMENT`, `INSUFFICIENT_STOCK`, `INVALID_QUANTITY`, `RECEIPT_REQUIRED`, `INSUFFICIENT_PETTY_CASH`, `BUDGET_EXCEEDED`, `TOTAL_MISMATCH`, `NOT_FOUND`. Full descriptions are in the appendix.
+
+### 8.6 File uploads
+
+Receipts, quotations, delivery notes and supplier invoices are uploaded separately (`POST /uploads` returns a URL), and the URL is then stored on the record. In development, local disk is fine. In production use object storage with private buckets and short-lived signed URLs, because receipts can contain personal and financial data. Validate type and size (images and PDF, up to about 5 MB).
+
+---
+
+## 9. Reports (SQL)
+
+All reports are scoped by `school_id` and sum **all** journal lines (reversed entries net out with their reversals). Parameters are shown as `:name`. Use Drizzle's `sql` template so they are bound safely, never string-concatenated.
+
+### 9.1 Trial balance (as at a date)
+
+```sql
+SELECT a.id, a.code, a.name, a.type,
+       COALESCE(SUM(jl.debit), 0)  AS debit,
+       COALESCE(SUM(jl.credit), 0) AS credit
+FROM accounts a
+LEFT JOIN (journal_lines jl JOIN journal_entries je ON je.id = jl.entry_id AND je.date <= :asAt)
+       ON jl.account_id = a.id
+WHERE a.school_id = :schoolId AND a.is_postable
+GROUP BY a.id
+HAVING COALESCE(SUM(jl.debit), 0) <> 0 OR COALESCE(SUM(jl.credit), 0) <> 0
+ORDER BY a.code;
+```
+The API adds `totals` and sets `balanced = (totals.debit == totals.credit)`. If that is ever false, something bypassed the posting service. Alert on it.
+
+### 9.2 Income and expenditure (date range)
+
+```sql
+SELECT a.type, a.code, a.name,
+       CASE WHEN a.type = 'INCOME' THEN COALESCE(SUM(jl.credit - jl.debit), 0)
+            ELSE COALESCE(SUM(jl.debit - jl.credit), 0) END AS amount
+FROM accounts a
+LEFT JOIN (journal_lines jl JOIN journal_entries je ON je.id = jl.entry_id AND je.date BETWEEN :from AND :to)
+       ON jl.account_id = a.id
+WHERE a.school_id = :schoolId AND a.type IN ('INCOME', 'EXPENSE') AND a.is_postable
+GROUP BY a.id
+ORDER BY a.type DESC, a.code;
+```
+Surplus or deficit = total income − total expenses.
+
+### 9.3 Balance sheet (as at a date)
+
+Take asset, liability and equity balances from the trial balance logic (assets as debit − credit, liabilities and equity as credit − debit). Add one computed equity line, **"Accumulated surplus (all years to date)"**, equal to the sum of all income minus all expenses up to `:asAt`. This avoids needing a year-end closing entry in v1. Check that **assets = liabilities + equity** and surface a warning if not.
+
+### 9.4 Cash book (running balance for one bank, M-Pesa or cash account)
+
+```sql
+SELECT je.date, je.entry_no, je.reference, je.description,
+       jl.debit AS money_in, jl.credit AS money_out,
+       SUM(jl.debit - jl.credit) OVER (ORDER BY je.date, je.entry_no, jl.id) AS running_balance
+FROM journal_lines jl
+JOIN journal_entries je ON je.id = jl.entry_id
+WHERE jl.school_id = :schoolId AND jl.account_id = :ledgerAccountId AND je.date BETWEEN :from AND :to
+ORDER BY je.date, je.entry_no, jl.id;
+```
+Add the opening balance (sum of lines before `:from`) as the first row, and compute the running total from it.
+
+### 9.5 Budget vs actual (one budget)
+
+```sql
+SELECT bl.id, bl.account_id, bl.cost_centre_id, bl.period_id, bl.amount AS budget,
+       COALESCE(SUM(jl.debit - jl.credit), 0) AS actual
+FROM budget_lines bl
+JOIN budgets b ON b.id = bl.budget_id
+JOIN fiscal_years fy ON fy.id = b.fiscal_year_id
+LEFT JOIN fiscal_periods fp ON fp.id = bl.period_id
+LEFT JOIN (journal_lines jl JOIN journal_entries je ON je.id = jl.entry_id)
+       ON jl.account_id = bl.account_id
+      AND jl.school_id = b.school_id
+      AND (bl.cost_centre_id IS NULL OR jl.cost_centre_id = bl.cost_centre_id)
+      AND je.date BETWEEN COALESCE(fp.start_date, fy.start_date) AND COALESCE(fp.end_date, fy.end_date)
+WHERE bl.budget_id = :budgetId
+GROUP BY bl.id;
+```
+Compute `variance = budget − actual` and `usedPct = actual / budget` in code. Flag lines over 90% and over 100%.
+
+### 9.6 Payables aging
+
+```sql
+SELECT s.id, s.name,
+  SUM(i.total_amount - i.paid_amount) FILTER (WHERE CURRENT_DATE <= i.due_date)                                  AS not_due,
+  SUM(i.total_amount - i.paid_amount) FILTER (WHERE CURRENT_DATE - i.due_date BETWEEN 1 AND 30)                  AS days_1_30,
+  SUM(i.total_amount - i.paid_amount) FILTER (WHERE CURRENT_DATE - i.due_date BETWEEN 31 AND 60)                 AS days_31_60,
+  SUM(i.total_amount - i.paid_amount) FILTER (WHERE CURRENT_DATE - i.due_date BETWEEN 61 AND 90)                 AS days_61_90,
+  SUM(i.total_amount - i.paid_amount) FILTER (WHERE CURRENT_DATE - i.due_date > 90)                              AS over_90,
+  SUM(i.total_amount - i.paid_amount)                                                                           AS total
+FROM supplier_invoices i
+JOIN suppliers s ON s.id = i.supplier_id
+WHERE i.school_id = :schoolId AND i.status IN ('MATCHED', 'APPROVED', 'PARTIALLY_PAID')
+GROUP BY s.id, s.name
+ORDER BY total DESC;
+```
+
+### 9.7 Stores reports
+
+```sql
+-- Valuation by store and category
+SELECT st.name AS store, ic.name AS category, i.sku, i.name,
+       sb.quantity, sb.average_cost, ROUND(sb.quantity * sb.average_cost, 2) AS value
+FROM stock_balances sb
+JOIN stores st ON st.id = sb.store_id
+JOIN items i ON i.id = sb.item_id
+JOIN item_categories ic ON ic.id = i.category_id
+WHERE sb.school_id = :schoolId AND sb.quantity <> 0
+ORDER BY st.name, ic.name, i.name;
+
+-- Low stock
+SELECT i.sku, i.name, sb.store_id, sb.quantity, i.reorder_level
+FROM items i JOIN stock_balances sb ON sb.item_id = i.id
+WHERE i.school_id = :schoolId AND i.is_active AND sb.quantity <= i.reorder_level;
+
+-- Usage by department (issues in a date range)
+SELECT cc.name AS department, i.name AS item, SUM(-sm.quantity) AS qty, SUM(-sm.total_cost) AS cost
+FROM stock_movements sm
+JOIN stock_issues si ON si.id = sm.reference_id AND sm.reference_type = 'STOCK_ISSUE'
+JOIN cost_centres cc ON cc.id = si.cost_centre_id
+JOIN items i ON i.id = sm.item_id
+WHERE sm.school_id = :schoolId AND sm.type = 'ISSUE' AND sm.moved_at::date BETWEEN :from AND :to
+GROUP BY cc.name, i.name ORDER BY cost DESC;
+```
+
+### 9.8 Performance
+
+Indexes already in the schema cover the reports (`journal_lines(school_id, account_id)`, `journal_entries(school_id, date)`). For large schools, add a materialised monthly **account balance** table refreshed on period lock. Don't add it until a report is measurably slow.
+
+---
+
+## 10. Background jobs
+
+Run jobs per school (iterate over schools with the module enabled), and make each one idempotent. `node-cron` is enough for one server. Move to BullMQ or similar if you run several instances (otherwise each instance would run the job).
+
+```ts
+// src/jobs/finance.jobs.ts
+import cron from 'node-cron';
+
+cron.schedule('0 6 * * *', () => runForEachSchool('FINANCE', async (schoolId) => {
+  await lowStockAlerts(schoolId);          // items at or below reorder level -> notify storekeeper, optionally draft a requisition
+  await overdueSupplierInvoiceAlerts(schoolId);   // due in 3 days / overdue -> notify Bursar
+  await staleApprovalReminders(schoolId);  // pending approvals older than 3 days -> notify approver
+}));
+
+cron.schedule('0 7 * * 1', () => runForEachSchool('FINANCE', async (schoolId) => {
+  await budgetUsageAlerts(schoolId);       // lines over 90% / 100% -> notify budget holder and Bursar
+  await unreconciledStatementReminder(schoolId);
+}));
+
+cron.schedule('0 8 * * *', () => runForEachSchool('FINANCE', async (schoolId) => {
+  await periodEndReminder(schoolId);       // period ends within 5 days and still open -> remind Bursar
+  await trialBalanceSanityCheck(schoolId); // debit == credit, else alert platform admins
+}));
+```
+
+| Job | Trigger | Output |
+|---|---|---|
+| Low stock | Daily | In-app and email to the storekeeper, with a "create requisition" action |
+| Overdue supplier invoices | Daily | Email to the Bursar with the amount due |
+| Stale approvals | Daily | Reminder to the approver, then escalation after 7 days |
+| Budget usage | Weekly, and right after posting | Warn at 90% and 100% |
+| Period-end reminder | Daily near period end | Bursar checklist link |
+| Trial balance sanity | Daily | Alerts the platform team if the ledger ever fails to balance |
+
+Notifications go through your existing notification service (email now, SMS when wired). Keep message templates in one place and don't put personal or financial detail in SMS text.
+
+---
+
+## 11. Fees module integration
+
+The Fees module is the **income side**. Integrate it before building anything else on the spending side, because nothing in the books is trustworthy until receivables and receipts are in the ledger.
+
+### 11.1 Hook points
+
+| Fees event | Ledger action | Notes |
+|---|---|---|
+| Billing run completes | **One** journal per run: `feeInvoicesBilled`, credited per fee category's `incomeAccountId` | Summarised, not one journal per invoice. Idempotency key `billrun:<runId>` |
+| Payment received (M-Pesa, bank, cash) | One journal per payment: `feePaymentReceived` | Idempotency key `feepay:<paymentId>`. Store the M-Pesa receipt code in `reference` |
+| Payment allocated to an invoice later | Reclass `FEES_ADVANCE → FEES_RECEIVABLE` | Only when a payment arrived before the invoice existed |
+| Credit note, discount, waiver | Reverse or reduce: Dr income (or discounts account), Cr `FEES_RECEIVABLE` | Needs a "discounts and waivers" account in the chart |
+| Payment reversed or bounced | `reverseJournal` on the payment's entry | Never delete the original |
+| Billing run rolled back | `reverseJournal` on the run's entry | Only allowed when no payments are applied |
+
+```ts
+// Inside the Fees module's transaction, right after invoices are created:
+await postJournal(tx, {
+  schoolId, date: run.invoiceDate, sourceType: 'FEE_INVOICE', sourceId: run.id,
+  idempotencyKey: `billrun:${run.id}`,
+  description: `Term ${term.name} invoices: ${run.invoiceCount} students`,
+  lines: await feeInvoicesBilled(tx, schoolId, totalsByIncomeAccount),
+  userId,
+});
+```
+
+**Keep Fees and Finance in the same transaction** for these hooks. If posting fails (locked period, missing mapping), the invoices must not be created. That is the correct failure mode, with a clear error telling the Bursar which period to open or which mapping to fix.
+
+### 11.2 Fee categories need income accounts
+
+Add `incomeAccountId` to the Fees module's fee category table (nullable). The fee plan screen's "charge types" (Tuition, Lunch, Transport, Boarding and the rest) each map to an income account such as 4100, 4120, 4130. A category without one falls back to `DEFAULT_FEE_INCOME`. Show a warning on the fee plan screen when mappings are missing.
+
+### 11.3 Pitfall: double-counting store sales
+
+When a uniform is sold to a student, the **stock sale posts its own journal** (Dr Fees receivable, Cr Sales income, Dr COGS, Cr Inventory) and creates an invoice line in Fees. The Fees hook must **skip** that line, or receivables and income are counted twice. Flag such lines on the invoice item (`sourceModule = 'STORES'`, `ledgerPosted = true`) and have `feeInvoicesBilled` exclude them. Apply the same rule to any other module that posts its own receivable (library fines, damages).
+
+### 11.4 Control account reconciliation
+
+At period close, `FEES_RECEIVABLE` in the ledger must equal the total outstanding across all student invoices in the Fees module. Expose `getTotalOutstanding(schoolId, asAt)` from the Fees module, and use it in the close check. The same applies to **Accounts payable** (ledger vs open supplier invoices) and **Inventory** (ledger vs stock valuation).
+
+### 11.5 Going live with existing fee data
+
+If a school already has invoices and payments before Finance is enabled:
+
+1. Choose a **go-live date** at the start of a period (for example the start of a term).
+2. Post one `OPENING_BALANCE` journal at that date: Dr `FEES_RECEIVABLE` (total outstanding), Dr bank, M-Pesa and cash balances (from statements), Dr other assets (inventory valuation from a stocktake), Cr liabilities (supplier balances owed), Cr **Accumulated fund** for the difference.
+3. From the go-live date onward, every Fees event posts normally.
+4. Do **not** back-post history into earlier periods unless an accountant asks for it.
+
+Provide an **opening balances import** (CSV: account code, debit, credit) that validates the total balances to zero before posting.
+
+---
+
+## 12. Frontend contract (screens and endpoints)
+
+Since the frontend is built first, these are the screens the API must support. Each screen lists the endpoints it needs, so the contract can be mocked (MSW or json-server) before the backend exists.
+
+| Screen | Purpose | Endpoints |
+|---|---|---|
+| **Approval inbox** | Everything waiting on the current user, grouped by document type, with amount and age | `GET /approvals/inbox`, then the approve/reject action on each |
+| **Finance dashboard** | Cash position, income vs expenditure this term, budget usage, overdue payables, unreconciled count | `/finance/reports/*`, `/finance/bank-accounts` |
+| **Chart of accounts** | Tree view, add, rename, deactivate, mark postable | `/finance/accounts`, `/finance/account-mappings` |
+| **Journal list and detail** | Filter by date, source and account. Detail shows lines and links to the source document. Manual journal form with a live balance check | `/finance/journals`, `/finance/journals/:id/reverse` |
+| **Budget editor** | Grid of account × cost centre × period with totals. Submit and approve | `/finance/budgets`, `/finance/budgets/:id/lines` |
+| **Budget vs actual** | Table with variance bars, drill into the ledger | `/finance/budgets/:id/vs-actual` |
+| **Expense form and list** | Receipt upload, live budget remaining, status chips | `/finance/expenses`, `/finance/budget-check` |
+| **Petty cash** | Float balance, voucher list, replenish | `/finance/petty-cash/*` |
+| **Bank reconciliation** | Split view: statement lines left, ledger candidates right. Auto-match button. Match, unmatch, ignore | `/finance/bank-accounts/:id/*`, `/finance/statement-lines/*` |
+| **Period close** | Checklist with pass/warn/fail and links to fix each item. Lock button | `/finance/periods/:id/close-checks`, `/finance/periods/:id/lock` |
+| **Suppliers** | List, create, block, balance and aging | `/procurement/suppliers`, `/finance/reports/payables-aging` |
+| **Requisition form** | Lines with item lookup, estimated cost, budget hint | `/procurement/requisitions`, `/stores/items` |
+| **PO builder** | Create from a requisition, edit lines, attach quotes, shows required approver | `/procurement/purchase-orders` |
+| **Receiving screen** | Pick PO, enter received and rejected quantities per line, choose store | `/procurement/receipts` |
+| **Supplier invoice match** | Invoice lines side by side with PO and receipt quantities, mismatch badges, override with reason | `/procurement/supplier-invoices` |
+| **Payments** | Approve and release queue, two-person status | `/procurement/supplier-payments` |
+| **Storekeeper screen** | Fast issue, sell to student (student search), receive, low stock list | `/stores/issues`, `/stores/sales`, `/stores/balances` |
+| **Items and categories** | CRUD, import CSV, reorder levels, selling price | `/stores/items`, `/stores/categories` |
+| **Stocktake** | Count sheet (system quantity hidden until counted), variances, approve | `/stores/stocktakes` |
+| **Assets** | Register, assign custodian, dispose | `/stores/assets` |
+| **Finance settings** | Mappings, thresholds, negative stock, strict budget, VAT treatment, match tolerance | `/finance/settings`, `/finance/approval-thresholds` |
+
+**UX rules worth building in from the start:**
+- Show **who must approve** and **why it is waiting** on every pending document.
+- Disable actions the user can't perform, and explain why (for example "You created this payment, so someone else must release it").
+- Display money with thousands separators and two decimals, but send and receive plain strings.
+- Every form generates an `Idempotency-Key` once, and reuses it on retry.
+- Never show a "delete" button on posted or approved documents. Show "Cancel" or "Reverse" with a reason field.
+
+---
+
+## 13. Transaction recipes (event → writes → journal)
+
+Each row is one database transaction. If any step fails, **all** of it rolls back. The "Journal" column is the posting rule from section 6.6.
+
+| Event | Tables written | Journal (Dr / Cr) | Who |
+|---|---|---|---|
+| Billing run completes | invoices, items, `billing_runs` | Dr Fees receivable / Cr Fee income (per category) | Bursar, Admin |
+| Fee payment received | payment, allocations | Dr Bank, M-Pesa or Cash / Cr Fees receivable (and Fees received in advance for any excess) | System or Bursar |
+| Expense approved | `expenses.status`, `approval_actions` | none | Approver (≠ submitter) |
+| Expense paid | `expenses`, petty cash rows (if used) | Dr Expense (and VAT input if recoverable) / Cr Bank, Cash or Petty cash | Bursar, `FINANCE` staff |
+| Petty cash replenished | `petty_cash_floats`, `petty_cash_transactions` | Dr Petty cash / Cr Bank | Bursar |
+| Requisition approved | `requisitions.status`, `approval_actions` | none (budget check only) | Budget holder, then finance if over threshold |
+| PO approved | `purchase_orders.status` | none | Approver by threshold |
+| Goods received | `goods_receipts`, lines, `purchase_order_lines.received_qty`, `stock_movements`, `stock_balances` | Dr Inventory / Cr GRNI | Storekeeper |
+| Supplier invoice matched | `supplier_invoices`, lines, `purchase_order_lines.invoiced_qty` | Dr GRNI (± price variance), Dr Expense for service lines, Dr VAT input / Cr Accounts payable | Bursar, `PROCUREMENT` staff |
+| Supplier invoice approved | `supplier_invoices.status` | none | Approver (≠ receiver) |
+| Supplier payment released | `supplier_payments`, `supplier_invoices.paid_amount` | Dr Accounts payable / Cr Bank (and Withholding tax payable) | Releaser (≠ creator, ≠ approver) |
+| Stock issued | `stock_issues`, lines, `stock_movements`, `stock_balances` | Dr Expense (cost centre) / Cr Inventory | Storekeeper |
+| Stock sold to a student | `stock_sales`, lines, `stock_movements`, Fees invoice line | Dr Fees receivable, Cr Sales income, Dr COGS, Cr Inventory | Storekeeper |
+| Stock transferred | two `stock_movements`, two `stock_balances` | none | Storekeeper |
+| Stocktake posted | `stocktakes`, lines, `stock_movements` | Dr Inventory losses / Cr Inventory (or reverse for a gain) | Approver ≠ counter |
+| Write-off | `stock_movements` | Dr Inventory losses / Cr Inventory | Approver |
+| Bank statement matched | `bank_statement_lines` | none | Bursar |
+| Period locked | `fiscal_periods`, `approval_actions` | none | Bursar, Admin |
+| Journal reversed | original `status`, reversal entry | Mirror of the original | Bursar, Admin |
+
+---
+
+## 14. Testing plan
+
+Finance code earns trust through tests. Use a real PostgreSQL test database (Docker, or PGlite where the SQL features you use are supported) and reset it between suites with `TRUNCATE ... CASCADE`. Do not mock the database for these tests, since the constraints and triggers are part of what you're testing.
+
+### 14.1 Must-have test cases
+
+**Posting service**
+- Rejects an unbalanced entry (`UNBALANCED_ENTRY`).
+- Rejects fewer than two non-zero lines, negative amounts, and lines with both sides.
+- Rejects a locked period (`PERIOD_LOCKED`) and a date with no period (`NO_PERIOD`).
+- Rejects a header (non-postable) or inactive account, and an account from another school.
+- Is idempotent: the same `idempotencyKey` returns the same entry and writes nothing new.
+- Reversal produces a mirror entry, marks the original `REVERSED`, and the trial balance is unchanged.
+- A reversal cannot be reversed. A second reversal attempt fails.
+- Concurrent posts from two requests get distinct, gapless entry numbers.
+
+**Database guards**
+- Direct `UPDATE` or `DELETE` of a journal line fails.
+- Direct `DELETE` of a journal entry fails, and changing its amount-related fields fails.
+- Direct `UPDATE`/`DELETE` of a stock movement fails.
+- An unbalanced insert made with raw SQL fails at commit.
+
+**Stock**
+- Weighted average: receive 10 @ 100, then 10 @ 120 → average 110. Issue 5 → cost 110 each, average unchanged.
+- Issue beyond on-hand fails with `INSUFFICIENT_STOCK` (and succeeds when `allowNegativeStock` is on).
+- Two concurrent issues of the last unit: exactly one succeeds.
+- Transfer moves quantity at the same unit cost and creates no journal.
+- Stocktake variance posts the right loss or gain.
+- Ledger inventory balance equals stock valuation after a mixed sequence of operations (this is the control check, run it as a property-style test).
+
+**Procurement**
+- Over-receipt is rejected. Partial receipts keep the PO `PARTIALLY_RECEIVED`, the last one makes it `RECEIVED`.
+- Rejected quantity does not enter stock.
+- Three-way match: passes within tolerance, fails on quantity above received, price variance above tolerance, tax difference, and subtotal mismatch.
+- Posting at match: price variance goes to the PPV account with the correct sign, and the entry balances with VAT recoverable on and off.
+- Duplicate supplier invoice number is blocked. A blocked supplier can't get a PO or invoice.
+- Payment above the outstanding balance fails. Partial payments move the invoice to `PARTIALLY_PAID` then `PAID`.
+- Withholding tax splits the credit between bank and WHT payable.
+
+**Approvals and segregation of duties**
+- Creator can't approve their own requisition, PO, expense or payment.
+- The same person can't both approve and release a payment.
+- The goods receiver can't approve the matching supplier invoice.
+- Amount above the threshold requires the higher role, and below it the lower role suffices.
+- Invalid status transitions are rejected for every document type.
+
+**Budgets and reports**
+- Budget check returns the right remaining amount, and respects `strictBudget`.
+- Reversed entries don't distort budget vs actual.
+- Trial balance debits equal credits after a full procure-to-pay cycle. Balance sheet balances.
+- Payables aging buckets are correct on boundary days (due today, 1, 30, 31 days late).
+
+**Tenant isolation (critical)**
+- For every list and get endpoint, a user of school A gets `404` or an empty list for school B's IDs.
+- A posted line can't reference another school's account or cost centre.
+
+**Fees integration**
+- A billing run creates invoices and the journal in one transaction, and a locked period fails the whole run with no invoices created.
+- A store-sale invoice line is not double-posted.
+- Receivable ledger balance equals the Fees module's outstanding total.
+
+### 14.2 Sample test
+
+```ts
+// src/modules/finance/posting/posting.service.test.ts (Vitest)
+import { describe, it, expect, beforeEach } from 'vitest';
+
+describe('postJournal', () => {
+  let ctx: TestSchool;                              // helper: creates school, open period, accounts, user
+  beforeEach(async () => { ctx = await createTestSchool(); });
+
+  it('rejects unbalanced entries', async () => {
+    await expect(db.transaction(tx => postJournal(tx, {
+      schoolId: ctx.schoolId, date: ctx.today, sourceType: 'MANUAL', description: 'bad', userId: ctx.userId,
+      lines: [{ accountId: ctx.bank, debit: '100.00' }, { accountId: ctx.income, credit: '90.00' }],
+    }))).rejects.toMatchObject({ code: 'UNBALANCED_ENTRY' });
+  });
+
+  it('is idempotent on idempotencyKey', async () => {
+    const input = {
+      schoolId: ctx.schoolId, date: ctx.today, sourceType: 'MANUAL' as const, description: 'once', userId: ctx.userId,
+      idempotencyKey: 'k1',
+      lines: [{ accountId: ctx.bank, debit: '100.00' }, { accountId: ctx.income, credit: '100.00' }],
+    };
+    const a = await db.transaction(tx => postJournal(tx, input));
+    const b = await db.transaction(tx => postJournal(tx, input));
+    expect(b.id).toBe(a.id);
+    expect(await countJournalEntries(ctx.schoolId)).toBe(1);
+  });
+
+  it('cannot post into a locked period', async () => {
+    await lockPeriod(ctx.periodId);
+    await expect(db.transaction(tx => postJournal(tx, validInput(ctx)))).rejects.toMatchObject({ code: 'PERIOD_LOCKED' });
+  });
+
+  it('database blocks updates to journal lines', async () => {
+    const e = await db.transaction(tx => postJournal(tx, validInput(ctx)));
+    await expect(db.execute(sql`UPDATE journal_lines SET debit = 1 WHERE entry_id = ${e.id}`)).rejects.toThrow(/immutable/);
+  });
+});
+```
+
+### 14.3 Tooling
+
+- **Unit tests:** pure functions (`matchInvoice`, money helpers, threshold lookup, transitions).
+- **Integration tests:** services against a real database, in transactions that are rolled back or truncated.
+- **API tests:** `supertest` against the Express app for permissions, validation, error shapes and tenant isolation.
+- **CI:** run all of the above on every pull request, and fail the build if the trial balance sanity test fails.
+
+---
+
+## 15. Phased delivery plan with acceptance criteria
+
+Sizes: **S** ≈ a few days, **M** ≈ 1 to 2 weeks, **L** ≈ 2 to 3 weeks, for one developer. They are rough and depend on how much already exists. Each phase ends with something usable and tested, and the earlier phases are prerequisites for the later ones.
+
+| # | Phase | Size | Depends on |
+|---|---|---|---|
+| 0 | Alignment, conventions and tooling | S | none |
+| 1 | Ledger foundation | L | 0 |
+| 2 | Fees to ledger | M | 1 |
+| 3 | Expenses and petty cash | M | 1 |
+| 4 | Budgets and finance reports | M | 1, 3 |
+| 5 | Stores foundation | M | 1 |
+| 6 | Procurement (requisition → PO → receipt) | L | 1, 4, 5 |
+| 7 | Supplier invoices and payments | M | 6 |
+| 8 | Issues, student sales, stocktake | M | 5, 2 |
+| 9 | Reconciliation and period close | M | 2, 3, 7, 8 |
+| 10 | Assets, polish and hardening | S | all |
+
+### Phase 0: Alignment (S)
+
+**Tasks:** complete the section 0 checklist. Add `decimal.js`, set up the test database and CI. Add `FINANCE`, `PROCUREMENT`, `STORES` module keys. Create the folder structure, `BusinessError`, the audit adapter and `Idempotency-Key` middleware. Write the API contract (OpenAPI or shared Zod types) from sections 8 and 12 so the frontend can mock it.
+**Done when:** CI runs a trivial integration test against a real database, and the contract is committed.
+
+### Phase 1: Ledger foundation (L)
+
+**Tasks:** schema for fiscal years, periods, accounts, cost centres, journals, mappings, settings, sequences. Apply guards (section 5). Seed defaults and the enable-module flow. Numbering, period service, posting service, reversal. Chart of accounts, cost centre, period and manual journal endpoints. Trial balance report.
+**Done when:** all posting-service and guard tests (section 14.1) pass. A manual journal can be posted, viewed, reversed and shown on the trial balance. Posting into a locked period fails.
+
+### Phase 2: Fees to ledger (M)
+
+**Tasks:** add `incomeAccountId` to fee categories. Hook billing runs and payments into `postJournal` inside the Fees transactions. Reversal on payment reversal and billing rollback. Flag store-sale lines to prevent double posting. Opening balances import.
+**Done when:** a billing run and an M-Pesa payment each produce the right journal, and a failed posting rolls back the run. Fees receivable in the ledger equals the Fees module's outstanding total on test data.
+
+### Phase 3: Expenses and petty cash (M)
+
+**Tasks:** bank accounts, expenses (draft → submit → approve → pay), approval thresholds and segregation of duties, petty cash floats and replenishment, receipt upload, approvals inbox (expenses first).
+**Done when:** an expense can go through the full flow with the right journal. Self-approval is blocked. Petty cash balance and ledger agree.
+
+### Phase 4: Budgets and reports (M)
+
+**Tasks:** budgets and lines, submit/approve/lock, budget check, budget vs actual, income and expenditure, balance sheet, cash book, budget alerts job.
+**Done when:** budget vs actual matches the ledger on test data. Expense approval shows the remaining budget and warns or blocks per `strictBudget`. The balance sheet balances.
+
+### Phase 5: Stores foundation (M)
+
+**Tasks:** stores, categories, items (CSV import), stock balances and movements, the `applyMovement` service, transfers, adjustments and write-offs, valuation and low-stock reports, low-stock job.
+**Done when:** the weighted-average, negative-stock and concurrency tests pass. Inventory valuation equals ledger inventory after adjustments.
+
+### Phase 6: Procurement (L)
+
+**Tasks:** suppliers, requisitions, purchase orders (from requisition, approval by threshold), goods receipts with stock and GRNI posting, PO status handling, receiving screen API.
+**Done when:** a requisition becomes a PO, goods are received in two partial deliveries, stock and the GRNI balance are correct, and over-receipt is blocked.
+
+### Phase 7: Supplier invoices and payments (M)
+
+**Tasks:** invoice capture, `matchInvoice`, posting at match, override with reason, approval, payment create/approve/release with SoD, withholding tax, payables aging.
+**Done when:** the full procure-to-pay test passes: PO → receipt → invoice → match → approve → pay, GRNI and Accounts payable return to zero, and the trial balance balances at every step.
+
+### Phase 8: Issues, student sales, stocktake (M)
+
+**Tasks:** stock issues with approval and cost-centre posting, sales to students that create the Fees invoice line (and skip double posting), stocktake count/variance/post, usage-by-department report.
+**Done when:** issuing and selling produce the right journals, the receivable is not double counted, and a stocktake variance posts the right loss.
+
+### Phase 9: Reconciliation and period close (M)
+
+**Tasks:** statement CSV import, auto-match, manual match/unmatch/ignore, suspense handling, close checks (including the three control accounts), period lock and reopen with reason.
+**Done when:** M-Pesa and bank lines reconcile on test data, each control check fails when you deliberately break it, and a locked period rejects every kind of posting.
+
+### Phase 10: Assets, polish and hardening (S)
+
+**Tasks:** asset register (tag, custodian, dispose), exit-clearance hooks (unreturned assets and issued items), permission review against the matrix, tenant-isolation sweep, performance check on the reports, error-message review, documentation (README and AGENTS.md updates).
+**Done when:** the whole section 14 suite is green, a tenant-isolation test exists for every endpoint, and the accountant review has been done.
+
+### Definition of done (every phase)
+
+- Migrations or `push` applied, guards script re-run
+- Unit and integration tests written and passing, including negative cases
+- Permission checks and tenant scoping on every new endpoint
+- Audit calls on every state change and posting
+- Idempotency on every money or stock mutation
+- API contract and frontend mocks updated
+- No `TODO` left in posting, approval or stock code
+
+---
+
+## 16. Rollout, migration and go-live checklist
+
+### 16.1 Environments and data
+
+- **Development:** `drizzle-kit push`, then `npm run db:guards`, then seed. `db:reset` = truncate all, push, guards, seed a demo school with realistic data (a term of fees, suppliers, items, a few POs in different states).
+- **Staging and production:** `drizzle-kit generate` + `migrate`. Commit the migration files. Run `db:guards` after every migration (it is idempotent).
+- **Backups:** the ledger is the most valuable data in the system. Take daily database backups, test a restore, and keep point-in-time recovery on if the host supports it.
+
+### 16.2 Feature flags
+
+Finance, Procurement and Stores are separate toggles per school. Finance is required for the other two. Enabling runs the seed (section 5.3). Disabling must not delete data. It only hides the module.
+
+### 16.3 Go-live checklist (per school)
+
+1. Accountant has reviewed the chart of accounts, account mappings, approval thresholds and tax settings.
+2. Go-live date chosen at the start of a period, with all earlier periods locked or not created.
+3. Opening balances imported and verified: trial balance balances, cash and bank match statements, receivables match the Fees module, inventory matches a physical count, supplier balances match statements.
+4. Bank, M-Pesa and cash accounts created and mapped. M-Pesa receipt codes flow into `reference`.
+5. Users assigned roles and module grants. Approval thresholds configured. At least two people can approve at each level, so work is never blocked.
+6. Staff trained on the approval flow, receiving, and issuing. A one-page guide per role is enough.
+7. Parallel run for one month: finance staff keep their old records, and the two are compared weekly.
+8. First period close done with the checklist before the school relies on the numbers.
+
+### 16.4 Operational monitoring
+
+- Daily trial-balance sanity job alerts on any imbalance.
+- Alert on repeated `MAPPING_MISSING` or `PERIOD_LOCKED` errors (usually a configuration problem, not a bug).
+- Log every approval, posting, reversal, lock and reopen, and review the reopen log monthly.
+
+### 16.5 Data protection
+
+Supplier bank details are encrypted at rest and masked in lists. Staff reimbursements and student purchases are personal data, so limit who can see them. Receipts can contain personal and financial details, so store them privately. Define a retention period for financial records with the school and your lawyer, and note that accounting records usually must be kept for several years.
+
+---
+
+## 17. Appendix
+
+### 17.1 Seed chart of accounts (editable template)
+
+Have an accountant review this before real use. Codes are examples. `map` is the account-mapping key assigned by the seed.
+
+```ts
+// src/db/seeds/chart-template.ts
+type Seed = { code: string; name: string; type: 'ASSET'|'LIABILITY'|'EQUITY'|'INCOME'|'EXPENSE'; parent?: string; postable?: boolean; map?: string };
+
+export const CHART_TEMPLATE: Seed[] = [
+  // ASSETS
+  { code: '1000', name: 'Assets', type: 'ASSET', postable: false },
+  { code: '1100', name: 'Cash and bank', type: 'ASSET', parent: '1000', postable: false },
+  { code: '1110', name: 'Cash on hand', type: 'ASSET', parent: '1100', map: 'CASH_ON_HAND' },
+  { code: '1115', name: 'Petty cash', type: 'ASSET', parent: '1100', map: 'PETTY_CASH' },
+  { code: '1120', name: 'M-Pesa account', type: 'ASSET', parent: '1100', map: 'MPESA_CLEARING' },
+  { code: '1130', name: 'Main bank account', type: 'ASSET', parent: '1100' },
+  { code: '1200', name: 'Fees receivable', type: 'ASSET', parent: '1000', map: 'FEES_RECEIVABLE' },
+  { code: '1210', name: 'Staff advances and other receivables', type: 'ASSET', parent: '1000' },
+  { code: '1300', name: 'Inventory', type: 'ASSET', parent: '1000', postable: false },
+  { code: '1310', name: 'Inventory: stationery and supplies', type: 'ASSET', parent: '1300' },
+  { code: '1320', name: 'Inventory: uniforms and items for sale', type: 'ASSET', parent: '1300' },
+  { code: '1330', name: 'Inventory: lab, sports and teaching aids', type: 'ASSET', parent: '1300' },
+  { code: '1340', name: 'Inventory: kitchen and cleaning', type: 'ASSET', parent: '1300' },
+  { code: '1400', name: 'Prepayments', type: 'ASSET', parent: '1000' },
+  { code: '1450', name: 'VAT input', type: 'ASSET', parent: '1000', map: 'VAT_INPUT' },
+  { code: '1500', name: 'Fixed assets', type: 'ASSET', parent: '1000', postable: false },
+  { code: '1510', name: 'Land and buildings', type: 'ASSET', parent: '1500' },
+  { code: '1520', name: 'Furniture and equipment', type: 'ASSET', parent: '1500' },
+  { code: '1530', name: 'Vehicles', type: 'ASSET', parent: '1500' },
+  { code: '1540', name: 'Computers and ICT equipment', type: 'ASSET', parent: '1500' },
+  { code: '1900', name: 'Suspense (unallocated receipts)', type: 'ASSET', parent: '1000', map: 'SUSPENSE' },
+
+  // LIABILITIES
+  { code: '2000', name: 'Liabilities', type: 'LIABILITY', postable: false },
+  { code: '2100', name: 'Accounts payable', type: 'LIABILITY', parent: '2000', map: 'ACCOUNTS_PAYABLE' },
+  { code: '2110', name: 'Goods received not invoiced (GRNI)', type: 'LIABILITY', parent: '2000', map: 'GRNI' },
+  { code: '2200', name: 'Fees received in advance', type: 'LIABILITY', parent: '2000', map: 'FEES_ADVANCE' },
+  { code: '2300', name: 'VAT payable', type: 'LIABILITY', parent: '2000' },
+  { code: '2310', name: 'Withholding tax payable', type: 'LIABILITY', parent: '2000', map: 'WHT_PAYABLE' },
+  { code: '2400', name: 'Accrued expenses', type: 'LIABILITY', parent: '2000' },
+  { code: '2500', name: 'Staff payables (payroll, future)', type: 'LIABILITY', parent: '2000' },
+  { code: '2600', name: 'Deposits held (caution money)', type: 'LIABILITY', parent: '2000' },
+
+  // EQUITY
+  { code: '3000', name: 'Equity', type: 'EQUITY', postable: false },
+  { code: '3100', name: 'Accumulated fund', type: 'EQUITY', parent: '3000' },
+  { code: '3300', name: 'Capital grants and donations reserve', type: 'EQUITY', parent: '3000' },
+
+  // INCOME
+  { code: '4000', name: 'Income', type: 'INCOME', postable: false },
+  { code: '4100', name: 'Tuition fees', type: 'INCOME', parent: '4000', map: 'DEFAULT_FEE_INCOME' },
+  { code: '4110', name: 'Boarding fees', type: 'INCOME', parent: '4000' },
+  { code: '4120', name: 'Transport fees', type: 'INCOME', parent: '4000' },
+  { code: '4130', name: 'Lunch and meals', type: 'INCOME', parent: '4000' },
+  { code: '4140', name: 'Activity, exam and other fees', type: 'INCOME', parent: '4000' },
+  { code: '4150', name: 'Discounts and waivers (contra income)', type: 'INCOME', parent: '4000' },
+  { code: '4200', name: 'Uniform and item sales', type: 'INCOME', parent: '4000', map: 'STOCK_SALES_INCOME' },
+  { code: '4300', name: 'Grants and donations', type: 'INCOME', parent: '4000' },
+  { code: '4900', name: 'Other income', type: 'INCOME', parent: '4000' },
+
+  // EXPENSES
+  { code: '5000', name: 'Expenses', type: 'EXPENSE', postable: false },
+  { code: '5100', name: 'Cost of goods sold (uniforms and items)', type: 'EXPENSE', parent: '5000', map: 'COGS' },
+  { code: '5200', name: 'Teaching materials and stationery', type: 'EXPENSE', parent: '5000' },
+  { code: '5210', name: 'Lab, sports and co-curricular', type: 'EXPENSE', parent: '5000' },
+  { code: '5300', name: 'Catering and food', type: 'EXPENSE', parent: '5000' },
+  { code: '5400', name: 'Utilities (water, power, internet)', type: 'EXPENSE', parent: '5000' },
+  { code: '5410', name: 'Repairs and maintenance', type: 'EXPENSE', parent: '5000' },
+  { code: '5420', name: 'Transport and fuel', type: 'EXPENSE', parent: '5000' },
+  { code: '5500', name: 'Salaries and wages (payroll, future)', type: 'EXPENSE', parent: '5000' },
+  { code: '5600', name: 'Administration', type: 'EXPENSE', parent: '5000' },
+  { code: '5610', name: 'Bank and M-Pesa charges', type: 'EXPENSE', parent: '5000' },
+  { code: '5620', name: 'Professional fees', type: 'EXPENSE', parent: '5000' },
+  { code: '5700', name: 'Insurance', type: 'EXPENSE', parent: '5000' },
+  { code: '5800', name: 'Inventory losses and write-offs', type: 'EXPENSE', parent: '5000', map: 'INVENTORY_LOSS' },
+  { code: '5810', name: 'Purchase price variances', type: 'EXPENSE', parent: '5000', map: 'PURCHASE_PRICE_VARIANCE' },
+  { code: '5900', name: 'Miscellaneous', type: 'EXPENSE', parent: '5000' },
+];
+```
+
+Seed rules: parents are created before children. Header accounts (`postable: false`) can't receive postings. Each default **item category** maps to its inventory and expense accounts (stationery → 1310 / 5200, uniforms → 1320 / 5100, lab and sports → 1330 / 5210, kitchen and cleaning → 1340 / 5300).
+
+### 17.2 Account mapping keys
+
+| Key | Used by | Meaning |
+|---|---|---|
+| `FEES_RECEIVABLE` | Fees posting, stock sales | Control account for amounts owed by parents |
+| `FEES_ADVANCE` | Fee payments | Overpayments and fees paid before invoicing |
+| `DEFAULT_FEE_INCOME` | Fees posting | Fallback when a fee category has no income account |
+| `GRNI` | Goods receipt, invoice match | Goods received not yet invoiced |
+| `ACCOUNTS_PAYABLE` | Invoice match, payments | Control account for suppliers |
+| `VAT_INPUT` | Invoices, expenses | Recoverable VAT (only when `vatRecoverable`) |
+| `WHT_PAYABLE` | Supplier payments | Withholding tax owed to the tax authority |
+| `PURCHASE_PRICE_VARIANCE` | Invoice match | Difference between receipt value and invoice value |
+| `COGS` | Stock sales | Cost of items sold to students |
+| `STOCK_SALES_INCOME` | Stock sales | Income from items sold |
+| `INVENTORY_LOSS` | Stocktake, write-off | Losses (and gains as credits) |
+| `PETTY_CASH` | Petty cash | Float account |
+| `CASH_ON_HAND` | Bank accounts of type CASH | Default cash account |
+| `MPESA_CLEARING` | Bank accounts of type MPESA | Default M-Pesa account |
+| `SUSPENSE` | Reconciliation | Unidentified receipts awaiting allocation |
+
+### 17.3 Default approval thresholds (editable per school)
+
+| Document | From amount (KES) | Required role |
+|---|---|---|
+| Requisition, PO, expense | 0 | BURSAR |
+| Requisition, PO, expense | 50,000 | MANAGER (principal) |
+| Requisition, PO, expense | 250,000 | ADMIN |
+| Supplier payment | 0 | BURSAR |
+| Supplier payment | 100,000 | MANAGER |
+| Supplier payment | 500,000 | ADMIN |
+| Manual journal | 0 | BURSAR |
+| Stock issue | 0 | none (storekeeper) |
+| Stock issue | 20,000 (cost) | BURSAR |
+| Write-off and stocktake variance | 0 | MANAGER |
+
+These numbers are illustrative. Ask each school for its own limits. A BOM level above ADMIN can be added by creating a role rank for it.
+
+### 17.4 Error codes
+
+| Code | Meaning | HTTP |
+|---|---|---|
+| `NOT_FOUND` | Record doesn't exist (or belongs to another school) | 404 |
+| `INVALID_STATE` | Status transition not allowed | 422 |
+| `SOD_VIOLATION` | Same person in two roles that must be separate | 422 |
+| `APPROVAL_THRESHOLD` | Approver's role is below what the amount requires | 422 |
+| `PERIOD_LOCKED` / `NO_PERIOD` | Posting date in a locked period or outside any period | 422 |
+| `UNBALANCED_ENTRY` / `INVALID_ENTRY` | Journal fails validation | 422 |
+| `ACCOUNT_NOT_FOUND` / `ACCOUNT_NOT_POSTABLE` | Bad account on a line | 422 |
+| `MAPPING_MISSING` | A required account mapping isn't configured | 422 |
+| `SUPPLIER_BLOCKED` | Supplier is blocked | 422 |
+| `DUPLICATE_INVOICE` | Supplier invoice number already captured | 409 |
+| `OVER_RECEIPT` | Received more than ordered | 422 |
+| `OVERPAYMENT` | Payment exceeds the outstanding invoice balance | 422 |
+| `TOTAL_MISMATCH` | Invoice header total doesn't match its lines | 422 |
+| `INSUFFICIENT_STOCK` | Issue would make stock negative | 422 |
+| `INVALID_QUANTITY` | Zero, negative or inconsistent quantity | 422 |
+| `RECEIPT_REQUIRED` | Expense above the receipt threshold has no receipt | 422 |
+| `INSUFFICIENT_PETTY_CASH` | Float balance too low | 422 |
+| `BUDGET_EXCEEDED` | Over budget while `strictBudget` is on | 422 |
+
+### 17.5 Glossary
+
+- **Control account:** a ledger account (receivables, payables, inventory) whose balance must equal the total of its sub-ledger (student balances, supplier invoices, stock valuation).
+- **GRNI:** goods received not invoiced. A temporary liability between receiving goods and receiving the supplier's invoice.
+- **PPV:** purchase price variance. The difference between what was booked at receipt and what the supplier invoiced.
+- **Imprest:** a fixed petty-cash float that is topped up to the same amount.
+- **Three-way match:** checking that the purchase order, the goods receipt and the supplier invoice agree before paying.
+- **Weighted average cost:** stock is valued at the running average cost of all units on hand.
+- **Idempotency key:** a client-generated ID that makes a repeated request safe, because the server recognises it has already processed it.

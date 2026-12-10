@@ -314,7 +314,7 @@ const dashboardConfig: Record<SystemUserRole, RoleDashboardConfig> = {
     label: 'Teacher dashboard',
     title: 'Teaching and learning overview',
     subtitle:
-      'See your class capacity, learner records, co-curricular clubs, and term timeline in one view.',
+      'Access your Teacher Portal, borrow library books, and review class or library reports from one place.',
     badge: 'Teacher',
     metrics: [
       { label: 'Classrooms', value: '0', detail: 'Active rooms' },
@@ -324,39 +324,57 @@ const dashboardConfig: Record<SystemUserRole, RoleDashboardConfig> = {
     ],
     quickActions: [
       {
-        label: 'Co-curricular activities',
-        to: '/activities',
-        description: 'Manage your clubs, attendance & events',
-        module: 'cocurricular',
+        label: 'Open Teacher Portal',
+        to: '/teacher',
+        description: 'View today’s lessons, rosters, and daily attendance',
       },
       {
-        label: 'Student records',
-        to: '/students',
-        description: 'View your learner records',
-        module: 'students',
+        label: 'Grading & assessments',
+        to: '/teacher/gradebook',
+        description: 'Enter CAT, exam, and practical marks against grade boundaries',
       },
       {
-        label: 'Classrooms',
-        to: '/classrooms',
-        description: 'Review assigned classes and capacities',
-        module: 'classrooms',
+        label: 'Class assignments',
+        to: '/teacher/assignments',
+        description: 'Publish homework tasks and review learner submissions',
       },
       {
-        label: 'Academic calendar',
-        to: '/calendar',
-        description: 'Check term dates and schedules',
-        module: 'calendar',
+        label: 'Weekly timetable',
+        to: '/teacher/timetable',
+        description: 'Inspect your full weekly teaching schedule and venues',
+      },
+      {
+        label: 'Notices & pastoral log',
+        to: '/teacher/notices',
+        description: 'Publish class notices and record student pastoral remarks',
+      },
+      {
+        label: 'Class & academic reports',
+        to: '/teacher/reports',
+        description: 'Review class attendance rates, exam scores, and pastoral logs',
+      },
+      {
+        label: 'Borrow a library book',
+        to: '/library',
+        description: 'Browse available catalog titles and borrow books',
+        module: 'library',
+      },
+      {
+        label: 'Library reports',
+        to: '/library/reports',
+        description: 'View collection holdings, popular titles, and overdue summaries',
+        module: 'library',
       },
     ],
     focus: [
-      'Prepare upcoming lessons, club sessions, and term assessments.',
-      'Review learner placements and co-curricular attendance.',
-      'Verify student support notes and term schedule milestones.',
+      'Prepare upcoming lessons, attendance registers, and term assessments.',
+      'Publish timely class notices and log pastoral commendations or remarks.',
+      'Review class performance and library resource availability for your streams.',
     ],
     schedule: [
       'Lesson and roster review at 07:30',
-      'Classroom and assessment check at 11:00',
-      'Co-curricular session follow-up at 15:30',
+      'Classroom attendance and assessment check at 11:00',
+      'Reports review and notices follow-up at 15:30',
     ],
   },
   STAFF: {
@@ -472,7 +490,12 @@ const dashboardConfig: Record<SystemUserRole, RoleDashboardConfig> = {
       {
         label: 'My children',
         to: '/profile/children',
-        description: 'View linked learner profiles and enrollments',
+        description: 'View live attendance, grades, homework, and profiles',
+      },
+      {
+        label: 'Notices & gate passes',
+        to: '/profile/notices',
+        description: 'Read class announcements and gate pickup logs',
       },
       {
         label: 'My wallet',
@@ -483,11 +506,6 @@ const dashboardConfig: Record<SystemUserRole, RoleDashboardConfig> = {
         label: 'Settle invoices',
         to: '/wallet/settle',
         description: 'Pay school fee invoices from your wallet',
-      },
-      {
-        label: 'My profile',
-        to: '/profile',
-        description: 'Update your guardian contact details',
       },
     ],
     focus: [
@@ -515,28 +533,29 @@ const dashboardConfig: Record<SystemUserRole, RoleDashboardConfig> = {
     ],
     quickActions: [
       {
-        label: 'Co-curricular activities',
-        to: '/activities',
-        description: 'View your clubs, teams & achievements',
-        module: 'cocurricular',
+        label: 'Open Student Portal',
+        to: '/student',
+        description: 'View today’s schedule, averages, and notices',
       },
       {
-        label: 'Academic calendar',
-        to: '/calendar',
-        description: 'Check term dates and milestones',
-        module: 'calendar',
+        label: 'My timetable',
+        to: '/student/timetable',
+        description: 'Inspect weekly periods, teachers, and rooms',
       },
       {
-        label: 'Student records',
-        to: '/students',
-        description: 'See learner details',
-        module: 'students',
+        label: 'Grades & attendance',
+        to: '/student/academics',
+        description: 'Check assessment scores and attendance record',
       },
       {
-        label: 'School profile',
-        to: '/school-profile',
-        description: 'View school information',
-        module: 'organization',
+        label: 'Assignments',
+        to: '/student/assignments',
+        description: 'View homework instructions and submit work',
+      },
+      {
+        label: 'Campus life',
+        to: '/student/campus',
+        description: 'Library loans, clubs, boarding, and bus route',
       },
     ],
     focus: [
@@ -644,6 +663,7 @@ export function resolveSystemUserRole({
   assignedRoleNames,
   permissions,
   hasGuardian,
+  hasStudent,
   currentBranchId,
 }: {
   explicitRole?: SystemUserRole;
@@ -654,6 +674,7 @@ export function resolveSystemUserRole({
   assignedRoleNames: string[];
   permissions: ModuleKey[];
   hasGuardian: boolean;
+  hasStudent?: boolean;
   currentBranchId: string;
 }): SystemUserRole {
   if (explicitRole) return explicitRole;
@@ -668,6 +689,7 @@ export function resolveSystemUserRole({
 
   if (isPlatformAdmin) return 'SUPER_ADMIN';
 
+  if (permissions.length === 0 && hasStudent) return 'STUDENT';
   if (permissions.length === 0 && hasGuardian) return 'PARENT';
 
   for (const roleName of assignedRoleNames) {
@@ -715,6 +737,7 @@ export function SystemUserDashboardPage({
     roles,
     assignments,
     guardian,
+    student,
     currentBranchId,
     scopedBranches,
     permissions,
@@ -742,6 +765,7 @@ export function SystemUserDashboardPage({
     assignedRoleNames,
     permissions,
     hasGuardian: Boolean(guardian),
+    hasStudent: Boolean(student),
     currentBranchId,
   });
 
@@ -1343,25 +1367,44 @@ export function SystemUserDashboardPage({
                   No co-curricular activities registered in this scope yet.
                 </p>
               ) : (
-                scopedActivities.slice(0, 4).map((activity) => (
-                  <Link
-                    key={activity.id}
-                    to={can('cocurricular') ? `/activities/${activity.id}/members` : '/activities'}
-                    className="flex items-center justify-between gap-3 rounded-xl border border-border/60 bg-soft px-3.5 py-2.5 transition-colors hover:border-forest/40"
-                  >
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-medium text-deep">{activity.name}</p>
-                      <p className="truncate text-xs text-muted-foreground">
-                        {activity.type}
-                        {activity.max_members ? ` · Max ${activity.max_members} members` : ''}
-                      </p>
+                scopedActivities.slice(0, 4).map((activity) =>
+                  can('cocurricular') ? (
+                    <Link
+                      key={activity.id}
+                      to={`/activities/${activity.id}/members`}
+                      className="flex items-center justify-between gap-3 rounded-xl border border-border/60 bg-soft px-3.5 py-2.5 transition-colors hover:border-forest/40"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-medium text-deep">{activity.name}</p>
+                        <p className="truncate text-xs text-muted-foreground">
+                          {activity.type}
+                          {activity.max_members ? ` · Max ${activity.max_members} members` : ''}
+                        </p>
+                      </div>
+                      <StatusBadge
+                        label={activity.status === 'ACTIVE' ? 'Active' : 'Inactive'}
+                        tone={activity.status === 'ACTIVE' ? 'positive' : 'neutral'}
+                      />
+                    </Link>
+                  ) : (
+                    <div
+                      key={activity.id}
+                      className="flex items-center justify-between gap-3 rounded-xl border border-border/60 bg-soft px-3.5 py-2.5"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-medium text-deep">{activity.name}</p>
+                        <p className="truncate text-xs text-muted-foreground">
+                          {activity.type}
+                          {activity.max_members ? ` · Max ${activity.max_members} members` : ''}
+                        </p>
+                      </div>
+                      <StatusBadge
+                        label={activity.status === 'ACTIVE' ? 'Active' : 'Inactive'}
+                        tone={activity.status === 'ACTIVE' ? 'positive' : 'neutral'}
+                      />
                     </div>
-                    <StatusBadge
-                      label={activity.status === 'ACTIVE' ? 'Active' : 'Inactive'}
-                      tone={activity.status === 'ACTIVE' ? 'positive' : 'neutral'}
-                    />
-                  </Link>
-                ))
+                  )
+                )
               )}
             </CardContent>
           </Card>

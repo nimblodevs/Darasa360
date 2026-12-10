@@ -13,10 +13,18 @@ export interface ExportColumn<T> {
 
 const encoder = new TextEncoder();
 
+const FORMULA_PREFIX_RE = /^[\t\r\n ]*[=+\-@]/;
+
+export function sanitizeSpreadsheetCell(value: string): string {
+  if (!value) return '';
+  return FORMULA_PREFIX_RE.test(value) ? `'${value}` : value;
+}
+
 function cellText<T>(column: ExportColumn<T>, row: T): string {
   const raw = column.value(row);
   if (raw === null || raw === undefined) return '';
-  return String(raw);
+  if (typeof raw === 'number' && Number.isFinite(raw)) return String(raw);
+  return sanitizeSpreadsheetCell(String(raw));
 }
 
 function escapeCsv(value: string): string {
@@ -25,7 +33,9 @@ function escapeCsv(value: string): string {
 }
 
 export function buildCsv<T>(columns: ExportColumn<T>[], rows: T[]): string {
-  const lines: string[] = [columns.map((column) => escapeCsv(column.header)).join(',')];
+  const lines: string[] = [
+    columns.map((column) => escapeCsv(sanitizeSpreadsheetCell(column.header))).join(','),
+  ];
   for (const row of rows) {
     lines.push(columns.map((column) => escapeCsv(cellText(column, row))).join(','));
   }
@@ -204,7 +214,7 @@ function buildSheetXml<T>(columns: ExportColumn<T>[], rows: T[]): string {
   const headerCells = columns
     .map(
       (column, index) =>
-        `<c r="${columnLetter(index)}1" s="1" t="inlineStr"><is><t>${escapeXml(column.header)}</t></is></c>`
+        `<c r="${columnLetter(index)}1" s="1" t="inlineStr"><is><t>${escapeXml(sanitizeSpreadsheetCell(column.header))}</t></is></c>`
     )
     .join('');
 
@@ -219,7 +229,7 @@ function buildSheetXml<T>(columns: ExportColumn<T>[], rows: T[]): string {
           if (typeof raw === 'number' && Number.isFinite(raw)) {
             return `<c r="${reference}"><v>${raw}</v></c>`;
           }
-          return `<c r="${reference}" t="inlineStr"><is><t>${escapeXml(String(raw))}</t></is></c>`;
+          return `<c r="${reference}" t="inlineStr"><is><t>${escapeXml(sanitizeSpreadsheetCell(String(raw)))}</t></is></c>`;
         })
         .join('');
       return `<row r="${rowNumber}">${cells}</row>`;
@@ -320,4 +330,194 @@ export function downloadXlsx<T>(
     }),
     filename
   );
+}
+
+/* ---------- Spreadsheet Import Parsing (CSV / TSV / XLSX) ---------- */
+
+export function parseDelimitedText(text: string): string[][] {
+  const cleaned = text.replace(/^\uFEFF/, '');
+  const firstLine = cleaned.split(/\r?\n/)[0] ?? '';
+  const tabCount = (firstLine.match(/\t/g) ?? []).length;
+  const commaCount = (firstLine.match(/,/g) ?? []).length;
+  const delimiter = tabCount > commaCount ? '\t' : ',';
+
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cell = '';
+  let inQuotes = false;
+
+  for (let i = 0; i < cleaned.length; i += 1) {
+    const ch = cleaned[i];
+    if (inQuotes) {
+      if (ch === '"') {
+        if (cleaned[i + 1] === '"') {
+          cell += '"';
+          i += 1;
+        } else {
+          inQuotes = false;
+        }
+      } else {
+        cell += ch;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === delimiter) {
+      row.push(cell.trim());
+      cell = '';
+    } else if (ch === '\r') {
+      if (cleaned[i + 1] === '\n') i += 1;
+      row.push(cell.trim());
+      if (row.some((c) => c.length > 0)) rows.push(row);
+      row = [];
+      cell = '';
+    } else if (ch === '\n') {
+      row.push(cell.trim());
+      if (row.some((c) => c.length > 0)) rows.push(row);
+      row = [];
+      cell = '';
+    } else {
+      cell += ch;
+    }
+  }
+  row.push(cell.trim());
+  if (row.some((c) => c.length > 0)) rows.push(row);
+  return rows;
+}
+
+async function inflateRawBytes(bytes: Uint8Array): Promise<Uint8Array> {
+  if (typeof DecompressionStream === 'undefined') {
+    throw new Error('Compressed XLSX files require a modern browser with DecompressionStream support.');
+  }
+  const stream = new Blob([new Uint8Array(bytes)]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+  const buffer = await new Response(stream).arrayBuffer();
+  return new Uint8Array(buffer);
+}
+
+async function readZipEntries(buffer: ArrayBuffer): Promise<Map<string, string>> {
+  const bytes = new Uint8Array(buffer);
+  const view = new DataView(buffer);
+  const decoder = new TextDecoder('utf-8');
+  const files = new Map<string, string>();
+  let offset = 0;
+
+  while (offset + 30 <= bytes.length) {
+    const signature = view.getUint32(offset, true);
+    if (signature !== 0x04034b50) break;
+    const flags = view.getUint16(offset + 6, true);
+    const method = view.getUint16(offset + 8, true);
+    const compressedSize = view.getUint32(offset + 18, true);
+    const nameLen = view.getUint16(offset + 26, true);
+    const extraLen = view.getUint16(offset + 28, true);
+    const name = decoder.decode(bytes.subarray(offset + 30, offset + 30 + nameLen));
+    const dataStart = offset + 30 + nameLen + extraLen;
+
+    // Handle data descriptor (flag bit 3) if compressedSize is 0 by finding next local header
+    let payloadEnd = dataStart + compressedSize;
+    if ((flags & 0x08) !== 0 && compressedSize === 0) {
+      let scan = dataStart;
+      while (scan + 4 <= bytes.length) {
+        if (view.getUint32(scan, true) === 0x04034b50 || view.getUint32(scan, true) === 0x02014b50) {
+          break;
+        }
+        scan += 1;
+      }
+      payloadEnd = scan;
+    }
+
+    const rawData = bytes.subarray(dataStart, payloadEnd);
+    if (name.endsWith('.xml')) {
+      let textBytes: Uint8Array | null = null;
+      if (method === 0) {
+        textBytes = rawData;
+      } else if (method === 8) {
+        textBytes = await inflateRawBytes(rawData);
+      }
+      if (textBytes) {
+        files.set(name, decoder.decode(textBytes));
+      }
+    }
+
+    offset = payloadEnd;
+    if (offset + 16 <= bytes.length && view.getUint32(offset, true) === 0x08074b50) {
+      offset += 16;
+    }
+  }
+  return files;
+}
+
+function colRefToIndex(ref: string): number {
+  const letters = ref.replace(/[^A-Za-z]/g, '').toUpperCase();
+  let col = 0;
+  for (let i = 0; i < letters.length; i += 1) {
+    col = col * 26 + (letters.charCodeAt(i) - 64);
+  }
+  return Math.max(0, col - 1);
+}
+
+function parseXlsxXmlGrid(entries: Map<string, string>): string[][] {
+  const sheetXml =
+    entries.get('xl/worksheets/sheet1.xml') ??
+    Array.from(entries.entries()).find(([k]) => /^xl\/worksheets\/sheet\d+\.xml$/i.test(k))?.[1];
+  if (!sheetXml) {
+    throw new Error('Could not find worksheet XML inside XLSX file.');
+  }
+  const parser = new DOMParser();
+  const sharedStrings: string[] = [];
+  const ssXml = entries.get('xl/sharedStrings.xml');
+  if (ssXml) {
+    const ssDoc = parser.parseFromString(ssXml, 'application/xml');
+    const items = Array.from(ssDoc.getElementsByTagName('si'));
+    for (const si of items) {
+      const texts = Array.from(si.getElementsByTagName('t')).map((t) => t.textContent ?? '');
+      sharedStrings.push(texts.join(''));
+    }
+  }
+
+  const sheetDoc = parser.parseFromString(sheetXml, 'application/xml');
+  const rowNodes = Array.from(sheetDoc.getElementsByTagName('row'));
+  const grid: string[][] = [];
+
+  for (const rowNode of rowNodes) {
+    const rowValues: string[] = [];
+    const cellNodes = Array.from(rowNode.getElementsByTagName('c'));
+    for (const cellNode of cellNodes) {
+      const ref = cellNode.getAttribute('r') ?? '';
+      const colIdx = ref ? colRefToIndex(ref) : rowValues.length;
+      const cellType = cellNode.getAttribute('t') ?? '';
+      let value: string;
+      if (cellType === 'inlineStr') {
+        value = Array.from(cellNode.getElementsByTagName('t'))
+          .map((n) => n.textContent ?? '')
+          .join('');
+      } else {
+        const vNode = cellNode.getElementsByTagName('v')[0];
+        const raw = vNode?.textContent ?? '';
+        if (cellType === 's') {
+          const idx = Number(raw);
+          value = Number.isInteger(idx) ? sharedStrings[idx] ?? '' : '';
+        } else {
+          value = raw;
+        }
+      }
+      while (rowValues.length < colIdx) rowValues.push('');
+      rowValues[colIdx] = value.trim();
+    }
+    if (rowValues.some((v) => v.length > 0)) {
+      grid.push(rowValues);
+    }
+  }
+  return grid;
+}
+
+export async function parseSpreadsheetFile(file: File): Promise<string[][]> {
+  const lower = file.name.toLowerCase();
+  if (lower.endsWith('.xlsx')) {
+    const buffer = await file.arrayBuffer();
+    const entries = await readZipEntries(buffer);
+    return parseXlsxXmlGrid(entries);
+  }
+  const text = await file.text();
+  return parseDelimitedText(text);
 }

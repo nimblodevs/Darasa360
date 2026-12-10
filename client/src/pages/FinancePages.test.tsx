@@ -360,7 +360,7 @@ describe('Finance module pages', () => {
       </MemoryRouter>
     );
 
-    expect(await screen.findByText(/Balanced \(Dr = Cr .*90,000\)/)).toBeInTheDocument();
+    expect(await screen.findByText(/Balanced \(Dr = Cr .*90,000(\.00)?\)/)).toBeInTheDocument();
     expect(screen.getByText('Fees Receivable')).toBeInTheDocument();
     expect(screen.getByText('Fees Income')).toBeInTheDocument();
 

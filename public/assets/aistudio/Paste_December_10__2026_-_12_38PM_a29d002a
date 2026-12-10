@@ -1,0 +1,1806 @@
+# Teacher Portal: Implementation Guide
+
+**Product:** a mobile-first portal where teachers take attendance, enter marks, see their day, plan lessons, message parents and manage their own staff records.
+**Stack assumed:** Express + PostgreSQL + Drizzle + TypeScript + Zod on the backend. React + TypeScript + Vite + TanStack Query as an installable PWA on the frontend. Multi-tenant (`schoolId` on every row).
+**Source:** the *Teacher Portal Design* (principles, navigation, features by area, roadmap). This guide turns it into buildable work: architecture, data model, scoping, API contracts, offline sync, frontend structure, tests and a phased delivery plan.
+
+> Code here is **reference code** to adapt, not paste. Section 0 lists what to align with your codebase first.
+
+---
+
+## Table of contents
+
+0. Align with your codebase first
+1. Scope and principles
+2. Architecture and conventions
+3. Defaults assumed for open decisions
+4. Data model additions (Drizzle)
+5. Teacher scope and access control
+6. Today dashboard service
+7. Attendance for teachers
+8. Assessments and marks
+9. Report remarks (class teacher)
+10. Planning: schemes of work, lesson plans, work covered
+11. Communication
+12. Timetable, cover and swaps
+13. Staff self-service
+14. Offline and sync
+15. Frontend architecture
+16. API index and contracts
+17. Security, privacy and audit
+18. Performance
+19. Testing plan
+20. Phased delivery plan with acceptance criteria
+21. Rollout and pilot
+22. Appendix
+
+---
+
+## 0. Align with your codebase first
+
+The portal is mostly an **experience layer** over modules that already exist or are planned (attendance, timetable, staff, grades, notifications). Check these before writing code:
+
+| # | Check | Why it matters |
+|---|---|---|
+| 1 | **Existing exams, grades or marks tables** | If a grades module already stores assessments and marks, extend it. Don't create a second source of truth. Section 4 shows the shape to aim for. |
+| 2 | **Subject allocations** (timetable: teacher + subject + class/stream + term) | This is the main source of "which classes and subjects are mine". Note the real table and column names. |
+| 3 | **Staff ↔ user link** and role names | The portal resolves `req.user` to a staff record. Confirm how that link works. |
+| 4 | **Role assignments** (class teacher, HOD, patron, boarding duty) | They decide extra tools and extra visibility. |
+| 5 | **Attendance services** (open session, bulk upsert, submit, corrections, lock) | Portal endpoints must call these, not reimplement them. |
+| 6 | **Notification and notices services** | Announcements, parent messages and in-app alerts should reuse them. |
+| 7 | **Auth** (JWT payload, refresh, idle timeout) | Offline sync and shared-device handling depend on it. |
+| 8 | **Curriculum** (CBC, 8-4-4 or both) and **grade boundaries** table | Decides marks entry modes (numeric, rubric) and analysis. |
+| 9 | **Frontend stack** | This guide assumes React + TS + Vite + TanStack Query. Adjust section 15 if different. |
+| 10 | **File storage** for materials | Local disk is for development only. Production needs object storage. |
+
+Naming used below (`subject_allocations`, `staff`, `staff_role_assignments`, `attendance_sessions`, `enrollments`, `students`, `streams`) is illustrative. Replace with your real names.
+
+---
+
+## 1. Scope and principles
+
+**In scope:** Today dashboard, my classes and students, timetable and cover, attendance, assessments and marks, report remarks, schemes of work and lesson plans, announcements and parent messages, leave and profile, role extras (class teacher, HOD, patron, boarding duty), offline support for attendance and marks.
+
+**Out of scope for now:** a full LMS (assignments with submissions), video lessons, parent-teacher meeting booking, appraisal workflows, AI features.
+
+**Principles that drive the design:**
+
+1. **The portal adds no new permission model.** Visibility comes from assignments (subject allocations and role assignments), enforced on the server.
+2. **Task-first.** Endpoints and screens are shaped around "what do I do now", not around database tables.
+3. **No duplicated business logic.** Portal endpoints orchestrate existing services. Marks, attendance and leave rules live in one place each.
+4. **Mutations are idempotent and versioned.** Every write can be retried safely and detects concurrent edits.
+5. **Offline-tolerant where it matters** (attendance and marks), and honest about what is saved where.
+6. **Partial results beat blank screens.** The Today screen loads even if one widget fails.
+7. **Least data.** Teachers see what their role needs, and sensitive records appear as flags, not files.
+
+---
+
+## 2. Architecture and conventions
+
+### 2.1 Layers
+
+```
+React PWA (screens, offline outbox, cache)
+        │  HTTPS, JSON, Idempotency-Key
+        ▼
+/teacher/*  routes  ── teacherContext middleware (resolves staff + scope)
+        │
+Portal services (today, registers, marks, remarks, planning, comms, sync)
+        │  call, never bypass
+        ▼
+Existing module services (attendance, timetable, staff/leave, grades, notices, notifications, boarding, library...)
+        │
+PostgreSQL (Drizzle)
+```
+
+### 2.2 Folder layout
+
+```
+backend/src/modules/teacher-portal/
+  context/        teacher-context.middleware.ts, scope.service.ts
+  today/          today.service.ts, today.routes.ts
+  classes/        classes.service.ts
+  registers/      registers.service.ts
+  assessments/    assessments.service.ts, scores.service.ts, import.service.ts, analysis.service.ts,
+                  change-requests.service.ts, lock.job.ts
+  remarks/        remarks.service.ts
+  planning/       schemes.service.ts, lesson-plans.service.ts, work-covered.service.ts
+  comms/          announcements.service.ts, parent-messages.service.ts
+  timetable/      my-timetable.service.ts, swaps.service.ts
+  me/             profile, leave, payslips adapters
+  sync/           sync.service.ts, sync.routes.ts
+  teacher-portal.routes.ts
+
+frontend/src/
+  app/            router.tsx, providers.tsx, pwa.ts
+  api/            client.ts, endpoints/*.ts, types.ts (shared with backend if possible)
+  offline/        db.ts (Dexie), outbox.ts, sync.ts, cache.ts
+  features/
+    today/ classes/ attendance/ marks/ remarks/ planning/ messages/ timetable/ me/
+  components/     DataGrid/, StatusChip/, OfflineBanner/, ConfirmSheet/, EmptyState/
+  i18n/           en.json, sw.json
+```
+
+### 2.3 Conventions
+
+| Topic | Rule |
+|---|---|
+| **Scope** | Resolved once per request by `teacherContext` and attached as `req.scope`. Services take `scope` as an argument. Never read `schoolId`, `staffId` or class IDs from the request body to decide access. |
+| **Transactions** | Services that write open `db.transaction`, and pass `tx` down. Audit entries join the same transaction. |
+| **Idempotency** | Every mutating endpoint accepts `Idempotency-Key`. Offline operations carry a `clientOpId`. Both are stored and de-duplicated (section 14). |
+| **Concurrency** | Editable rows carry an integer `version`. Updates send `baseVersion`, and a mismatch returns `CONFLICT` with the server value. |
+| **Time** | Store UTC (`timestamptz`) and accounting-style dates as `YYYY-MM-DD`. Compute "today" in `Africa/Nairobi`, not server time. |
+| **Errors** | `{ error: { code, message, details } }` with business codes (appendix). `BusinessError` as in the finance guide. |
+| **Pagination** | Lists accept `page` and `pageSize` and return `{ data, meta }`. Class rosters are small, so they return in full. |
+| **Feature flags** | Per school: `teacherPortal.enabled`, plus sub-flags (`lessonAttendance`, `parentMessaging`, `cbcRubrics`, `offlineSync`). Gate routes and navigation. |
+| **Dev database** | `drizzle-kit push` in development. Switch to `generate` + `migrate` before production. |
+
+---
+
+## 3. Defaults assumed for open decisions
+
+So building isn't blocked, this guide assumes the following. Each is a setting or a single code change.
+
+| Decision | Default assumed | Where it lives |
+|---|---|---|
+| Curriculum | Support both numeric marks and CBC rubric levels, chosen per assessment | `assessments.mode` |
+| Attendance granularity | Daily register always, lesson attendance optional | `teacherPortal.lessonAttendance` flag |
+| Teacher → parent messaging | Templates only, rate-limited, quiet hours 20:00 to 06:00 | `portal_settings.parentMessaging` |
+| Marks lock | Locks at `lockAt`. After that, changes need a request approved by HOD, exams officer or manager | `assessments.lockAt`, change requests |
+| Who may reopen marks | Manager or exams officer, with a reason | permission map |
+| Offline scope | Attendance and marks only (read caches for timetable, classes, rosters) | sync service |
+| Login model | One login, role-based views (teacher now, parent and student later) | auth |
+| Languages | English and Swahili labels from the start | `i18n/` |
+| Student data shown to teachers | Name, photo, admission number, class, flags, attendance and marks summaries, guardian contact. No fees, no medical records | scope rules (section 5) |
+| Lesson plan approval | HOD approves schemes of work. Lesson plans need no approval | planning service |
+
+**Review gate:** have a head teacher or deputy review the marks lock policy, the parent messaging rules and the student data a teacher can see before a pilot.
+
+---
+
+## 4. Data model additions (Drizzle)
+
+Reuse the helpers from your shared schema (`pk()`, `tenant()`, `stamps()`, `day()`, `actor()`). If you built the finance module first, they are the same ones. If a table below already exists in your grades module, extend that table instead.
+
+**Reused as they are (no change):** `subject_allocations` (scope source), `staff`, `staff_role_assignments`, `attendance_sessions` / `attendance_records`, `leave_requests` / `leave_balances`, `substitutions`, notifications and notices tables, `grade_boundaries`.
+
+**New tables:**
+
+| Group | Tables |
+|---|---|
+| Assessments | `assessments`, `assessment_scores`, `assessment_score_history`, `rubric_scales`, `rubric_levels`, `mark_change_requests` |
+| Reports | `report_remarks`, `remark_snippets` |
+| Planning | `schemes_of_work`, `scheme_weeks`, `lesson_plans`, `work_covered` |
+| Communication | `parent_message_log`, `notice_reads` (if missing) |
+| Timetable | `swap_requests` |
+| Offline | `sync_operations` |
+| Settings | `portal_settings` |
+
+### 4.1 Enums
+
+```ts
+// src/db/schema/portal/enums.ts
+import { pgEnum } from 'drizzle-orm/pg-core';
+
+export const assessmentTypeEnum = pgEnum('assessment_type', ['CAT', 'EXAM', 'ASSIGNMENT', 'PRACTICAL', 'PROJECT', 'OTHER']);
+export const assessmentModeEnum = pgEnum('assessment_mode', ['NUMERIC', 'RUBRIC']);
+export const assessmentStatusEnum = pgEnum('assessment_status', ['DRAFT', 'OPEN', 'SUBMITTED', 'LOCKED']);
+export const scoreStatusEnum = pgEnum('score_status', ['SCORED', 'ABSENT', 'EXCUSED', 'NOT_SAT']);
+export const requestStatusEnum = pgEnum('request_status', ['PENDING', 'APPROVED', 'REJECTED', 'CANCELLED']);
+export const remarkAuthorEnum = pgEnum('remark_author', ['CLASS_TEACHER', 'SUBJECT_TEACHER', 'PRINCIPAL']);
+export const remarkStatusEnum = pgEnum('remark_status', ['DRAFT', 'SUBMITTED', 'APPROVED', 'RETURNED']);
+export const planStatusEnum = pgEnum('plan_status', ['DRAFT', 'SUBMITTED', 'APPROVED', 'RETURNED']);
+export const messageStatusEnum = pgEnum('message_status', ['QUEUED', 'SENT', 'FAILED', 'BLOCKED']);
+export const syncStatusEnum = pgEnum('sync_status', ['APPLIED', 'CONFLICT', 'REJECTED']);
+```
+
+### 4.2 Assessments and marks
+
+```ts
+// src/db/schema/portal/assessments.ts
+import { pgTable, text, uuid, integer, numeric, timestamp, uniqueIndex, index, check } from 'drizzle-orm/pg-core';
+import { sql } from 'drizzle-orm';
+import { pk, tenant, stamps, day, actor } from '../_helpers';
+import * as e from './enums';
+
+export const rubricScales = pgTable('rubric_scales', {
+  id: pk(), schoolId: tenant(),
+  name: text('name').notNull(),                    // 'CBC 4-level', 'CBC 8-level'
+  ...stamps(),
+}, (t) => [uniqueIndex('rubric_scale_name_uq').on(t.schoolId, t.name)]);
+
+export const rubricLevels = pgTable('rubric_levels', {
+  id: pk(), schoolId: tenant(),
+  scaleId: uuid('scale_id').notNull().references(() => rubricScales.id),
+  code: text('code').notNull(),                    // 'EE', 'ME', 'AE', 'BE'
+  label: text('label').notNull(),                  // 'Exceeds Expectations'
+  points: integer('points').notNull(),             // 4..1 (or 8..1) for averaging
+  sortOrder: integer('sort_order').notNull(),
+}, (t) => [uniqueIndex('rubric_level_code_uq').on(t.scaleId, t.code)]);
+
+export const assessments = pgTable('assessments', {
+  id: pk(), schoolId: tenant(),
+  termId: uuid('term_id').notNull(),
+  classLevelId: uuid('class_level_id').notNull(),
+  streamId: uuid('stream_id'),                     // null = every stream of the level
+  subjectId: uuid('subject_id').notNull(),
+  teacherId: uuid('teacher_id').notNull(),         // staff.id of the owner
+  name: text('name').notNull(),
+  type: e.assessmentTypeEnum('type').notNull(),
+  mode: e.assessmentModeEnum('mode').notNull().default('NUMERIC'),
+  maxScore: numeric('max_score', { precision: 6, scale: 2 }),            // NUMERIC mode
+  rubricScaleId: uuid('rubric_scale_id').references(() => rubricScales.id), // RUBRIC mode
+  weightPct: numeric('weight_pct', { precision: 5, scale: 2 }).notNull().default('0'),
+  assessmentDate: day('assessment_date'),
+  lockAt: timestamp('lock_at', { withTimezone: true }),
+  status: e.assessmentStatusEnum('status').notNull().default('DRAFT'),
+  submittedAt: timestamp('submitted_at', { withTimezone: true }),
+  lockedAt: timestamp('locked_at', { withTimezone: true }),
+  createdBy: actor('created_by').notNull(),
+  ...stamps(),
+}, (t) => [
+  check('assess_mode_fields', sql`(${t.mode} = 'NUMERIC' AND ${t.maxScore} > 0) OR (${t.mode} = 'RUBRIC' AND ${t.rubricScaleId} IS NOT NULL)`),
+  index('assess_teacher_idx').on(t.schoolId, t.teacherId, t.termId),
+  index('assess_class_idx').on(t.schoolId, t.classLevelId, t.streamId, t.subjectId, t.termId),
+]);
+
+export const assessmentScores = pgTable('assessment_scores', {
+  id: pk(), schoolId: tenant(),
+  assessmentId: uuid('assessment_id').notNull().references(() => assessments.id),
+  studentId: uuid('student_id').notNull(),
+  score: numeric('score', { precision: 6, scale: 2 }),
+  rubricLevelId: uuid('rubric_level_id').references(() => rubricLevels.id),
+  status: e.scoreStatusEnum('status').notNull().default('SCORED'),
+  comment: text('comment'),
+  version: integer('version').notNull().default(1),
+  enteredBy: actor('entered_by').notNull(),
+  ...stamps(),
+}, (t) => [
+  uniqueIndex('score_assess_student_uq').on(t.assessmentId, t.studentId),
+  index('score_student_idx').on(t.schoolId, t.studentId),
+]);
+
+/** Append-only. Every value change, including approved changes after the lock. */
+export const assessmentScoreHistory = pgTable('assessment_score_history', {
+  id: pk(), schoolId: tenant(),
+  scoreId: uuid('score_id').notNull(),
+  assessmentId: uuid('assessment_id').notNull(),
+  studentId: uuid('student_id').notNull(),
+  oldScore: numeric('old_score', { precision: 6, scale: 2 }), newScore: numeric('new_score', { precision: 6, scale: 2 }),
+  oldStatus: e.scoreStatusEnum('old_status'), newStatus: e.scoreStatusEnum('new_status').notNull(),
+  oldRubricLevelId: uuid('old_rubric_level_id'), newRubricLevelId: uuid('new_rubric_level_id'),
+  changedBy: actor('changed_by').notNull(),
+  reason: text('reason'),
+  changeRequestId: uuid('change_request_id'),
+  at: timestamp('at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index('score_hist_idx').on(t.schoolId, t.assessmentId, t.studentId)]);
+
+export const markChangeRequests = pgTable('mark_change_requests', {
+  id: pk(), schoolId: tenant(),
+  assessmentId: uuid('assessment_id').notNull().references(() => assessments.id),
+  requestedBy: actor('requested_by').notNull(),
+  reason: text('reason').notNull(),
+  changes: text('changes').notNull(),              // JSON: [{ studentId, score?, status?, rubricLevelId? }]
+  status: e.requestStatusEnum('status').notNull().default('PENDING'),
+  reviewedBy: actor('reviewed_by'), reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
+  reviewNote: text('review_note'),
+  ...stamps(),
+}, (t) => [index('mcr_status_idx').on(t.schoolId, t.status)]);
+```
+
+Add the same triggers pattern as the finance guide for history: `assessment_score_history` is append-only (block `UPDATE` and `DELETE`).
+
+### 4.3 Report remarks
+
+```ts
+// src/db/schema/portal/reports.ts
+export const reportRemarks = pgTable('report_remarks', {
+  id: pk(), schoolId: tenant(),
+  studentId: uuid('student_id').notNull(),
+  termId: uuid('term_id').notNull(),
+  authorType: e.remarkAuthorEnum('author_type').notNull(),
+  subjectId: uuid('subject_id'),                   // set for SUBJECT_TEACHER comments
+  authorStaffId: uuid('author_staff_id').notNull(),
+  text: text('text').notNull(),
+  status: e.remarkStatusEnum('status').notNull().default('DRAFT'),
+  version: integer('version').notNull().default(1),
+  ...stamps(),
+}, (t) => [uniqueIndex('remark_uq').on(t.studentId, t.termId, t.authorType, t.subjectId)]);
+
+export const remarkSnippets = pgTable('remark_snippets', {
+  id: pk(), schoolId: tenant(),
+  ownerStaffId: uuid('owner_staff_id'),            // null = shared school bank
+  category: text('category').notNull(),            // 'Improving', 'Needs support', 'Excellent'...
+  body: text('body').notNull(),                    // placeholders: {firstName}, {subject}
+  ...stamps(),
+});
+```
+
+### 4.4 Planning
+
+```ts
+// src/db/schema/portal/planning.ts
+export const schemesOfWork = pgTable('schemes_of_work', {
+  id: pk(), schoolId: tenant(),
+  teacherId: uuid('teacher_id').notNull(),
+  subjectId: uuid('subject_id').notNull(), classLevelId: uuid('class_level_id').notNull(),
+  termId: uuid('term_id').notNull(),
+  status: e.planStatusEnum('status').notNull().default('DRAFT'),
+  reviewedBy: actor('reviewed_by'), reviewNote: text('review_note'),
+  ...stamps(),
+}, (t) => [uniqueIndex('scheme_uq').on(t.teacherId, t.subjectId, t.classLevelId, t.termId)]);
+
+export const schemeWeeks = pgTable('scheme_weeks', {
+  id: pk(), schoolId: tenant(),
+  schemeId: uuid('scheme_id').notNull().references(() => schemesOfWork.id),
+  weekNo: integer('week_no').notNull(),
+  topic: text('topic').notNull(), subtopic: text('subtopic'),
+  objectives: text('objectives'), activities: text('activities'),
+  resources: text('resources'), assessmentNote: text('assessment_note'),
+}, (t) => [uniqueIndex('scheme_week_uq').on(t.schemeId, t.weekNo)]);
+
+export const lessonPlans = pgTable('lesson_plans', {
+  id: pk(), schoolId: tenant(),
+  teacherId: uuid('teacher_id').notNull(),
+  schemeWeekId: uuid('scheme_week_id').references(() => schemeWeeks.id),
+  timetableEntryId: uuid('timetable_entry_id'),
+  date: day('date').notNull(),
+  title: text('title').notNull(),
+  content: text('content').notNull(),              // JSON: objectives, introduction, development, conclusion, assessment, resources
+  ...stamps(),
+});
+
+export const workCovered = pgTable('work_covered', {
+  id: pk(), schoolId: tenant(),
+  teacherId: uuid('teacher_id').notNull(),
+  timetableEntryId: uuid('timetable_entry_id'),
+  streamId: uuid('stream_id').notNull(), subjectId: uuid('subject_id').notNull(),
+  date: day('date').notNull(),
+  topicCovered: text('topic_covered').notNull(), notes: text('notes'),
+  schemeWeekId: uuid('scheme_week_id'),
+  ...stamps(),
+}, (t) => [uniqueIndex('work_covered_uq').on(t.teacherId, t.streamId, t.subjectId, t.date, t.timetableEntryId)]);
+```
+
+### 4.5 Communication, swaps, sync, settings
+
+```ts
+export const parentMessageLog = pgTable('parent_message_log', {
+  id: pk(), schoolId: tenant(),
+  senderStaffId: uuid('sender_staff_id').notNull(),
+  studentId: uuid('student_id').notNull(),
+  guardianId: uuid('guardian_id').notNull(),
+  channel: text('channel').notNull(),              // 'SMS' | 'EMAIL' | 'IN_APP'
+  templateKey: text('template_key'), body: text('body').notNull(),
+  status: e.messageStatusEnum('status').notNull().default('QUEUED'),
+  blockedReason: text('blocked_reason'),
+  sentAt: timestamp('sent_at', { withTimezone: true }),
+  ...stamps(),
+}, (t) => [index('pml_sender_idx').on(t.schoolId, t.senderStaffId, t.createdAt)]);
+
+export const swapRequests = pgTable('swap_requests', {
+  id: pk(), schoolId: tenant(),
+  requesterStaffId: uuid('requester_staff_id').notNull(),
+  requesterEntryId: uuid('requester_entry_id').notNull(),
+  partnerStaffId: uuid('partner_staff_id').notNull(),
+  partnerEntryId: uuid('partner_entry_id'),        // null = cover request, no swap back
+  date: day('date').notNull(),
+  reason: text('reason'),
+  status: e.requestStatusEnum('status').notNull().default('PENDING'),
+  partnerAccepted: text('partner_accepted'),       // 'YES' | 'NO' | null
+  approvedBy: actor('approved_by'),
+  ...stamps(),
+});
+
+/** One row per offline operation ever received. Makes replays safe. */
+export const syncOperations = pgTable('sync_operations', {
+  id: pk(), schoolId: tenant(),
+  userId: actor('user_id').notNull(),
+  clientOpId: text('client_op_id').notNull(),
+  type: text('type').notNull(),                    // 'ATTENDANCE_SUBMIT' | 'MARKS_UPSERT'
+  status: e.syncStatusEnum('status').notNull(),
+  result: text('result'),                          // JSON returned to the client (stored so replays return the same answer)
+  clientCreatedAt: timestamp('client_created_at', { withTimezone: true }),
+  appliedAt: timestamp('applied_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [uniqueIndex('sync_op_uq').on(t.schoolId, t.userId, t.clientOpId)]);
+
+export const portalSettings = pgTable('portal_settings', {
+  schoolId: tenant().primaryKey(),
+  parentMessaging: text('parent_messaging').notNull().default('TEMPLATES_ONLY'),   // OFF | TEMPLATES_ONLY | FREE_TEXT
+  quietHoursStart: text('quiet_hours_start').notNull().default('20:00'),
+  quietHoursEnd: text('quiet_hours_end').notNull().default('06:00'),
+  messagesPerTeacherPerHour: integer('messages_per_teacher_per_hour').notNull().default(30),
+  marksLockGraceHours: integer('marks_lock_grace_hours').notNull().default(0),
+  remarksOpenAt: timestamp('remarks_open_at', { withTimezone: true }),
+  remarksCloseAt: timestamp('remarks_close_at', { withTimezone: true }),
+  registerOpenTime: text('register_open_time').notNull().default('07:30'),
+  registerDueTime: text('register_due_time').notNull().default('09:00'),
+  ...stamps(),
+});
+```
+
+**Indexes to confirm exist** (they make the portal fast): attendance sessions by `(school_id, stream_id, date)`, subject allocations by `(school_id, teacher_id, term_id)`, enrollments by `(school_id, stream_id, status)`, notices by `(school_id, audience, created_at)`.
+
+---
+
+## 5. Teacher scope and access control
+
+### 5.1 What "scope" means
+
+Scope is the set of facts that answer "what may this teacher see and do right now?". It is computed from assignments, never from the UI.
+
+```ts
+// src/modules/teacher-portal/context/scope.service.ts
+export type TeacherScope = {
+  schoolId: string; userId: string; staffId: string; termId: string; today: string;   // YYYY-MM-DD in Africa/Nairobi
+  roles: Set<string>;                               // 'TEACHER', 'HOD', 'EXAMS_OFFICER', ...
+  teaching: { classLevelId: string; streamId: string | null; subjectId: string }[];
+  classTeacherStreamIds: string[];
+  hodDepartmentIds: string[];
+  patronActivityIds: string[];
+  hostelIds: string[];                              // boarding duty
+  coverToday: { timetableEntryId: string; streamId: string; subjectId: string }[];   // temporary access, today only
+};
+```
+
+```ts
+export async function loadTeacherScope(tx: Tx, p: { schoolId: string; userId: string; role: string; termId: string; today: string }): Promise<TeacherScope> {
+  const [staff] = await tx.select().from(staffTable)
+    .where(and(eq(staffTable.schoolId, p.schoolId), eq(staffTable.userId, p.userId), eq(staffTable.status, 'ACTIVE'))).limit(1);
+  if (!staff) throw new BusinessError('NOT_A_STAFF_MEMBER', 'No active staff record for this user', undefined, 403);
+
+  const [allocs, roleAssigns, covers] = await Promise.all([
+    tx.select().from(subjectAllocations).where(and(
+      eq(subjectAllocations.schoolId, p.schoolId), eq(subjectAllocations.teacherId, staff.id), eq(subjectAllocations.termId, p.termId))),
+    tx.select().from(staffRoleAssignments).where(and(
+      eq(staffRoleAssignments.schoolId, p.schoolId), eq(staffRoleAssignments.staffId, staff.id), isNull(staffRoleAssignments.endDate))),
+    tx.select().from(substitutions).where(and(
+      eq(substitutions.schoolId, p.schoolId), eq(substitutions.coverStaffId, staff.id), eq(substitutions.date, p.today))),
+  ]);
+
+  const by = (role: string) => roleAssigns.filter(r => r.role === role);
+  return {
+    schoolId: p.schoolId, userId: p.userId, staffId: staff.id, termId: p.termId, today: p.today,
+    roles: new Set([p.role, ...roleAssigns.map(r => r.role)]),
+    teaching: allocs.map(a => ({ classLevelId: a.classLevelId, streamId: a.streamId, subjectId: a.subjectId })),
+    classTeacherStreamIds: by('CLASS_TEACHER').map(r => r.streamId!).filter(Boolean),
+    hodDepartmentIds: by('HOD').map(r => r.departmentId!).filter(Boolean),
+    patronActivityIds: [...by('PATRON'), ...by('COACH')].map(r => r.activityId!).filter(Boolean),
+    hostelIds: [...by('BOARDING_MASTER'), ...by('MATRON')].map(r => r.hostelId!).filter(Boolean),
+    coverToday: covers.map(c => ({ timetableEntryId: c.timetableEntryId, streamId: c.streamId, subjectId: c.subjectId })),
+  };
+}
+```
+
+### 5.2 Middleware
+
+```ts
+// teacher-context.middleware.ts
+export const teacherContext = asyncHandler(async (req, _res, next) => {
+  const term = await getCurrentTerm(req.schoolId);                         // from your academic calendar
+  req.scope = await loadTeacherScope(db, {
+    schoolId: req.schoolId, userId: req.user.id, role: req.user.role,
+    termId: term.id, today: todayInNairobi(),
+  });
+  next();
+});
+
+// Mount order: authenticate -> tenantScope -> requireFeature('teacherPortal') -> teacherContext
+router.use(authenticate, tenantScope, requireFeature('teacherPortal'), teacherContext);
+```
+
+Cache `loadTeacherScope` for about 60 seconds per `(userId, termId, today)`, and clear the cache when allocations or role assignments change. Don't cache for longer, since a teacher removed from a class should lose access quickly.
+
+### 5.3 Visibility and edit rules
+
+| Resource | View | Edit |
+|---|---|---|
+| Student profile (basic) | Student is enrolled in a stream the teacher teaches, is class teacher of, covers today, or is in an activity/hostel they lead | – |
+| Class register | Streams the teacher is class teacher of, or teaches (lesson attendance), or covers today | Same, before the lock window. Corrections after lock need a request |
+| Assessment | Teacher owns it, teaches that subject and class, or is class teacher (read-only), HOD of the department (read-only), exams officer or manager | Owner or the teacher allocated to that subject and class. Never after lock |
+| Marks | Same as assessment | Same as assessment, plus the lock rule |
+| Report remarks | Class teacher for their stream (all remarks), subject teacher for their own subject | Own remarks, within the remarks window, until submitted |
+| Scheme of work, lesson plan | Owner. HOD for their department | Owner while `DRAFT` or `RETURNED` |
+| Parent contact | Guardians of students the teacher can view | Messaging subject to the settings and rate limits |
+| Fees, medical, disciplinary details | **Not shown** unless the role needs it. Show flags ("allergy alert", "open behaviour case") | – |
+
+```ts
+export function visibleStreamIds(s: TeacherScope): Set<string> {
+  return new Set([
+    ...s.teaching.map(t => t.streamId).filter(Boolean) as string[],
+    ...s.classTeacherStreamIds,
+    ...s.coverToday.map(c => c.streamId),
+  ]);
+}
+
+export async function assertCanViewStudent(tx: Tx, s: TeacherScope, studentId: string) {
+  const streams = [...visibleStreamIds(s)];
+  const [row] = streams.length ? await tx.select({ id: enrollments.id }).from(enrollments)
+    .where(and(eq(enrollments.schoolId, s.schoolId), eq(enrollments.studentId, studentId),
+               eq(enrollments.status, 'ACTIVE'), inArray(enrollments.streamId, streams))).limit(1) : [];
+  if (row) return;
+  // Level-wide allocations (streamId null) and activity/hostel roles
+  if (await studentInLevelAllocation(tx, s, studentId)) return;
+  if (await studentInTeachersActivities(tx, s, studentId)) return;
+  if (await studentInTeachersHostels(tx, s, studentId)) return;
+  throw new BusinessError('NOT_IN_SCOPE', 'You do not have access to this student', undefined, 403);   // return 404 if you prefer not to reveal existence
+}
+
+export function canEditAssessment(s: TeacherScope, a: { teacherId: string; classLevelId: string; streamId: string | null; subjectId: string }) {
+  if (a.teacherId === s.staffId) return true;
+  return s.teaching.some(t => t.subjectId === a.subjectId && t.classLevelId === a.classLevelId && (t.streamId === null || t.streamId === a.streamId));
+}
+```
+
+**Return 404, not 403, for resources outside the scope** when you don't want to confirm they exist (student IDs, assessments). Use 403 only for actions on resources the user can see but may not change.
+
+---
+
+## 6. Today dashboard service
+
+One request builds the whole home screen. Each widget runs independently and a failure in one doesn't break the others.
+
+### 6.1 Contract
+
+```http
+GET /teacher/today?date=2027-02-15
+```
+```json
+{
+  "data": {
+    "date": "2027-02-15",
+    "greeting": { "firstName": "Grace" },
+    "nextLesson": { "timetableEntryId": "…", "start": "10:20", "end": "11:00", "subject": "Mathematics", "stream": "Form 2 East", "room": "Lab 1", "attendanceStatus": "NOT_TAKEN" },
+    "timetable": [ { "type": "LESSON", "start": "08:00", "end": "08:40", "subject": "Mathematics", "stream": "Form 2 East", "room": "R4" },
+                   { "type": "COVER",  "start": "10:20", "end": "11:00", "subject": "English", "stream": "Form 1 West", "room": "R2", "coveringFor": "Mr. Otieno" },
+                   { "type": "DUTY",   "start": "13:00", "end": "13:40", "label": "Lunch duty" } ],
+    "tasks": [
+      { "kind": "REGISTER_DUE",   "label": "Form 2 East register not submitted", "dueBy": "09:00", "link": "/mark/registers/…" },
+      { "kind": "MARKS_DUE",      "label": "Maths CAT 2: 31 of 44 entered",       "dueBy": "2027-02-18T15:00:00+03:00", "progress": { "done": 31, "total": 44 }, "link": "/mark/assessments/…" },
+      { "kind": "APPROVAL",       "label": "2 exeat requests waiting",            "link": "/boarding/exeats" }
+    ],
+    "alerts": [ { "kind": "ABSENT_3_DAYS", "label": "3 students absent 3 days running", "link": "/classes/…/absences" } ],
+    "notices": { "unread": 2, "items": [ { "id": "…", "title": "Staff meeting Thursday", "at": "2027-02-14T16:00:00+03:00" } ] },
+    "duties": [ { "label": "Teacher on duty", "date": "2027-02-15" } ]
+  },
+  "meta": { "partial": false, "widgetErrors": {} }
+}
+```
+
+When a widget fails, return it as `null` and put its name in `meta.widgetErrors`, for example `{ "alerts": "TIMEOUT" }`. The frontend shows a small retry chip for that card only.
+
+### 6.2 Implementation outline
+
+```ts
+export async function buildToday(scope: TeacherScope, date: string) {
+  const widgets = {
+    timetable: () => myTimetableForDate(scope, date),               // published version + substitutions + duties
+    tasks:     () => computeTasks(scope, date),
+    alerts:    () => computeAlerts(scope, date),
+    notices:   () => unreadNotices(scope, 5),
+    duties:    () => dutiesFor(scope, date),
+  };
+  const entries = await Promise.all(Object.entries(widgets).map(async ([k, fn]) => {
+    try { return [k, await withTimeout(fn(), 2000)] as const; }
+    catch (err) { return [k, { __error: errorCode(err) }] as const; }
+  }));
+  const out: Record<string, any> = {}; const widgetErrors: Record<string, string> = {};
+  for (const [k, v] of entries) (v as any)?.__error ? (widgetErrors[k] = (v as any).__error, out[k] = null) : (out[k] = v);
+  return { data: { date, ...out, nextLesson: pickNextLesson(out.timetable, nowInNairobi()) }, meta: { partial: Object.keys(widgetErrors).length > 0, widgetErrors } };
+}
+```
+
+### 6.3 Where each task comes from
+
+| Task kind | Source | Rule |
+|---|---|---|
+| `REGISTER_DUE` | `attendance_sessions` for streams in `classTeacherStreamIds` (and lesson slots if enabled) | No `SUBMITTED`/`LOCKED` session today and the time is past `registerOpenTime`. Mark urgent after `registerDueTime` |
+| `MARKS_DUE` | `assessments` owned or allocated to the teacher, status `DRAFT` or `OPEN` | `lockAt` within 7 days or overdue. Progress = scored rows ÷ roster size |
+| `REMARKS_DUE` | `report_remarks` and the remarks window | Window open, class teacher, students without a submitted remark |
+| `APPROVAL` | Exeats (boarding duty), swap requests and cover offers (partner), schemes of work (HOD), mark change requests (exams officer) | Status `PENDING` and the teacher is the approver |
+| `COVER` | `substitutions` for today | Appears in the timetable and as a task when newly assigned |
+| `MESSAGE` | Parent replies or direct messages | Unread |
+
+### 6.4 Alerts query (students absent three days running)
+
+```sql
+WITH last3 AS (
+  SELECT id, stream_id FROM (
+    SELECT id, stream_id,
+           ROW_NUMBER() OVER (PARTITION BY stream_id ORDER BY date DESC) AS rn
+    FROM attendance_sessions
+    WHERE school_id = :schoolId AND type = 'DAILY'
+      AND status IN ('SUBMITTED', 'LOCKED') AND stream_id = ANY(:streamIds)
+  ) x WHERE rn <= 3)
+SELECT r.student_id, COUNT(*) AS absent_days
+FROM attendance_records r JOIN last3 l ON l.id = r.session_id
+WHERE r.status = 'ABSENT'
+GROUP BY r.student_id
+HAVING COUNT(*) = 3;
+```
+Join to the student names in a second query, and only for the streams in the teacher's scope. Cache the Today response for about 30 seconds per teacher, and let pull-to-refresh bypass it.
+
+---
+
+## 7. Attendance for teachers
+
+The portal does **not** reimplement attendance. It calls the attendance module's services (`openSession`, `getRoster`, `bulkUpsert`, `submit`, `requestCorrection`) and adds three things: scope checks, pre-filled statuses, and a fast contract.
+
+### 7.1 Who may take which register
+
+| Register | Allowed |
+|---|---|
+| Daily register for a stream | Class teacher of that stream, a teacher covering that stream today, or a staff member holding the `ATTENDANCE` module grant |
+| Lesson register (only when `lessonAttendance` is on) | The teacher of that timetable entry, or the teacher covering it |
+
+```ts
+export function assertCanTakeRegister(s: TeacherScope, p: { streamId: string; type: 'DAILY' | 'LESSON'; timetableEntryId?: string }) {
+  const ok = p.type === 'DAILY'
+    ? s.classTeacherStreamIds.includes(p.streamId) || s.coverToday.some(c => c.streamId === p.streamId) || s.roles.has('ATTENDANCE_CLERK')
+    : (p.timetableEntryId && (isMyEntryToday(s, p.timetableEntryId) || s.coverToday.some(c => c.timetableEntryId === p.timetableEntryId)));
+  if (!ok) throw new BusinessError('NOT_IN_SCOPE', 'You are not assigned to this register', undefined, 403);
+}
+```
+
+### 7.2 Pre-filled statuses
+
+When a register opens, every active student defaults to `PRESENT`. Then known facts override the default and are labelled with their source, so the teacher can see why.
+
+| Source | Pre-filled status | Label shown |
+|---|---|---|
+| Approved parent absence request covering the date | `EXCUSED` | "Approved absence" |
+| Boarding exeat that is `OUT` | `EXCUSED` | "On exeat" |
+| Admitted to sick bay | `EXCUSED` | "In sick bay" |
+| Official activity or trip (co-curricular event) | `EXCUSED` | "School activity" |
+| Suspended | `SUSPENDED` | "Suspended" |
+
+```ts
+export async function computePrefill(tx: Tx, p: { schoolId: string; date: string; studentIds: string[] }) {
+  const [absences, exeats, sickbay, events, suspended] = await Promise.all([
+    approvedAbsences(tx, p), activeExeats(tx, p), sickBayAdmissions(tx, p), activityEventsToday(tx, p), suspendedStudents(tx, p),
+  ]);
+  const map = new Map<string, { status: string; source: string }>();
+  for (const [list, status, source] of [
+    [absences, 'EXCUSED', 'APPROVED_ABSENCE'], [exeats, 'EXCUSED', 'EXEAT'],
+    [sickbay, 'EXCUSED', 'SICK_BAY'], [events, 'EXCUSED', 'SCHOOL_ACTIVITY'], [suspended, 'SUSPENDED', 'SUSPENDED'],
+  ] as const) for (const id of list) map.set(id, { status, source });
+  return map;
+}
+```
+Modules that don't exist yet return empty lists, so the prefill degrades gracefully.
+
+### 7.3 Contract
+
+```http
+POST /teacher/registers/open
+{ "streamId": "…", "date": "2027-02-15", "type": "DAILY" }
+```
+Idempotent: returns the existing session if one is already open for that stream and date.
+
+```http
+GET /teacher/registers/:sessionId
+```
+```json
+{
+  "data": {
+    "session": { "id": "…", "stream": "Form 2 East", "date": "2027-02-15", "type": "DAILY", "status": "OPEN", "version": 3 },
+    "students": [
+      { "studentId": "…", "admissionNo": "2301", "name": "Achieng Odhiambo", "photoUrl": "…", "status": "PRESENT", "source": null, "flags": ["BOARDER"] },
+      { "studentId": "…", "admissionNo": "2307", "name": "Brian Mwangi", "photoUrl": "…", "status": "EXCUSED", "source": "SICK_BAY", "flags": [] }
+    ],
+    "summary": { "present": 41, "absent": 0, "late": 0, "excused": 3, "total": 44 }
+  }
+}
+```
+
+```http
+PUT /teacher/registers/:sessionId/records       # send only changed rows
+{ "records": [ { "studentId": "…", "status": "ABSENT" }, { "studentId": "…", "status": "LATE", "arrivalTime": "08:25" } ] }
+
+POST /teacher/registers/:sessionId/submit
+POST /teacher/registers/:sessionId/corrections   # after the lock window
+{ "changes": [ { "studentId": "…", "newStatus": "PRESENT" } ], "reason": "Marked absent by mistake" }
+```
+
+### 7.4 Rules
+
+- Records can be edited until the session is `LOCKED` (per the attendance policy). After that, only corrections.
+- Submitting twice is a no-op. A submitted register can still be edited until the lock window, and the teacher sees "edited after submission".
+- After `submit`, the attendance module runs its own follow-up (parent notifications, consecutive-absence flags). The portal only shows the result.
+- Daily and lesson registers use the same screens. The only difference is the session type and where it is opened from.
+
+---
+
+## 8. Assessments and marks
+
+This is the heaviest part of the portal. Aim for a marks grid that feels like a spreadsheet and never loses data.
+
+### 8.1 Creating an assessment
+
+```http
+POST /teacher/assessments
+{
+  "classLevelId": "…", "streamId": "…", "subjectId": "…", "termId": "…",
+  "name": "CAT 2", "type": "CAT", "mode": "NUMERIC", "maxScore": "30",
+  "weightPct": "20", "assessmentDate": "2027-02-12", "lockAt": "2027-02-18T15:00:00+03:00"
+}
+```
+
+Rules:
+- The teacher must have a subject allocation for that class (or stream) and subject, or be an exams officer or manager.
+- Name must be unique per (class, stream, subject, term). Return `DUPLICATE_ASSESSMENT` otherwise.
+- `mode` is `NUMERIC` (needs `maxScore > 0`) or `RUBRIC` (needs `rubricScaleId`).
+- `lockAt` defaults to the term's marks deadline from settings, or 14 days after the assessment date.
+- The sum of `weightPct` for a subject and term should not exceed 100. Warn, don't block, since schools adjust later.
+- Clone support: `POST /teacher/assessments/:id/clone` copies the setup into another stream.
+
+### 8.2 The marks grid
+
+```http
+GET /teacher/assessments/:id/grid
+```
+```json
+{
+  "data": {
+    "assessment": { "id": "…", "name": "CAT 2", "mode": "NUMERIC", "maxScore": "30", "status": "OPEN", "lockAt": "2027-02-18T15:00:00+03:00", "canEdit": true },
+    "columns": [ { "key": "score", "label": "Score / 30" } ],
+    "rows": [
+      { "studentId": "…", "admissionNo": "2301", "name": "Achieng Odhiambo", "score": "24.00", "status": "SCORED", "rubricLevelId": null, "version": 2, "comment": null },
+      { "studentId": "…", "admissionNo": "2302", "name": "Baraka Kiptoo", "score": null, "status": "SCORED", "version": 0 }
+    ],
+    "progress": { "entered": 31, "total": 44 }
+  }
+}
+```
+`version: 0` means "no row yet". The client sends `baseVersion` with each edit.
+
+```http
+PUT /teacher/assessments/:id/scores
+Idempotency-Key: …
+{ "rows": [ { "studentId": "…", "score": "26", "baseVersion": 2 }, { "studentId": "…", "status": "ABSENT", "baseVersion": 0 } ] }
+```
+Response gives a result **per row**, so the grid can mark each cell:
+```json
+{ "data": { "results": [
+  { "studentId": "…", "result": "SAVED", "version": 3 },
+  { "studentId": "…", "result": "SAVED", "version": 1 },
+  { "studentId": "…", "result": "INVALID", "error": "OUT_OF_RANGE" },
+  { "studentId": "…", "result": "CONFLICT", "server": { "score": "22.00", "status": "SCORED", "version": 4 } }
+] } }
+```
+
+### 8.3 Scores service
+
+The service takes a `tx`, so the same code runs from the grid endpoint, Excel import, offline sync and approved change requests.
+
+```ts
+// src/modules/teacher-portal/assessments/scores.service.ts
+export type ScoreRowInput = { studentId: string; score?: string | null; status?: ScoreStatus; rubricLevelId?: string | null; comment?: string; baseVersion?: number };
+export type RowResult =
+  | { studentId: string; result: 'SAVED'; version: number }
+  | { studentId: string; result: 'UNCHANGED'; version: number }
+  | { studentId: string; result: 'INVALID'; error: string }
+  | { studentId: string; result: 'CONFLICT'; server: { score: string | null; status: string; rubricLevelId: string | null; version: number } };
+
+export async function upsertScores(tx: Tx, scope: TeacherScope, assessmentId: string, rows: ScoreRowInput[],
+  opts: { via: 'GRID' | 'IMPORT' | 'SYNC' | 'CHANGE_REQUEST'; reason?: string; changeRequestId?: string } = { via: 'GRID' }) {
+
+  const [a] = await tx.select().from(assessments)
+    .where(and(eq(assessments.id, assessmentId), eq(assessments.schoolId, scope.schoolId))).for('share');
+  if (!a || !canSeeAssessment(scope, a)) throw notFound('Assessment');                       // 404 outside scope
+
+  if (opts.via !== 'CHANGE_REQUEST') {                                                       // approved changes may bypass the lock
+    if (!canEditAssessment(scope, a)) throw new BusinessError('FORBIDDEN', 'You cannot edit this assessment', undefined, 403);
+    if (a.status === 'LOCKED' || (a.lockAt && a.lockAt.getTime() < Date.now())) {
+      throw new BusinessError('MARKS_LOCKED', 'Marks are locked. Submit a change request.', { assessmentId: a.id });
+    }
+  }
+
+  const roster = await getAssessmentRoster(tx, a);                                           // Set<studentId> of active, enrolled students
+  const unknown = rows.map(r => r.studentId).filter(id => !roster.has(id));
+  if (unknown.length) throw new BusinessError('STUDENT_NOT_IN_CLASS', 'Some students are not in this class', { unknown });
+
+  const levels = a.mode === 'RUBRIC' ? await rubricLevelIds(tx, a.rubricScaleId!) : null;
+  const ids = rows.map(r => r.studentId);
+  const existing = new Map((await tx.select().from(assessmentScores)
+    .where(and(eq(assessmentScores.assessmentId, a.id), inArray(assessmentScores.studentId, ids))).for('update'))
+    .map(s => [s.studentId, s]));
+
+  const results: RowResult[] = [];
+  for (const r of rows) {
+    const v = validateRow(a, r, levels);
+    if (!v.ok) { results.push({ studentId: r.studentId, result: 'INVALID', error: v.error }); continue; }
+
+    const cur = existing.get(r.studentId);
+    if (cur && r.baseVersion !== undefined && r.baseVersion !== cur.version) {               // someone else changed it
+      results.push({ studentId: r.studentId, result: 'CONFLICT', server: { score: cur.score, status: cur.status, rubricLevelId: cur.rubricLevelId, version: cur.version } });
+      continue;
+    }
+    if (cur && cur.score === v.score && cur.status === v.status && cur.rubricLevelId === v.rubricLevelId) {
+      results.push({ studentId: r.studentId, result: 'UNCHANGED', version: cur.version }); continue;
+    }
+
+    const [row] = cur
+      ? await tx.update(assessmentScores).set({
+          score: v.score, status: v.status, rubricLevelId: v.rubricLevelId, comment: r.comment ?? cur.comment,
+          version: cur.version + 1, enteredBy: scope.userId, updatedAt: new Date() })
+        .where(eq(assessmentScores.id, cur.id)).returning()
+      : await tx.insert(assessmentScores).values({
+          schoolId: scope.schoolId, assessmentId: a.id, studentId: r.studentId, score: v.score, status: v.status,
+          rubricLevelId: v.rubricLevelId, comment: r.comment, enteredBy: scope.userId }).returning();
+
+    await tx.insert(assessmentScoreHistory).values({
+      schoolId: scope.schoolId, scoreId: row.id, assessmentId: a.id, studentId: r.studentId,
+      oldScore: cur?.score ?? null, newScore: v.score, oldStatus: cur?.status ?? null, newStatus: v.status,
+      oldRubricLevelId: cur?.rubricLevelId ?? null, newRubricLevelId: v.rubricLevelId,
+      changedBy: scope.userId, reason: opts.reason, changeRequestId: opts.changeRequestId,
+    });
+    results.push({ studentId: r.studentId, result: 'SAVED', version: row.version });
+  }
+
+  if (a.status === 'DRAFT' && results.some(r => r.result === 'SAVED')) {
+    await tx.update(assessments).set({ status: 'OPEN' }).where(eq(assessments.id, a.id));
+  }
+  const saved = results.filter(r => r.result === 'SAVED').length;
+  if (saved) await audit(tx, { schoolId: scope.schoolId, userId: scope.userId, action: 'MARKS_SAVED', entity: 'assessment', entityId: a.id, meta: { saved, via: opts.via } });
+  return results;
+}
+
+function validateRow(a: Assessment, r: ScoreRowInput, levels: Set<string> | null):
+  { ok: true; score: string | null; status: ScoreStatus; rubricLevelId: string | null } | { ok: false; error: string } {
+  const status = r.status ?? 'SCORED';
+  if (status !== 'SCORED') return { ok: true, score: null, status, rubricLevelId: null };    // absent, excused, not sat: no mark
+  if (a.mode === 'NUMERIC') {
+    if (r.score == null || r.score === '') return { ok: false, error: 'SCORE_REQUIRED' };
+    if (!/^\d+(\.\d{1,2})?$/.test(String(r.score))) return { ok: false, error: 'INVALID_NUMBER' };
+    const s = D(r.score);
+    if (s.gt(a.maxScore!)) return { ok: false, error: 'OUT_OF_RANGE' };
+    return { ok: true, score: s.toFixed(2), status, rubricLevelId: null };
+  }
+  if (!r.rubricLevelId || !levels!.has(r.rubricLevelId)) return { ok: false, error: 'INVALID_LEVEL' };
+  return { ok: true, score: null, status, rubricLevelId: r.rubricLevelId };
+}
+```
+
+The route wraps it: `db.transaction(tx => upsertScores(tx, req.scope, id, req.body.rows))`. Rows that come back `INVALID` or `CONFLICT` do not roll back the valid ones, so one bad cell never blocks the rest.
+
+### 8.4 Submit and lock
+
+- **Submit** (`POST /teacher/assessments/:id/submit`): the teacher declares the marks complete. If students have no row, the response lists them with `INCOMPLETE_MARKS`. The teacher can confirm with `fillMissingAs: "NOT_SAT"` or go back. Submitting sets `SUBMITTED`, notifies the class teacher and HOD, and marks the task done.
+- **Edits after submit and before the lock** are allowed (status returns to `OPEN`), and every edit is in the history.
+- **Lock job** (every 10 minutes): any assessment with `lockAt <= now()` and status `DRAFT`, `OPEN` or `SUBMITTED` becomes `LOCKED`, `lockedAt` is set, and the owner and HOD are notified if marks were incomplete.
+- **Reminders:** a second job notifies owners of incomplete assessments 48 hours and 4 hours before `lockAt`. Use a deduplication key such as `assessment:<id>:remind48` so reminders are sent once.
+
+```sql
+-- lock job
+UPDATE assessments
+SET status = 'LOCKED', locked_at = now()
+WHERE status IN ('DRAFT', 'OPEN', 'SUBMITTED') AND lock_at IS NOT NULL AND lock_at <= now()
+RETURNING id, school_id, teacher_id;
+```
+
+### 8.5 Change requests after the lock
+
+```http
+POST /teacher/assessments/:id/change-requests
+{ "reason": "Entered 18 instead of 28", "changes": [ { "studentId": "…", "score": "28" } ] }
+```
+
+- Validate every change with the same `validateRow` before the request is created.
+- Approver: HOD of the department, an exams officer, or a manager. **The requester can never approve their own request** (`SOD_VIOLATION`).
+- On approval, run `upsertScores(tx, approverScope, id, rows, { via: 'CHANGE_REQUEST', reason, changeRequestId })`. History records the approver as `changedBy` and links the request.
+- On rejection, the requester is notified with the reviewer's note. Requests don't expire silently: remind the approver after 3 days.
+
+### 8.6 Excel and CSV import
+
+1. `GET /teacher/assessments/:id/import-template` returns an `.xlsx` with columns `Admission No | Name | Score (or Level code) | Status | Comment`, prefilled with the roster. Lock the first two columns.
+2. `POST /teacher/assessments/:id/import/preview` (multipart) parses the file (`exceljs`), matches rows by **admission number within the roster**, validates each row with `validateRow`, and returns `{ previewId, summary, rows: [{ row, admissionNo, result, error }] }`. Nothing is saved yet.
+3. `POST /teacher/assessments/:id/import/commit { previewId }` loads the stored preview and calls `upsertScores(..., { via: 'IMPORT' })` in one transaction.
+
+| Preview error | Meaning |
+|---|---|
+| `UNKNOWN_ADMISSION_NO` / `NOT_IN_CLASS` | Not found, or not in this class |
+| `DUPLICATE_ROW` | Same student twice |
+| `OUT_OF_RANGE`, `INVALID_NUMBER`, `INVALID_LEVEL` | Fails validation |
+| `LOCKED` | Assessment is locked |
+
+Store previews for about 15 minutes (a small `portal_import_previews` table or your cache) and bind each to the user and the assessment. **Spreadsheet safety:** when exporting any text a user typed (names, comments), prefix cells starting with `=`, `+`, `-` or `@` with `'` to prevent formula injection. Limit uploads to 2 MB and 500 rows.
+
+### 8.7 Class analysis
+
+```http
+GET /teacher/assessments/:id/analysis
+```
+```sql
+-- summary
+SELECT COUNT(*) FILTER (WHERE status = 'SCORED')                      AS entered,
+       COUNT(*) FILTER (WHERE status IN ('ABSENT','NOT_SAT'))         AS not_sat,
+       AVG(score), MIN(score), MAX(score),
+       percentile_cont(0.5) WITHIN GROUP (ORDER BY score)             AS median,
+       STDDEV_POP(score)                                              AS std_dev
+FROM assessment_scores
+WHERE assessment_id = :id AND status = 'SCORED';
+
+-- grade distribution (NUMERIC mode; boundaries use [min, max) so the buckets never overlap)
+SELECT gb.grade, COUNT(*) AS students
+FROM assessment_scores s
+JOIN assessments a ON a.id = s.assessment_id
+JOIN grade_boundaries gb ON gb.school_id = a.school_id
+ AND (s.score / a.max_score * 100) >= gb.min_pct AND (s.score / a.max_score * 100) < gb.max_pct_exclusive
+WHERE s.assessment_id = :id AND s.status = 'SCORED'
+GROUP BY gb.grade, gb.min_pct ORDER BY gb.min_pct DESC;
+```
+The response also includes the top 5 and bottom 5 students (names only for the teacher's own class) and the list of students still missing marks. For `RUBRIC` mode, return counts per level instead.
+
+### 8.8 CBC rubric mode
+
+- Seed two scales per school and let them edit: **4-level** (`EE` Exceeds, `ME` Meets, `AE` Approaches, `BE` Below expectations, points 4 to 1) and **8-level** (`EE1`, `EE2`, `ME1`, `ME2`, `AE1`, `AE2`, `BE1`, `BE2`, points 8 to 1).
+- The grid shows a level picker (large chips on mobile) in place of a numeric cell, with keyboard shortcuts (`1` to `4`, or the level code).
+- Averages for report cards are computed from `points` by the Grades module, not here. Keep that conversion in one place.
+- A later version can add per-strand criteria (several levels per student per assessment). Don't design for it now, but don't block it: `assessment_scores` stays one row per student per assessment, and a future `assessment_score_criteria` table would hang off it.
+
+### 8.9 Relationship to report cards
+
+The portal **writes** assessment scores. Consolidating them into term marks and grades is the Grades module's job (weights, boundaries, ranking). Expose a read endpoint for class teachers (`GET /teacher/classes/:streamId/results`) that calls the Grades module, and avoid recomputing grades in the portal.
+
+---
+
+## 9. Report remarks (class teacher)
+
+| Rule | Detail |
+|---|---|
+| Who writes | Class teacher writes the class teacher remark for each student in their stream. Subject teachers write a subject comment for their own subject |
+| When | Only while `portal_settings.remarksOpenAt <= now <= remarksCloseAt` |
+| States | `DRAFT → SUBMITTED → APPROVED` (principal), or `RETURNED` with a note |
+| Edits | The author can edit in `DRAFT` and `RETURNED`. After `SUBMITTED`, only by recalling to `DRAFT` before the principal acts |
+| Uniqueness | One remark per (student, term, author type, subject) |
+
+**Endpoints**
+```
+GET  /teacher/remarks/class/:streamId?termId=       students with: remark, status, attendance %, term mean, trend
+PUT  /teacher/remarks/:studentId                    { termId, authorType, subjectId?, text, baseVersion }
+POST /teacher/remarks/class/:streamId/submit        submit all drafts for the stream
+GET  /teacher/remark-snippets                       shared bank + my own, by category
+POST /teacher/remark-snippets                       add my own
+```
+
+**Comment bank.** Snippets use placeholders `{firstName}` and `{subject}`. Avoid pronoun placeholders, since they cause errors and awkward wording. Offer a suggested category from the data, and let the teacher change it.
+
+```ts
+export function suggestCategory(mean: number | null, prevMean: number | null): 'EXCELLENT' | 'GOOD' | 'IMPROVING' | 'DECLINING' | 'NEEDS_SUPPORT' | null {
+  if (mean == null) return null;
+  if (prevMean != null && mean - prevMean >= 8) return 'IMPROVING';
+  if (prevMean != null && prevMean - mean >= 8) return 'DECLINING';
+  if (mean >= 75) return 'EXCELLENT';
+  if (mean >= 50) return 'GOOD';
+  return 'NEEDS_SUPPORT';
+}
+
+export const renderSnippet = (body: string, v: { firstName: string; subject?: string }) =>
+  body.replaceAll('{firstName}', v.firstName).replaceAll('{subject}', v.subject ?? '');
+```
+
+The submit action fails with `INCOMPLETE_REMARKS` and the list of students missing a remark, unless the school allows empty remarks. Include a "copy text to selected students" helper only for neutral snippets, to avoid identical comments on every report.
+
+---
+
+## 10. Planning: schemes of work, lesson plans, work covered
+
+### 10.1 Schemes of work
+
+- One scheme per (teacher, subject, class level, term). Weeks are rows (`scheme_weeks`) with topic, objectives, activities, resources and assessment notes.
+- **Workflow:** `DRAFT → SUBMITTED → APPROVED` by the HOD of the subject's department, or `RETURNED` with a note. Only `DRAFT` and `RETURNED` are editable.
+- **Copy from a previous term:** `POST /teacher/schemes/:id/copy { termId }` copies the weeks into a new `DRAFT`. This saves the most time in practice.
+- **Approved schemes:** to change one, the teacher uses "Request changes", which returns it to `DRAFT` and notifies the HOD. The approval history stays visible.
+
+```
+GET  /teacher/schemes?termId=              my schemes with status
+POST /teacher/schemes                      create
+PUT  /teacher/schemes/:id/weeks            bulk upsert weeks
+POST /teacher/schemes/:id/submit | /copy | /request-changes
+GET  /teacher/hod/schemes?departmentId=    HOD: schemes to review, with completion by teacher
+POST /teacher/hod/schemes/:id/approve | /return    { note }
+```
+
+### 10.2 Lesson plans
+
+- A lesson plan is tied to a date and optionally a timetable entry and a scheme week. `content` stores structured sections (objectives, introduction, development, conclusion, assessment, resources).
+- No approval needed in v1. HOD can view plans for their department.
+- **Today** shows a small badge on each lesson: "plan ready" or "no plan", and a one-tap "create from scheme week".
+
+### 10.3 Work covered
+
+- After a lesson, the teacher records what was covered in two taps: topic (suggested from the current scheme week) plus an optional note. `POST /teacher/work-covered`.
+- The current scheme week is computed from the term start date and the school calendar, skipping holidays.
+- HOD view: a matrix of teachers × weeks showing planned vs covered, so falling behind is visible early.
+
+---
+
+## 11. Communication
+
+### 11.1 Announcements and notices
+
+- Teachers can read all school notices (with read receipts: `POST /teacher/notices/:id/read`).
+- **Class announcements:** a teacher can post to a stream or class level they teach, targeting `STUDENTS`, `PARENTS` or both. The server checks that the target streams are in the teacher's scope, then calls the notices module. Posting to parents shows a confirmation sheet with the recipient count.
+
+### 11.2 Parent messaging
+
+```http
+POST /teacher/messages
+{ "studentId": "…", "guardianId": "…", "channel": "SMS", "templateKey": "ABSENT_TODAY", "variables": { "studentName": "Achieng" } }
+```
+
+```ts
+export async function sendParentMessage(tx: Tx, scope: TeacherScope, input: MessageInput, settings: PortalSettings) {
+  if (settings.parentMessaging === 'OFF') throw new BusinessError('MESSAGING_DISABLED', 'Parent messaging is turned off for this school');
+  if (input.body && settings.parentMessaging === 'TEMPLATES_ONLY') throw new BusinessError('TEMPLATES_ONLY', 'Use a template');
+
+  await assertCanViewStudent(tx, scope, input.studentId);                                  // the teacher can message only guardians of students in scope
+  const guardian = await getGuardian(tx, scope.schoolId, input.studentId, input.guardianId);
+  if (!guardian) throw notFound('Guardian');
+
+  const sentLastHour = await countMessagesSince(tx, scope.staffId, hoursAgo(1));
+  if (sentLastHour >= settings.messagesPerTeacherPerHour) throw new BusinessError('RATE_LIMITED', 'Message limit reached. Try again later.');
+
+  const body = input.templateKey ? renderTemplate(input.templateKey, input.variables) : input.body!;
+  if (input.channel === 'SMS' && body.length > 320) throw new BusinessError('MESSAGE_TOO_LONG', 'SMS messages are limited to 320 characters');
+
+  const quiet = isQuietHours(nowInNairobi(), settings.quietHoursStart, settings.quietHoursEnd);
+  const [log] = await tx.insert(parentMessageLog).values({
+    schoolId: scope.schoolId, senderStaffId: scope.staffId, studentId: input.studentId, guardianId: guardian.id,
+    channel: input.channel, templateKey: input.templateKey, body, status: 'QUEUED',
+  }).returning();
+  await enqueueDelivery(tx, { logId: log.id, notBefore: quiet ? nextQuietEnd(settings) : new Date() });   // delivery worker sends and updates status
+  await audit(tx, { schoolId: scope.schoolId, userId: scope.userId, action: 'PARENT_MESSAGE_QUEUED', entity: 'parent_message', entityId: log.id });
+  return log;
+}
+```
+
+**Starter templates** (with placeholders): `ABSENT_TODAY`, `LATE_ARRIVAL`, `COMMENDATION`, `HOMEWORK_REMINDER`, `MEETING_REQUEST`, `BEHAVIOUR_CONCERN`. Keep sensitive wording out of SMS. `BEHAVIOUR_CONCERN` should say only "please contact the school about [name]".
+
+**Rules to keep:** log every message on the student's record, never send outside quiet hours without an override, don't expose a parent's number to the teacher when an in-app or relay channel is available (a "call" action that dials via the app is better than showing the number), and let parents reply to a school number rather than the teacher's personal number.
+
+---
+
+## 12. Timetable, cover and swaps
+
+```
+GET  /teacher/timetable?week=2027-02-15          my week from the published version, plus substitutions and duties
+GET  /teacher/cover                              upcoming cover assignments
+POST /teacher/swaps                              { requesterEntryId, partnerStaffId, partnerEntryId?, date, reason }
+POST /teacher/swaps/:id/accept | /decline        partner
+POST /teacher/swaps/:id/approve | /reject        HOD or deputy
+```
+
+**Swap flow:** requester proposes (swap with a named teacher, or ask for cover with no swap back) → partner accepts or declines → HOD or deputy approves → the system creates the substitution records for that **date only** (the published timetable is never edited by a swap) and notifies both teachers and the affected class.
+
+**Checks before the request is allowed** (call the timetable module's conflict service):
+- The partner is free in that slot (not teaching, not on duty), and qualified for the subject if the school enforces specialisations.
+- The room is free or still valid.
+- No overlap with the partner's approved leave.
+
+Cover assignments created by the timetable module appear automatically in `coverToday` and give temporary scope (section 5) for that lesson only.
+
+---
+
+## 13. Staff self-service
+
+```
+GET   /teacher/me                         profile, employment summary, role assignments
+PATCH /teacher/me                         limited fields: phone, address, emergency contacts, photo
+GET   /teacher/leave/balances             by leave type
+POST  /teacher/leave/requests             { leaveTypeId, fromDate, toDate, reason }
+GET   /teacher/leave/requests             mine, with status
+POST  /teacher/leave/requests/:id/cancel
+GET   /teacher/leave/impact?from=&to=     lessons affected, for the "your absence affects 14 lessons" preview
+GET   /teacher/payslips                   when payroll exists: list, then GET /teacher/payslips/:id/pdf
+GET   /teacher/documents                  read-only list, with expiry reminders
+```
+
+Rules:
+- Reuse the staff module's leave services (balance check, overlap check, approval chain). The portal adds the impact preview and the cover suggestion, nothing more.
+- **Editable profile fields** are a small whitelist. Everything else (name, national ID, contract, statutory numbers) is read-only and changed by HR. Log every profile change.
+- **Payslips and statutory data** are restricted to the owner. The endpoint ignores any staff ID in the request and always uses `req.scope.staffId`.
+- Show masked identifiers (last four characters) and never return bank details to the portal.
+
+---
+
+## 14. Offline and sync
+
+### 14.1 What works offline
+
+| Capability | Offline behaviour |
+|---|---|
+| Today, timetable, my classes, rosters, assessments (read) | Cached. Shown with a "last updated" time |
+| **Take and submit attendance** | Saved locally and queued |
+| **Enter marks** | Saved locally and queued |
+| Everything else (messages, planning, leave, approvals) | Online only, with a clear "needs connection" state |
+
+Keep the offline scope this small on purpose. Every queued write type is another conflict case to design and test.
+
+### 14.2 Operation format
+
+```ts
+type SyncOp =
+  | { clientOpId: string; type: 'ATTENDANCE_SUBMIT'; createdAt: string; payload: { sessionId: string; records: { studentId: string; status: string; arrivalTime?: string }[]; submit: boolean } }
+  | { clientOpId: string; type: 'MARKS_UPSERT';      createdAt: string; payload: { assessmentId: string; rows: ScoreRowInput[] } };
+```
+
+```http
+POST /teacher/sync
+{ "ops": [ … up to 20 … ] }
+→ { "data": { "results": [ { "clientOpId": "…", "status": "APPLIED" | "DUPLICATE" | "CONFLICT" | "REJECTED", "code"?: "…", "message"?: "…", "retryable"?: boolean, "rows"?: [ … ] } ] } }
+```
+
+### 14.3 Server handler
+
+Each operation is applied and recorded in **one transaction**, so an operation can never be applied without a record, or recorded without being applied.
+
+```ts
+export async function processSync(scope: TeacherScope, ops: SyncOp[]) {
+  const results = [];
+  for (const op of ops) results.push(await processOne(scope, op));     // sequential, keeps the order the teacher made them
+  return results;
+}
+
+async function processOne(scope: TeacherScope, op: SyncOp) {
+  try {
+    return await db.transaction(async (tx) => {
+      const [seen] = await tx.select().from(syncOperations).where(and(
+        eq(syncOperations.schoolId, scope.schoolId), eq(syncOperations.userId, scope.userId), eq(syncOperations.clientOpId, op.clientOpId))).limit(1);
+      if (seen) return { clientOpId: op.clientOpId, status: 'DUPLICATE', ...JSON.parse(seen.result ?? '{}') };   // replay returns the original answer
+
+      if (Date.now() - Date.parse(op.createdAt) > MAX_OFFLINE_AGE_MS) {
+        throw new BusinessError('OP_TOO_OLD', 'This change is too old to apply automatically. Please review and resubmit.');
+      }
+
+      let outcome: { status: 'APPLIED' | 'CONFLICT'; [k: string]: unknown };
+      if (op.type === 'MARKS_UPSERT') {
+        const rows = await upsertScores(tx, scope, op.payload.assessmentId, op.payload.rows, { via: 'SYNC' });
+        outcome = { status: rows.some(r => r.result === 'CONFLICT') ? 'CONFLICT' : 'APPLIED', rows };
+      } else if (op.type === 'ATTENDANCE_SUBMIT') {
+        outcome = await applyAttendanceSubmit(tx, scope, op.payload);      // 'CONFLICT' when someone else already submitted this session
+      } else {
+        throw new BusinessError('UNKNOWN_OP', 'Unknown operation type');
+      }
+
+      await tx.insert(syncOperations).values({
+        schoolId: scope.schoolId, userId: scope.userId, clientOpId: op.clientOpId, type: op.type,
+        status: outcome.status, result: JSON.stringify(outcome), clientCreatedAt: new Date(op.createdAt),
+      });
+      return { clientOpId: op.clientOpId, ...outcome };
+    });
+  } catch (err) {
+    if (err instanceof BusinessError) {
+      // Rejections are recorded outside the failed transaction so a replay gets the same answer
+      await recordRejection(scope, op, err);
+      return { clientOpId: op.clientOpId, status: 'REJECTED', code: err.code, message: err.message, retryable: false };
+    }
+    logger.error({ err, op: op.clientOpId }, 'sync op failed');
+    return { clientOpId: op.clientOpId, status: 'REJECTED', code: 'SERVER_ERROR', retryable: true };       // not recorded, so the client retries
+  }
+}
+```
+
+### 14.4 Conflict and rejection policy
+
+| Situation | Result | What the teacher sees |
+|---|---|---|
+| Marks: a row's `baseVersion` is older than the server's | Per-row `CONFLICT` with the server value. Other rows still apply | A chip on the cell: "Changed by someone else: 22. Keep mine / Use theirs" |
+| Marks: assessment locked while offline | `REJECTED MARKS_LOCKED` | "Marks locked. Create a change request" with the queued values pre-filled |
+| Marks: student no longer in class | Per-row `INVALID STUDENT_NOT_IN_CLASS` | Row flagged for review |
+| Attendance: session already submitted by someone else | `CONFLICT` with the server's register | "Already submitted by Mr. Otieno. Compare and request a correction if needed" |
+| Attendance: session locked | `REJECTED REGISTER_LOCKED` | Offer to create a correction request |
+| Operation older than the limit (default 7 days) | `REJECTED OP_TOO_OLD` | Review and resubmit manually |
+| Duplicate `clientOpId` | `DUPLICATE` (original result returned) | Nothing, it's already saved |
+| Server error | `REJECTED retryable` | Retries with backoff |
+
+"Keep mine" resolves a marks conflict by resending the row with the server's current `version` as the new `baseVersion`. "Use theirs" discards the local change.
+
+### 14.5 Security and storage
+
+- Store only what's needed offline: the rosters and assessments the teacher can access, not parent contacts, fees or medical flags.
+- **Wipe IndexedDB and caches on logout, on token revocation and on account change.** Shared phones are common.
+- Idle timeout still applies. If the token expires while offline, queued operations stay and sync after the next login, but only for the same user (the queue is keyed by user ID).
+- Never sync an operation that belongs to another user. The server uses `req.user`, not any user ID in the payload.
+
+---
+
+## 15. Frontend architecture
+
+### 15.1 Stack and structure
+
+| Concern | Choice | Notes |
+|---|---|---|
+| Framework | React + TypeScript + Vite | Matches the PERN stack |
+| Routing | React Router | Route-level code splitting, so the Today screen loads fast |
+| Server state | TanStack Query | Caching, retries, optimistic updates, persistence |
+| Offline storage | IndexedDB through Dexie | Outbox queue and persisted read cache |
+| PWA | `vite-plugin-pwa` (Workbox) | App shell precache only (see 15.8) |
+| Lists and grids | TanStack Virtual | For rosters above about 60 rows |
+| Validation | Zod, shared with the backend if possible | One schema per request body |
+| i18n | `react-i18next` | `en` and `sw` from day one |
+| UI | Your existing component kit | Large touch targets, no hover-only actions |
+
+### 15.2 Route map
+
+| Route | Screen | Bottom tab |
+|---|---|---|
+| `/` | Today | Today |
+| `/classes` | My classes | Classes |
+| `/classes/:streamId` | Class overview and roster | Classes |
+| `/classes/:streamId/students/:studentId` | Student profile (scoped) | Classes |
+| `/mark` | Registers and assessments hub | Mark |
+| `/mark/registers/:sessionId` | Attendance register | Mark |
+| `/mark/assessments/:id` | Marks grid | Mark |
+| `/mark/assessments/:id/analysis` | Class analysis | Mark |
+| `/mark/remarks/:streamId` | Report remarks (class teacher) | Mark |
+| `/teach` | Timetable and planning hub | Teach |
+| `/teach/timetable` | Week view, cover and swaps | Teach |
+| `/teach/schemes/:id` | Scheme of work editor | Teach |
+| `/teach/plans/:id` | Lesson plan | Teach |
+| `/messages` | Notices, announcements, parent messages | Messages |
+| `/me` | Profile, leave, payslips, documents, settings | Me |
+| `/hod/*`, `/duty/*`, `/boarding/*`, `/club/*` | Role extras, shown only if the scope includes the role | via Today and Me |
+
+Role extras are **feature-flagged by scope**: the navigation asks `GET /teacher/me` for the teacher's roles and only shows entries they hold.
+
+### 15.3 Data fetching conventions
+
+```ts
+// query keys: [scope, resource, params]
+export const qk = {
+  today:      (date: string) => ['teacher', 'today', date] as const,
+  classes:    () => ['teacher', 'classes'] as const,
+  roster:     (streamId: string) => ['teacher', 'roster', streamId] as const,
+  register:   (id: string) => ['teacher', 'register', id] as const,
+  grid:       (id: string) => ['teacher', 'grid', id] as const,
+  timetable:  (week: string) => ['teacher', 'timetable', week] as const,
+};
+```
+
+| Data | `staleTime` | Notes |
+|---|---|---|
+| Today | 30 s | Refetch on focus and on pull-to-refresh |
+| Classes, rosters | 10 min | Persisted for offline reads |
+| Timetable | 1 hour | Persisted |
+| Register, marks grid | 0 (always fresh when online) | Local edits override until synced |
+| Notices | 2 min | |
+
+Persist the read cache with TanStack Query's persister (IndexedDB), keyed by user ID, and **wipe it on logout**.
+
+### 15.4 API client
+
+```ts
+// api/client.ts
+export async function api<T>(path: string, init: RequestInit & { idempotencyKey?: string } = {}): Promise<T> {
+  const headers = new Headers(init.headers);
+  headers.set('Content-Type', 'application/json');
+  headers.set('Authorization', `Bearer ${getAccessToken()}`);
+  if (init.method && init.method !== 'GET') headers.set('Idempotency-Key', init.idempotencyKey ?? crypto.randomUUID());
+
+  let res = await fetch(`/api${path}`, { ...init, headers });
+  if (res.status === 401 && (await refreshToken())) {                 // one silent retry
+    headers.set('Authorization', `Bearer ${getAccessToken()}`);
+    res = await fetch(`/api${path}`, { ...init, headers });
+  }
+  if (!res.ok) throw await toApiError(res);                            // { code, message, details, status }
+  return res.json();
+}
+```
+
+**Idempotency rule:** generate the key **once per user action** (when the form or grid change is created) and reuse it on every retry of that action. A new key per retry defeats the purpose.
+
+### 15.5 Offline storage and the outbox
+
+```ts
+// offline/db.ts
+import Dexie, { type Table } from 'dexie';
+
+export type OutboxStatus = 'PENDING' | 'SYNCING' | 'FAILED' | 'CONFLICT' | 'REJECTED';
+export interface OutboxOp {
+  id?: number; userId: string; clientOpId: string;
+  type: 'ATTENDANCE_SUBMIT' | 'MARKS_UPSERT';
+  entityKey: string;                  // 'marks:<assessmentId>' or 'register:<sessionId>'
+  payload: any; createdAt: string; attempts: number; status: OutboxStatus;
+  lastCode?: string; lastMessage?: string; result?: unknown;
+}
+
+class PortalDB extends Dexie {
+  outbox!: Table<OutboxOp, number>;
+  constructor() {
+    super('teacher-portal');
+    this.version(1).stores({ outbox: '++id, userId, clientOpId, status, entityKey' });
+  }
+}
+export const portalDB = new PortalDB();
+export const wipeOfflineData = async () => { await portalDB.outbox.clear(); /* and clear the Query persister */ };
+```
+
+```ts
+// offline/outbox.ts
+/** Queue a change. Pending edits to the same entity are merged so the server gets one operation, not fifty. */
+export async function enqueue(userId: string, op: Pick<OutboxOp, 'type' | 'entityKey' | 'payload'>) {
+  await portalDB.transaction('rw', portalDB.outbox, async () => {
+    const pending = await portalDB.outbox.where('entityKey').equals(op.entityKey)
+      .filter(o => o.userId === userId && o.status === 'PENDING').first();
+
+    if (pending && op.type === 'MARKS_UPSERT') {
+      const byStudent = new Map<string, any>(pending.payload.rows.map((r: any) => [r.studentId, r]));
+      for (const r of op.payload.rows) byStudent.set(r.studentId, { ...byStudent.get(r.studentId), ...r });   // later edit wins, keeps the first baseVersion
+      await portalDB.outbox.update(pending.id!, { payload: { ...pending.payload, rows: [...byStudent.values()] } });
+    } else if (pending && op.type === 'ATTENDANCE_SUBMIT') {
+      await portalDB.outbox.update(pending.id!, { payload: op.payload });
+    } else {
+      await portalDB.outbox.add({ ...op, userId, clientOpId: crypto.randomUUID(), createdAt: new Date().toISOString(), attempts: 0, status: 'PENDING' });
+    }
+  });
+  void syncNow(userId);
+}
+```
+
+```ts
+// offline/sync.ts
+let running = false;
+
+export async function syncNow(userId: string) {
+  if (running || !navigator.onLine) return;
+  running = true;
+  try {
+    const ops = await portalDB.outbox.where('status').anyOf('PENDING', 'FAILED').filter(o => o.userId === userId).sortBy('createdAt');
+    for (let i = 0; i < ops.length; i += 20) {
+      const batch = ops.slice(i, i + 20);
+      await portalDB.outbox.bulkPut(batch.map(o => ({ ...o, status: 'SYNCING' as const })));
+      try {
+        const { data } = await api<{ data: { results: any[] } }>('/teacher/sync', {
+          method: 'POST', body: JSON.stringify({ ops: batch.map(({ clientOpId, type, payload, createdAt }) => ({ clientOpId, type, payload, createdAt })) }),
+        });
+        for (const r of data.results) {
+          const op = batch.find(b => b.clientOpId === r.clientOpId)!;
+          if (r.status === 'APPLIED' || r.status === 'DUPLICATE') await portalDB.outbox.delete(op.id!);
+          else if (r.status === 'CONFLICT') await portalDB.outbox.update(op.id!, { status: 'CONFLICT', result: r });
+          else await portalDB.outbox.update(op.id!, r.retryable
+            ? { status: 'FAILED', attempts: op.attempts + 1, lastCode: r.code }
+            : { status: 'REJECTED', lastCode: r.code, lastMessage: r.message });
+        }
+        queryClient.invalidateQueries({ queryKey: ['teacher'] });
+      } catch {                                                        // network or 5xx: put the batch back and back off
+        await portalDB.outbox.bulkPut(batch.map(o => ({ ...o, status: 'FAILED' as const, attempts: o.attempts + 1 })));
+        scheduleRetry(Math.min(60_000, 2 ** Math.max(...batch.map(o => o.attempts + 1)) * 1000));
+        return;
+      }
+    }
+  } finally { running = false; }
+}
+
+// Triggers
+window.addEventListener('online', () => void syncNow(currentUserId()));
+document.addEventListener('visibilitychange', () => { if (!document.hidden) void syncNow(currentUserId()); });
+setInterval(() => void syncNow(currentUserId()), 30_000);
+```
+
+**UI states the outbox drives** (a small `SyncStatus` component in the header and on each affected screen):
+
+| State | Display |
+|---|---|
+| Online, nothing queued | Nothing |
+| Offline | Banner: "You're offline. Attendance and marks will be saved on this phone." |
+| Queued | Chip: "3 changes waiting to sync" |
+| Syncing | Spinner chip |
+| Synced | Brief "Saved" toast, then clear |
+| `CONFLICT` or `REJECTED` | Persistent red chip. Opens a review sheet listing each item with its action (keep mine, use theirs, create change request, discard) |
+
+### 15.6 The marks grid
+
+Behaviour to build in from the start:
+
+| Feature | Detail |
+|---|---|
+| Layout | Sticky header and first columns (admission number, name). Virtualised rows. Fixed row height for smooth scrolling on low-end phones |
+| Navigation | `Enter` or `↓` moves down, `Tab` or `→` moves right, `Shift` reverses, `Esc` reverts the cell. On mobile, a numeric keypad opens and a "Next" button advances |
+| Entry codes | `a` marks Absent, `e` Excused, `n` Not sat. In rubric mode, `1` to `4` or the level code selects the level |
+| Paste | Pasting multiple lines from Excel fills downward (split on newlines and tabs) |
+| Validation | Immediate: out of range turns the cell red with the allowed range. Never silently clamp |
+| Autosave | Debounced per row (about 800 ms after the last keystroke), batched into one `PUT`. Each cell shows saved, saving or error |
+| Progress | "31 of 44 entered", with a filter for "missing only" |
+| Locked | Read-only with a banner: "Marks locked on 18 Feb. Request a change" |
+| Safety | A warning when leaving with unsaved or queued edits, and never lose an edit if the request fails |
+
+```ts
+// features/marks/useMarksGrid.ts (skeleton)
+type Cell = { value: string; status: ScoreStatus; version: number; dirty: boolean; state: 'idle' | 'saving' | 'error' | 'conflict'; error?: string; server?: any };
+
+export function useMarksGrid(assessmentId: string) {
+  const { data } = useQuery({ queryKey: qk.grid(assessmentId), queryFn: () => api(`/teacher/assessments/${assessmentId}/grid`) });
+  const [cells, setCells] = useState<Record<string, Cell>>({});                 // studentId -> cell
+  const dirty = useRef(new Set<string>());
+  const flushTimer = useRef<number>();
+
+  useEffect(() => { if (data) setCells(toCells(data)); }, [data]);
+
+  const setCell = (studentId: string, patch: Partial<Cell>) => {
+    const err = validateLocally(data!.assessment, patch);                       // same rules as the server
+    setCells(c => ({ ...c, [studentId]: { ...c[studentId], ...patch, dirty: !err, state: err ? 'error' : 'idle', error: err } }));
+    if (!err) { dirty.current.add(studentId); clearTimeout(flushTimer.current); flushTimer.current = window.setTimeout(flush, 800); }
+  };
+
+  const flush = async () => {
+    const ids = [...dirty.current]; if (!ids.length) return; dirty.current.clear();
+    const rows = ids.map(id => ({ studentId: id, score: cells[id].value, status: cells[id].status, baseVersion: cells[id].version }));
+    setCells(c => Object.fromEntries(Object.entries(c).map(([id, cell]) => [id, ids.includes(id) ? { ...cell, state: 'saving' } : cell])));
+    if (!navigator.onLine) { await enqueue(userId, { type: 'MARKS_UPSERT', entityKey: `marks:${assessmentId}`, payload: { assessmentId, rows } }); return markQueued(ids); }
+    try {
+      const { data: res } = await api<any>(`/teacher/assessments/${assessmentId}/scores`, { method: 'PUT', body: JSON.stringify({ rows }) });
+      applyResults(res.results);                                                // SAVED -> clear dirty, bump version; INVALID -> error; CONFLICT -> show chip with server value
+    } catch (e) {
+      if (isNetworkError(e)) { await enqueue(userId, { type: 'MARKS_UPSERT', entityKey: `marks:${assessmentId}`, payload: { assessmentId, rows } }); markQueued(ids); }
+      else markError(ids, e);
+    }
+  };
+  return { cells, setCell, flush, progress: computeProgress(cells) };
+}
+```
+
+### 15.7 The attendance register screen
+
+- Opens straight from the Today "next lesson" card or the register task. The roster loads from the cache first, then refreshes.
+- Everyone starts as present, so a normal day takes one tap (Submit). Tap a student to cycle `Present → Absent → Late`, with long-press for `Excused` and a note.
+- Pre-filled statuses (exeat, sick bay, approved absence) show a small icon and label, and need a deliberate tap to change.
+- A sticky footer shows the live count (present, absent, late) and the Submit button.
+- Submit works offline (queued), and the confirmation says whether it was sent or saved on the phone.
+
+### 15.8 PWA setup
+
+```ts
+// vite.config.ts
+VitePWA({
+  registerType: 'prompt',                       // show "Update available" instead of reloading under a teacher mid-entry
+  manifest: { name: 'School Teacher Portal', short_name: 'Teacher', display: 'standalone', start_url: '/', theme_color: '#0f172a', icons: [/* 192, 512, maskable */] },
+  workbox: { navigateFallback: '/index.html', globPatterns: ['**/*.{js,css,html,svg,png,woff2}'], runtimeCaching: [] },   // app shell only
+})
+```
+
+**Decision:** the service worker caches the **app shell only**. API data is cached by TanStack Query's IndexedDB persister, not by Workbox, so one logout action wipes all personal data. Never cache authenticated API responses in the service worker.
+
+### 15.9 i18n and accessibility
+
+- All strings through `t('…')`, with `en.json` and `sw.json`. Keep keys by feature (`marks.progress`, `register.submit`). Format dates and numbers with `Intl` using `en-KE` and `sw-KE`.
+- Touch targets at least 44 px. Contrast that works in bright sunlight. Don't rely on colour alone for absent, late and conflict states (use icons and text too).
+- Support system font scaling, and test with TalkBack on at least one real device.
+
+### 15.10 Building the frontend first (mock the contract)
+
+The whole frontend can be built before the backend exists:
+
+1. Define request and response types in `api/types.ts` from sections 6 to 14 (Zod schemas, so they validate mocks too).
+2. Mock with **MSW** (Mock Service Worker) so the app runs against realistic responses, including errors, slow responses, conflicts and locked states.
+3. Switch to the real API by changing the base URL. The screens shouldn't change.
+
+```ts
+// mocks/handlers.ts
+export const handlers = [
+  http.get('/api/teacher/today', () => HttpResponse.json(todayFixture)),
+  http.put('/api/teacher/assessments/:id/scores', async ({ request }) => {
+    const { rows } = await request.json() as any;
+    return HttpResponse.json({ data: { results: rows.map((r: any) =>
+      Number(r.score) > 30 ? { studentId: r.studentId, result: 'INVALID', error: 'OUT_OF_RANGE' }
+                           : { studentId: r.studentId, result: 'SAVED', version: (r.baseVersion ?? 0) + 1 }) } });
+  }),
+];
+```
+
+**Fixtures to prepare:** a normal day, a day with cover and duty, a class of 60 students, a locked assessment, a conflict response, a slow network (3 s delay), and an offline-then-online sequence.
+
+---
+
+## 16. API index and contracts
+
+All routes are under `/teacher`, behind `authenticate → tenantScope → requireFeature('teacherPortal') → teacherContext`. Money does not appear here. Errors use `{ error: { code, message, details } }`.
+
+| Area | Endpoint | Purpose |
+|---|---|---|
+| **Me** | `GET /me` | Profile, roles, flags, feature flags |
+| | `PATCH /me` | Limited profile fields |
+| **Today** | `GET /today?date=` | Dashboard (section 6) |
+| **Classes** | `GET /classes` | My classes, streams, subjects, student counts |
+| | `GET /classes/:streamId/students` | Roster with flags and photo |
+| | `GET /students/:id` | Scoped student profile |
+| | `GET /classes/:streamId/results` | Consolidated results (class teacher, read-only, from Grades) |
+| **Registers** | `POST /registers/open` | Open or fetch a session |
+| | `GET /registers?date=` | Registers I should take today |
+| | `GET /registers/:id` | Roster with pre-filled statuses |
+| | `PUT /registers/:id/records` | Save changed rows |
+| | `POST /registers/:id/submit` | Submit |
+| | `POST /registers/:id/corrections` | Request a correction after the lock |
+| **Assessments** | `GET /assessments?termId=&subjectId=&streamId=` | My assessments |
+| | `POST /assessments` · `PATCH /assessments/:id` · `POST /assessments/:id/clone` | Create, edit while `DRAFT` or `OPEN`, clone |
+| | `GET /assessments/:id/grid` | Marks grid |
+| | `PUT /assessments/:id/scores` | Save marks (per-row results) |
+| | `POST /assessments/:id/submit` | Declare complete |
+| | `POST /assessments/:id/change-requests` | After the lock |
+| | `GET /assessments/:id/import-template` · `POST …/import/preview` · `POST …/import/commit` | Excel import |
+| | `GET /assessments/:id/analysis` | Class analysis |
+| | `GET /rubric-scales` | CBC scales and levels |
+| **Approvals** | `GET /approvals/inbox` | Change requests, swaps, schemes, exeats, leave cover waiting on me |
+| | `POST /change-requests/:id/approve` · `/reject` | Exams officer, HOD, manager |
+| **Remarks** | `GET /remarks/class/:streamId` · `PUT /remarks/:studentId` · `POST /remarks/class/:streamId/submit` | Section 9 |
+| | `GET/POST /remark-snippets` | Comment bank |
+| **Planning** | `GET/POST /schemes` · `PUT /schemes/:id/weeks` · `POST /schemes/:id/submit\|copy\|request-changes` | Schemes of work |
+| | `GET/POST /lesson-plans` · `PUT /lesson-plans/:id` | Lesson plans |
+| | `POST /work-covered` | Record work covered |
+| | `GET /hod/schemes` · `POST /hod/schemes/:id/approve\|return` | HOD review |
+| **Timetable** | `GET /timetable?week=` · `GET /cover` | My week, cover |
+| | `POST /swaps` · `POST /swaps/:id/accept\|decline\|approve\|reject` | Swaps |
+| **Communication** | `GET /notices` · `POST /notices/:id/read` | School notices |
+| | `POST /announcements` | Class announcements |
+| | `GET /message-templates` · `POST /messages` · `GET /messages?studentId=` | Parent messaging |
+| **Leave and pay** | `GET /leave/balances` · `GET/POST /leave/requests` · `POST /leave/requests/:id/cancel` · `GET /leave/impact` | Leave |
+| | `GET /payslips` · `GET /payslips/:id/pdf` · `GET /documents` | Self-service |
+| **Sync** | `POST /sync` | Offline operations (section 14) |
+
+---
+
+## 17. Security, privacy and audit
+
+**Access**
+- Every query is scoped by `schoolId` and by the teacher's scope. Test each endpoint with a teacher from another class and another school.
+- Return `404` for out-of-scope resources. Use `403` only for actions on visible resources.
+- Never accept `staffId`, `teacherId` or `userId` from the client to decide whose data to return. Use `req.scope`.
+- Tokens: short-lived access tokens, rotating refresh tokens, and an idle timeout suited to shared phones. Revoking a user must also invalidate sync.
+
+**Student data minimisation**
+- Show name, photo, admission number, class, flags, attendance and marks summaries, and guardian contact. Exclude fees, medical records and full disciplinary details. Use flags with a short, safe label ("allergy alert", "open welfare case: see class teacher").
+- Photos are served from a private store with signed URLs, never public links.
+- Avoid bulk exports of student lists or guardian phone numbers. If export is needed, restrict to class teachers, watermark it, and audit it.
+
+**Audit events to record** (using your explicit audit helper): marks saved (with count and source), marks changed after lock (change request and approver), register submitted, register corrected, scheme approved or returned, parent message queued or blocked, announcement posted, swap approved, profile changed, leave requested, import committed, and sync operations rejected for security reasons.
+
+**Abuse limits**
+- Rate-limit `/sync`, `/messages` and import endpoints per user.
+- Limit upload size and type (xlsx and csv only), and parse with a library that doesn't execute macros.
+- Sanitise any rendered user text (remarks, announcements) to avoid script injection.
+
+**Data protection**
+- The school is the data controller. Document what teachers can see and for what purpose, define retention for message logs and drafts, and respect deletion and correction requests under the Kenya Data Protection Act. Take legal advice on parent messaging and children's data before launch.
+
+---
+
+## 18. Performance
+
+| Budget | Target |
+|---|---|
+| App shell (JS, gzipped) | Under about 200 KB for the first route, with the rest lazy-loaded |
+| Today API response | Under 300 ms p95 at the server, under 20 KB |
+| Time to interactive on a mid-range Android on a throttled 3G profile | Under about 5 s on first load, under 2 s on repeat |
+| Marks grid with 60 rows | Smooth scrolling and typing with no dropped input |
+| Sync batch of 20 operations | Under 2 s |
+
+How to hit them:
+- Virtualise long rosters, and use fixed row heights.
+- Return only the fields each screen needs, and keep photos as small thumbnails.
+- Run Today's widgets in parallel with a per-widget timeout, and cache for 30 seconds.
+- Confirm the indexes in section 4, and check `EXPLAIN` for the Today and grid queries with a 1,000-student school.
+- Test on a real low-end phone, not only on a desktop with throttling.
+
+---
+
+## 19. Testing plan
+
+### 19.1 Must-have backend tests
+
+**Scope and access (critical)**
+- A teacher cannot read a student, register, assessment or marks outside their classes (expect 404), and cannot edit another teacher's assessment.
+- A cover teacher gets access for that lesson and date, and loses it the next day.
+- A class teacher can view all subjects' marks for their stream, read-only.
+- A user from another school gets 404 for every ID. Test this for **every** list and get endpoint.
+- Removing a teacher's allocation removes access within the scope cache window.
+
+**Marks**
+- Score above max, negative, non-numeric and 3 decimals are rejected per row, and valid rows in the same request still save.
+- Absent, excused and not-sat rows store no score.
+- Rubric mode rejects a level from another scale.
+- A stale `baseVersion` returns `CONFLICT` with the server value and doesn't overwrite.
+- Concurrent saves of the same row: exactly one wins, and the other gets `CONFLICT`.
+- Locked assessments reject edits, and the lock job locks at `lockAt`.
+- A change request cannot be approved by its requester. Approval applies the change, writes history with the approver and links the request.
+- History rows can't be updated or deleted.
+- Import preview flags unknown admission numbers, duplicates and out-of-range values, and commit applies exactly what the preview showed.
+
+**Attendance**
+- Pre-fill marks exeat, sick bay, approved absence and suspended students correctly.
+- Opening a register twice returns the same session. Submitting twice is a no-op.
+- A teacher outside the stream can't take its register.
+
+**Sync**
+- The same `clientOpId` sent twice applies once and returns the original result.
+- An operation and its record commit together. Simulate a crash between them and confirm neither or both persist.
+- A conflict on one marks row still applies the others.
+- An operation older than the limit is rejected.
+- An operation for a locked assessment or register is rejected with the right code.
+
+**Remarks, planning, messaging**
+- Remarks respect the open and close window and the author rules.
+- Only the HOD of the department can approve a scheme. Edits are blocked after approval.
+- Messages are blocked when messaging is off, when free text isn't allowed, over the rate limit, and for guardians outside the teacher's scope. Quiet hours delay delivery.
+
+**Today**
+- One failing widget returns partial results and does not fail the request.
+- Tasks appear and disappear correctly as registers are submitted and marks entered.
+
+### 19.2 Frontend and end-to-end tests
+
+- Unit tests for local validation, the outbox merge logic and the conflict resolution helpers.
+- Component tests for the grid (keyboard navigation, paste, validation, locked state) and the register (default present, prefilled statuses).
+- **Playwright with offline mode:** take attendance offline, reload the page, go online, and confirm it syncs once. Enter marks offline, change the same row on the server, and confirm the conflict chip appears.
+- Accessibility checks (axe) on the main screens, plus a manual TalkBack pass.
+- Performance check on a throttled low-end profile, with a budget enforced in CI (Lighthouse CI).
+
+### 19.3 Sample tests
+
+```ts
+// scores.service.test.ts (Vitest, real database)
+it('rejects out-of-range scores but still saves valid rows', async () => {
+  const { scope, assessment, students } = await setupAssessment({ max: '30' });
+  const res = await db.transaction(tx => upsertScores(tx, scope, assessment.id, [
+    { studentId: students[0].id, score: '25' },
+    { studentId: students[1].id, score: '31' },
+  ]));
+  expect(res.map(r => r.result)).toEqual(['SAVED', 'INVALID']);
+});
+
+it('returns CONFLICT for a stale baseVersion and keeps the server value', async () => {
+  const { scope, assessment, students } = await setupAssessment({ max: '30' });
+  await saveScore(scope, assessment.id, students[0].id, '20');               // version 1
+  await saveScore(scope, assessment.id, students[0].id, '22', 1);            // version 2 (another device)
+  const res = await db.transaction(tx => upsertScores(tx, scope, assessment.id, [{ studentId: students[0].id, score: '18', baseVersion: 1 }]));
+  expect(res[0]).toMatchObject({ result: 'CONFLICT', server: { score: '22.00', version: 2 } });
+});
+
+it('is invisible to a teacher from another stream', async () => {
+  const { assessment } = await setupAssessment({ max: '30' });
+  const outsider = await scopeFor(await createTeacher({ stream: 'other' }));
+  await expect(db.transaction(tx => upsertScores(tx, outsider, assessment.id, []))).rejects.toMatchObject({ code: 'NOT_FOUND' });
+});
+```
+
+---
+
+## 20. Phased delivery plan with acceptance criteria
+
+Sizes: **S** a few days, **M** 1 to 2 weeks, **L** 2 to 3 weeks, for one developer. They are rough. Phases map to the roadmap in the design (R1 to R5).
+
+| # | Phase | Roadmap | Size | Depends on |
+|---|---|---|---|---|
+| 0 | Alignment, contracts, scope service | – | S | none |
+| 1 | Shell, Today, classes, timetable (read), profile and leave | R1 | M | 0 |
+| 2 | Attendance (online) | R1 | M | 1 |
+| 3 | Assessments and marks grid (online) | R1 | L | 1 |
+| 4 | Offline, PWA and sync | R3 | L | 2, 3 |
+| 5 | Assessment depth: import, locking, change requests, analysis, CBC rubrics | R2 | M | 3 |
+| 6 | Report remarks and the class teacher view | R2 | M | 5 |
+| 7 | Planning and communication | R3 | L | 1 |
+| 8 | Role extras: HOD, patron, boarding duty, welfare, payslips, swaps | R4 | L | 1, other modules |
+| 9 | Hardening, pilot and launch | – | M | all |
+
+### Phase 0: Alignment (S)
+**Tasks:** complete the section 0 checklist. Write the API types and Zod schemas for sections 6 to 14. Set up MSW fixtures. Build `loadTeacherScope`, `teacherContext`, `requireFeature` and the portal settings table, with tests.
+**Done when:** the scope tests (19.1) pass, and the frontend runs against mocks.
+
+### Phase 1: Shell, Today, classes, timetable, profile and leave (M)
+**Tasks:** app shell, routing, bottom navigation, auth and token refresh, i18n scaffolding, offline banner. `GET /today` with partial results, classes and rosters, student profile (scoped), my timetable and cover, profile edit and leave with impact preview.
+**Done when:** a teacher logs in on a phone and sees an accurate day, only their classes and students, and can request leave. Another teacher's data is never reachable.
+
+### Phase 2: Attendance online (M)
+**Tasks:** open, get, save, submit and correction endpoints calling the attendance module. Pre-fill. Register screen. Register-due task and alerts on Today.
+**Done when:** a normal register takes under 30 seconds, pre-filled statuses appear with labels, and a locked register offers a correction.
+
+### Phase 3: Assessments and marks online (L)
+**Tasks:** create and clone assessments, grid endpoint, `upsertScores` with history and conflicts, submit, the grid component (keyboard, paste, autosave, validation), marks-due task and progress.
+**Done when:** a teacher can enter 44 marks in under two minutes, edit them, see per-cell save states, and get a clear conflict when two devices edit the same cell.
+
+### Phase 4: Offline, PWA and sync (L)
+**Tasks:** manifest and app-shell caching, Query persister, Dexie outbox with merging, `/teacher/sync` with replay safety, sync status UI, conflict and rejection review sheet, wipe on logout.
+**Done when:** the Playwright offline tests pass, an operation replayed twice applies once, and logout leaves no student data on the device.
+
+### Phase 5: Assessment depth (M)
+**Tasks:** Excel template, preview and commit, lock job and reminders, change requests and approval inbox, analysis endpoint and screen, rubric scales and the rubric grid.
+**Done when:** a locked assessment can only change through an approved request with full history, imports show every error before saving, and rubric assessments work end to end.
+
+### Phase 6: Remarks (M)
+**Tasks:** remarks window, class list with stats and suggested category, comment bank, submit flow, return and approve states.
+**Done when:** a class teacher can complete remarks for a class of 44 and submit, and the principal can return one with a note.
+
+### Phase 7: Planning and communication (L)
+**Tasks:** schemes of work with HOD approval and copy-forward, lesson plans, work covered, class announcements, parent messaging with templates, rate limit, quiet hours and logging, notices with read receipts.
+**Done when:** the HOD sees completion by teacher, parent messages respect every rule in 11.2, and the message log appears on the student record.
+
+### Phase 8: Role extras (L)
+**Tasks:** swaps, HOD dashboards, patron tools (reusing co-curricular), boarding duty (roll calls and exeats), teacher-on-duty, welfare and behaviour logging, payslips and documents, requisitions where those modules exist.
+**Done when:** each role sees its extras only when assigned, and removing the assignment removes them.
+
+### Phase 9: Hardening, pilot and launch (M)
+**Tasks:** full tenant-isolation sweep, performance tuning against the budgets, accessibility pass, translation review, error copy review, pilot (section 21), documentation.
+**Done when:** all of section 19 is green, pilot feedback is addressed, and the budgets are met on a real low-end phone.
+
+### Definition of done (every phase)
+- Backend: scoped queries, idempotent writes, audit calls, tests including negative cases
+- Frontend: loading, empty, error and offline states for every screen. Keyboard and screen-reader pass on the main flow
+- Contract and MSW fixtures updated, translations added for `en` and `sw`
+- Feature flag in place and off by default for schools not in the pilot
+
+---
+
+## 21. Rollout and pilot
+
+**Feature flags per school:** `teacherPortal.enabled`, `lessonAttendance`, `parentMessaging`, `cbcRubrics`, `offlineSync`. Roll out in this order: Today and classes, attendance, marks, offline, then the rest.
+
+**Pilot plan**
+1. **One school, 3 to 5 teachers** (include a class teacher, a subject teacher with several classes, and an HOD), for two to four weeks, on their own phones.
+2. **Weekly 20-minute check-in** and an in-app "Report a problem" button that attaches the screen and the user's recent sync state.
+3. **Run in parallel** with the paper register or existing process for the first two weeks, then retire the paper process once the numbers match.
+4. **Expand** to a full staff only when the exit criteria are met.
+
+**Pilot exit criteria**
+- At least 90 percent of registers submitted by the due time through the portal
+- Marks completion before the lock date for every pilot assessment, with no lost edits
+- Offline sync success above 99 percent, with every conflict resolved by the teacher without help
+- No scope or privacy incident
+- Teachers rate it faster than their old process
+
+**Metrics to watch:** weekly active teachers, registers submitted by 9 am, marks entered before the deadline, average time to submit a register, offline queue age, sync conflict and rejection rates, and support tickets by topic.
+
+**Support playbook:** a one-page guide per role in English and Swahili, with a short video of the register and marks flows. Common issues to prepare for: "my marks didn't save" (check the sync chip), "I can't see my class" (allocation missing), "the app asks me to log in again" (idle timeout), and "I'm offline for days" (operation age limit).
+
+---
+
+## 22. Appendix
+
+### 22.1 Error codes
+
+| Code | Meaning | HTTP |
+|---|---|---|
+| `NOT_FOUND` | Missing, or outside the teacher's scope | 404 |
+| `FORBIDDEN` | Visible but not editable by this teacher | 403 |
+| `NOT_IN_SCOPE` | Action on a class or student outside the assignment | 403 |
+| `NOT_A_STAFF_MEMBER` | The user has no active staff record | 403 |
+| `MARKS_LOCKED` | Assessment is locked | 422 |
+| `REGISTER_LOCKED` | Register is past its lock window | 422 |
+| `STUDENT_NOT_IN_CLASS` | Student not in the assessment's class | 422 |
+| `OUT_OF_RANGE` / `INVALID_NUMBER` / `SCORE_REQUIRED` / `INVALID_LEVEL` | Row-level validation errors | 422 |
+| `DUPLICATE_ASSESSMENT` | Same name for the class, subject and term | 409 |
+| `INCOMPLETE_MARKS` / `INCOMPLETE_REMARKS` | Submit blocked by missing entries | 422 |
+| `SOD_VIOLATION` | Requester cannot approve their own request | 422 |
+| `INVALID_STATE` | Status transition not allowed | 422 |
+| `MESSAGING_DISABLED` / `TEMPLATES_ONLY` / `RATE_LIMITED` / `MESSAGE_TOO_LONG` | Parent messaging rules | 422 / 429 |
+| `OP_TOO_OLD` | Offline operation exceeded the age limit | 422 |
+| `UNKNOWN_OP` | Unsupported sync operation | 422 |
+
+### 22.2 Settings and flags
+
+| Setting | Default | Notes |
+|---|---|---|
+| `teacherPortal.enabled` | off | Per school |
+| `parentMessaging` | `TEMPLATES_ONLY` | `OFF`, `TEMPLATES_ONLY`, `FREE_TEXT` |
+| `quietHours` | 20:00 to 06:00 | Messages queue until the end |
+| `messagesPerTeacherPerHour` | 30 | |
+| `registerOpenTime` / `registerDueTime` | 07:30 / 09:00 | Drives the register task |
+| `remarksOpenAt` / `remarksCloseAt` | unset | Remarks locked outside the window |
+| `maxOfflineAgeDays` | 7 | Sync rejects older operations |
+| `marksLockGraceHours` | 0 | Extra time after `lockAt` |
+
+### 22.3 Seed data
+
+- **Rubric scales:** 4-level (EE, ME, AE, BE with 4, 3, 2, 1 points) and 8-level (EE1, EE2, ME1, ME2, AE1, AE2, BE1, BE2 with 8 to 1).
+- **Remark snippet categories:** Excellent, Good, Improving, Declining, Needs support, Behaviour, Attendance. Seed two or three neutral, respectful examples per category using `{firstName}` and `{subject}`, and let schools edit them.
+- **Parent message templates:** `ABSENT_TODAY`, `LATE_ARRIVAL`, `COMMENDATION`, `HOMEWORK_REMINDER`, `MEETING_REQUEST`, `BEHAVIOUR_CONCERN` (contact-the-school wording only).
+- **Default assessment types:** CAT, Exam, Assignment, Practical, Project.
+
+### 22.4 Glossary
+
+- **Scope:** the set of classes, subjects, students and roles a teacher may access, computed on the server from assignments.
+- **Outbox:** the queue of changes stored on the device while offline, sent to the server when a connection returns.
+- **Idempotency key / clientOpId:** an ID that lets the server recognise a repeated request and avoid applying it twice.
+- **Base version:** the version of a record the client last saw, used to detect that someone else changed it.
+- **Lock:** the point after which marks or a register can only change through an approved request.
+- **Cover:** a lesson taught by a substitute teacher, which grants temporary access for that lesson.
+- **CBC:** the Competency Based Curriculum, which uses performance levels (EE, ME, AE, BE) alongside or instead of numeric marks.

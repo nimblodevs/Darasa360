@@ -43,8 +43,11 @@ import { formatDate } from '@/lib/format';
 import {
   addLibraryBookCopies,
   bulkImportLibraryBooks,
+  createLibraryReservation,
   getLibraryBook,
+  getLibrarySettings,
   getLibrarySummary,
+  issueLibraryLoan,
   listLibraryBooks,
   listLibraryCategories,
   updateLibraryCopy,
@@ -359,6 +362,7 @@ function BookDetailsDialog({
   onEdit,
   onManageCopies,
   onQuickIssue,
+  onBorrow,
 }: {
   initialBook: Pick<LibraryBook, 'id' | 'title' | 'author'> & Partial<LibraryBook>;
   schoolId: string;
@@ -367,6 +371,7 @@ function BookDetailsDialog({
   onEdit: (book: LibraryBook) => void;
   onManageCopies: (bookId: string) => void;
   onQuickIssue: (book: LibraryBook, copy: LibraryCopy | null) => void;
+  onBorrow?: (book: LibraryBook) => void;
 }) {
   const detailQuery = useQuery({
     queryKey: libraryQueryKeys.bookDetail(schoolId, initialBook.id),
@@ -548,6 +553,11 @@ function BookDetailsDialog({
                 Issue book
               </Button>
             </div>
+          ) : onBorrow && availableCopies > 0 && !book.isReferenceOnly ? (
+            <Button size="sm" onClick={() => onBorrow(book)}>
+              <BookMarked className="h-3.5 w-3.5" />
+              Borrow book
+            </Button>
           ) : (
             <span />
           )}
@@ -566,8 +576,15 @@ type BookSortOption = 'title_asc' | 'title_desc' | 'author_asc' | 'available_des
 
 export default function LibraryPage() {
   const { profile, user } = useAuth();
-  const { tenant, currentBranchId, isAdmin, isPlatformAdmin, canAction, canManageTenantModule } =
-    useWorkspace();
+  const {
+    tenant,
+    currentBranchId,
+    isAdmin,
+    isPlatformAdmin,
+    portalPersona,
+    canAction,
+    canManageTenantModule,
+  } = useWorkspace();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
 
@@ -582,6 +599,7 @@ export default function LibraryPage() {
     canManageTenantModule('library');
 
   const scopedBorrowerId = canManageLibrary ? undefined : profile?.id ?? user?.id;
+  const selfBorrowerType = portalPersona === 'STUDENT' ? 'STUDENT' : 'TEACHER';
 
   const [todayIso] = useState(() => new Date().toISOString().slice(0, 10));
   const [bookSearch, setBookSearch] = useState('');
@@ -598,6 +616,9 @@ export default function LibraryPage() {
     (Pick<LibraryBook, 'id' | 'title' | 'author'> & Partial<LibraryBook>) | null
   >(null);
   const [inspectingBookId, setInspectingBookId] = useState<string | null>(null);
+  const [borrowingBook, setBorrowingBook] = useState<LibraryBook | null>(null);
+  const [borrowDueDate, setBorrowDueDate] = useState('');
+  const [borrowNotes, setBorrowNotes] = useState('');
   const [isExportingCsv, setIsExportingCsv] = useState(false);
 
   const [importOpen, setImportOpen] = useState(false);
@@ -690,6 +711,77 @@ export default function LibraryPage() {
     queryFn: () => listLibraryBooks({ schoolId, branchId, page: 1, pageSize: 100 }),
     enabled: Boolean(schoolId),
     staleTime: 60_000,
+  });
+
+  const settingsQuery = useQuery({
+    queryKey: ['library', 'settings', schoolId],
+    queryFn: () => getLibrarySettings(schoolId),
+    enabled: Boolean(schoolId && !canManageLibrary),
+  });
+
+  const defaultLoanDays =
+    selfBorrowerType === 'STUDENT'
+      ? (settingsQuery.data?.loanDaysStudent ?? 14)
+      : (settingsQuery.data?.loanDaysStaff ?? 30);
+
+  const openBorrowDialog = (book: LibraryBook) => {
+    const base = new Date(`${todayIso}T00:00:00.000Z`);
+    const nextDue = new Date(base.getTime() + defaultLoanDays * 86_400_000).toISOString().slice(0, 10);
+    setBorrowDueDate(nextDue);
+    setBorrowNotes('');
+    setBorrowingBook(book);
+  };
+
+  const selfBorrowMutation = useMutation({
+    mutationFn: () => {
+      if (!borrowingBook || !scopedBorrowerId) {
+        throw new Error('Unable to identify borrower account.');
+      }
+      return issueLibraryLoan(
+        {
+          bookId: borrowingBook.id,
+          borrowerType: selfBorrowerType,
+          borrowerId: scopedBorrowerId,
+          dueDate: borrowDueDate || todayIso,
+          notes: borrowNotes.trim() || undefined,
+        },
+        { schoolId, actorId: scopedBorrowerId }
+      );
+    },
+    onSuccess: async (loan) => {
+      await queryClient.invalidateQueries({ queryKey: libraryQueryKeys.all });
+      toast.success(`Borrowed "${loan.bookTitle}" — due ${formatDate(loan.dueDate)}.`);
+      setBorrowingBook(null);
+      setBorrowNotes('');
+    },
+    onError: (err) => toast.error(errorText(err, 'Unable to borrow book.')),
+  });
+
+  const reserveBookMutation = useMutation({
+    mutationFn: (book: LibraryBook) => {
+      if (!scopedBorrowerId) {
+        throw new Error('Unable to identify borrower account.');
+      }
+      const fullName =
+        `${profile?.first_name ?? ''} ${profile?.last_name ?? ''}`.trim() ||
+        profile?.email ||
+        'Borrower';
+      return createLibraryReservation(
+        {
+          bookId: book.id,
+          memberId: scopedBorrowerId,
+          memberName: fullName,
+          memberIdentifier: profile?.email || scopedBorrowerId,
+          memberType: selfBorrowerType,
+        },
+        { schoolId }
+      );
+    },
+    onSuccess: async (_res, book) => {
+      await queryClient.invalidateQueries({ queryKey: libraryQueryKeys.all });
+      toast.success(`Hold placed for "${book.title}".`);
+    },
+    onError: (err) => toast.error(errorText(err, 'Unable to place reservation.')),
   });
 
   const parsedImportRows = useMemo(() => parseImportCsv(csvText), [csvText]);
@@ -1326,6 +1418,21 @@ export default function LibraryPage() {
                                 </Link>
                               </Button>
                             </>
+                          ) : scopedBorrowerId && !book.isReferenceOnly ? (
+                            book.availableCopies > 0 ? (
+                              <Button size="sm" onClick={() => openBorrowDialog(book)}>
+                                Borrow
+                              </Button>
+                            ) : (
+                              <Button
+                                size="sm"
+                                variant="secondary"
+                                disabled={reserveBookMutation.isPending}
+                                onClick={() => reserveBookMutation.mutate(book)}
+                              >
+                                Reserve
+                              </Button>
+                            )
                           ) : null}
                         </div>
                       </td>
@@ -1383,7 +1490,66 @@ export default function LibraryPage() {
             setViewingBook(null);
             openIssueBookPage(book, copy);
           }}
+          onBorrow={
+            !canManageLibrary && scopedBorrowerId
+              ? (book) => {
+                  setViewingBook(null);
+                  openBorrowDialog(book);
+                }
+              : undefined
+          }
         />
+      ) : null}
+
+      {borrowingBook ? (
+        <Dialog open onOpenChange={(open) => !open && setBorrowingBook(null)}>
+          <DialogContent className="max-w-[calc(100%-2rem)] md:max-w-md">
+            <DialogHeader>
+              <DialogTitle>Borrow book</DialogTitle>
+              <DialogDescription>
+                {borrowingBook.title} · {borrowingBook.author} (
+                {borrowingBook.availableCopies} available)
+              </DialogDescription>
+            </DialogHeader>
+            <form
+              className="space-y-4"
+              onSubmit={(event) => {
+                event.preventDefault();
+                selfBorrowMutation.mutate();
+              }}
+            >
+              <div className="space-y-1.5">
+                <Label htmlFor="self-borrow-due-date">Return due date</Label>
+                <Input
+                  id="self-borrow-due-date"
+                  type="date"
+                  min={todayIso}
+                  value={borrowDueDate}
+                  onChange={(event) => setBorrowDueDate(event.target.value)}
+                  required
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="self-borrow-notes">Borrowing note (optional)</Label>
+                <Input
+                  id="self-borrow-notes"
+                  value={borrowNotes}
+                  onChange={(event) => setBorrowNotes(event.target.value)}
+                  placeholder="e.g. Lesson preparation for Year 10"
+                  maxLength={200}
+                />
+              </div>
+              <DialogFooter className="gap-2">
+                <Button type="button" variant="outline" size="sm" onClick={() => setBorrowingBook(null)}>
+                  Cancel
+                </Button>
+                <Button type="submit" size="sm" disabled={selfBorrowMutation.isPending || !borrowDueDate}>
+                  {selfBorrowMutation.isPending ? 'Borrowing…' : 'Confirm borrow'}
+                </Button>
+              </DialogFooter>
+            </form>
+          </DialogContent>
+        </Dialog>
       ) : null}
 
       {inspectingBookId ? (

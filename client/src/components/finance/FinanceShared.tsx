@@ -103,6 +103,7 @@ export interface JournalEntryDetailProps {
   branchName: (branchId: string | null | undefined) => string;
   currency: string;
   reversalEntry?: JournalEntry | null;
+  headerActions?: React.ReactNode;
   onClose?: () => void;
 }
 
@@ -115,7 +116,7 @@ export function JournalEntryDetailContent({
   branchName,
   currency,
   reversalEntry,
-}: Omit<JournalEntryDetailProps, 'onClose'>) {
+}: Omit<JournalEntryDetailProps, 'onClose' | 'headerActions'>) {
   const linesPagination = usePagination(lines);
   const debitTotal = lines.reduce((sum, line) => sum + Number(line.debit ?? 0), 0);
   const creditTotal = lines.reduce((sum, line) => sum + Number(line.credit ?? 0), 0);
@@ -150,6 +151,12 @@ export function JournalEntryDetailContent({
           <p className="text-xs font-medium text-muted-foreground">Fiscal period</p>
           <p className="mt-1 text-foreground">{period?.name ?? '—'}</p>
         </div>
+        {entry.reference ? (
+          <div>
+            <p className="text-xs font-medium text-muted-foreground">Reference</p>
+            <p className="mt-1 font-mono text-xs text-foreground">{entry.reference}</p>
+          </div>
+        ) : null}
         {reversalEntry ? (
           <div className="md:col-span-3">
             <p className="text-xs font-medium text-muted-foreground">Reversed by</p>
@@ -243,7 +250,7 @@ export function JournalEntryDetailContent({
 }
 
 export function JournalEntryDetailPanel(props: JournalEntryDetailProps) {
-  const { entry, onClose } = props;
+  const { entry, headerActions, onClose } = props;
   if (!entry) return null;
 
   return (
@@ -263,18 +270,21 @@ export function JournalEntryDetailPanel(props: JournalEntryDetailProps) {
             </CardTitle>
             <p className="mt-0.5 text-xs text-muted-foreground">{entry.description}</p>
           </div>
-          {onClose ? (
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              onClick={onClose}
-              aria-label={`Close ${entry.entry_no} inspector`}
-              className="h-8 w-8 shrink-0"
-            >
-              <X className="h-4 w-4" />
-            </Button>
-          ) : null}
+          <div className="flex items-center gap-2">
+            {headerActions}
+            {onClose ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                onClick={onClose}
+                aria-label={`Close ${entry.entry_no} inspector`}
+                className="h-8 w-8 shrink-0"
+              >
+                <X className="h-4 w-4" />
+              </Button>
+            ) : null}
+          </div>
         </div>
       </CardHeader>
       <CardContent className="p-4">

@@ -446,13 +446,13 @@ describe('Jenga API M-Pesa STK / USSD Payment Flows', () => {
 
     await user.click(screen.getByRole('button', { name: /M-Pesa \(Jenga STK\)/i }));
     await user.type(await screen.findByLabelText(/M-Pesa mobile number/i), '0722000000');
-    await user.click(screen.getByRole('button', { name: /Send M-Pesa STK Push \(Ksh\s*28,000\)/i }));
+    await user.click(screen.getByRole('button', { name: /Send M-Pesa STK Push \(Ksh\s*28,000(\.00)?\)/i }));
 
     await screen.findByText(/Prompt sent to 254722000000/i);
-    await user.click(screen.getByRole('button', { name: /Simulate M-Pesa PIN Confirm \(Ksh\s*28,000\)/i }));
+    await user.click(screen.getByRole('button', { name: /Simulate M-Pesa PIN Confirm \(Ksh\s*28,000(\.00)?\)/i }));
 
     await screen.findByText('M-Pesa payment settled');
-    expect(screen.getByText(/Remaining invoice balance: Ksh\s*84,000/i)).toBeInTheDocument();
+    expect(screen.getByText(/Remaining invoice balance: Ksh\s*84,000(\.00)?/i)).toBeInTheDocument();
 
     const { data: invoiceRow } = await supabase
       .from('invoices')

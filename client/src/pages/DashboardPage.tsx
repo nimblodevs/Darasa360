@@ -107,7 +107,18 @@ const EMPTY_INVOICES: Invoice[] = [];
 const EMPTY_LOGS: AuditLog[] = [];
 
 export default function DashboardPage() {
-  const { currentBranchId, scopedBranches, tenant, permissions, guardian, can } = useWorkspace();
+  const {
+    currentBranchId,
+    scopedBranches,
+    tenant,
+    permissions,
+    guardian,
+    student,
+    portalPersona,
+    isAdmin,
+    isPlatformAdmin,
+    can,
+  } = useWorkspace();
   const [sorting, setSorting] = useState<SortingState>([{ id: 'created_at', desc: true }]);
   const filters = useForm<InvoiceFilterValues>({
     resolver: zodResolver(invoiceFilterSchema),
@@ -284,8 +295,16 @@ export default function DashboardPage() {
 
   const collectionRate = billed > 0 ? Math.round((collected / billed) * 100) : 0;
 
+  if (permissions.length === 0 && (student || portalPersona === 'STUDENT')) {
+    return <SystemUserDashboardPage role="STUDENT" />;
+  }
+
   if (permissions.length === 0 && guardian) {
     return <SystemUserDashboardPage role="PARENT" />;
+  }
+
+  if (portalPersona === 'TEACHER' && !isAdmin && !isPlatformAdmin) {
+    return <SystemUserDashboardPage role="TEACHER" />;
   }
 
   if (isLoading) {
