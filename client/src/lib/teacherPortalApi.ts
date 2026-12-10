@@ -2,6 +2,7 @@ import { supabase } from '@/lib/supabase';
 import type {
   Assessment,
   AssessmentAnalysis,
+  AssessmentMode,
   AssessmentScore,
   AssessmentScoreHistoryItem,
   AssessmentScoreStatus,
@@ -307,7 +308,7 @@ export async function getTeacherTodayDashboard(params: {
             .eq('status', 'ASSIGNED'),
           supabase.from('subjects').select('id, name').eq('tenant_id', params.schoolId),
           supabase.from('classrooms').select('id, name').eq('tenant_id', params.schoolId),
-          supabase.from('rooms').select('id, name').eq('tenant_id', params.schoolId),
+          supabase.from('timetable_rooms').select('id, name').eq('tenant_id', params.schoolId),
           supabase.from('profiles').select('id, first_name, last_name').eq('tenant_id', params.schoolId),
           supabase
             .from('attendance_sessions')
@@ -3137,15 +3138,25 @@ export async function generateLessonPlansFromScheme(params: {
   scheme: SchemeOfWork & { weeks: SchemeWeek[]; topics: SchemeTopic[] };
   teacherId: string;
   termStartMondayIso?: string;
-}): Promise<{ createdCount: number; skippedCount: number }> {
+  dryRun?: boolean;
+}): Promise<{
+  createdCount: number;
+  skippedCount: number;
+  previewItems: Array<{ date: string; topic: string; classroomId: string }>;
+}> {
   const mondayBase = getMondayIso(
     params.termStartMondayIso || new Date().toISOString().slice(0, 10)
   );
 
-  const [entriesRes, periodsRes, classesRes, existingRes] = await Promise.all([
+  const [versionsRes, entriesRes, periodsRes, classesRes, existingRes] = await Promise.all([
+    supabase
+      .from('timetable_versions')
+      .select('id, status')
+      .eq('tenant_id', params.schoolId)
+      .eq('status', 'PUBLISHED'),
     supabase
       .from('timetable_entries')
-      .select('id, classroom_id, subject_id, day_of_week, period_id')
+      .select('id, version_id, stream_id, subject_id, day_of_week, period_id')
       .eq('tenant_id', params.schoolId)
       .eq('teacher_id', params.teacherId)
       .eq('subject_id', params.scheme.subject_id),
@@ -3164,6 +3175,10 @@ export async function generateLessonPlansFromScheme(params: {
       .eq('teacher_id', params.teacherId),
   ]);
 
+  const publishedVersionIds = new Set(
+    ((versionsRes.data ?? []) as Array<{ id: string }>).map((v) => v.id)
+  );
+
   const gradeClassIds = new Set(
     ((classesRes.data ?? []) as Array<{ id: string; grade_level_id: string }>)
       .filter((c) => c.grade_level_id === params.scheme.grade_level_id)
@@ -3179,12 +3194,17 @@ export async function generateLessonPlansFromScheme(params: {
   const matchingEntries = (
     (entriesRes.data ?? []) as Array<{
       id: string;
-      classroom_id: string;
+      version_id?: string;
+      stream_id: string;
       subject_id: string;
       day_of_week: string;
       period_id: string;
     }>
-  ).filter((e) => gradeClassIds.size === 0 || gradeClassIds.has(e.classroom_id));
+  ).filter(
+    (e) =>
+      (publishedVersionIds.size === 0 || !e.version_id || publishedVersionIds.has(e.version_id)) &&
+      (gradeClassIds.size === 0 || gradeClassIds.has(e.stream_id))
+  );
 
   if (matchingEntries.length === 0) {
     fail('No recurring timetable lessons match this scheme subject and grade.');
@@ -3269,6 +3289,7 @@ export async function generateLessonPlansFromScheme(params: {
 
   let createdCount = 0;
   let skippedCount = 0;
+  const previewItems: Array<{ date: string; topic: string; classroomId: string }> = [];
   const nowIso = new Date().toISOString();
 
   // Group units by weekNo and assign across that week's matching timetable slots
@@ -3293,6 +3314,17 @@ export async function generateLessonPlansFromScheme(params: {
       }
       existingKeys.add(key);
 
+      previewItems.push({
+        date: planDate,
+        topic: unit.topic,
+        classroomId: entry.stream_id,
+      });
+
+      if (params.dryRun) {
+        createdCount += 1;
+        continue;
+      }
+
       const period = periodMap.get(entry.period_id);
       const duration = period ? minutesBetweenTimes(period.start_time, period.end_time) : 40;
       const stages = buildDefaultFlowStages(duration);
@@ -3307,7 +3339,7 @@ export async function generateLessonPlansFromScheme(params: {
           scheme_week_id: unit.schemeWeekId,
           scheme_topic_id: unit.schemeTopicId,
           timetable_entry_id: entry.id,
-          classroom_id: entry.classroom_id,
+          classroom_id: entry.stream_id,
           subject_id: params.scheme.subject_id,
           plan_date: planDate,
           duration_minutes: duration,
@@ -3344,7 +3376,25 @@ export async function generateLessonPlansFromScheme(params: {
     }
   }
 
-  return { createdCount, skippedCount };
+  return { createdCount, skippedCount, previewItems };
+}
+
+export async function previewLessonPlansFromScheme(params: {
+  schoolId: string;
+  scheme: SchemeOfWork & { weeks: SchemeWeek[]; topics: SchemeTopic[] };
+  teacherId: string;
+  termStartMondayIso?: string;
+}): Promise<{
+  toCreateCount: number;
+  skippedCount: number;
+  previewItems: Array<{ date: string; topic: string; classroomId: string }>;
+}> {
+  const res = await generateLessonPlansFromScheme({ ...params, dryRun: true });
+  return {
+    toCreateCount: res.createdCount,
+    skippedCount: res.skippedCount,
+    previewItems: res.previewItems,
+  };
 }
 
 export async function getWeeklyLessonSlots(params: {
@@ -3357,21 +3407,26 @@ export async function getWeeklyLessonSlots(params: {
   const todayIso = new Date().toISOString().slice(0, 10);
   const nowHhmm = new Date().toTimeString().slice(0, 5);
 
-  const [entriesRes, subsRes, periodsRes, classesRes, subjectsRes, roomsRes, plansRes, coveredRes] =
+  const [versionsRes, entriesRes, subsRes, periodsRes, classesRes, subjectsRes, roomsRes, plansRes, coveredRes] =
     await Promise.all([
       supabase
+        .from('timetable_versions')
+        .select('id, status')
+        .eq('tenant_id', params.schoolId)
+        .eq('status', 'PUBLISHED'),
+      supabase
         .from('timetable_entries')
-        .select('id, classroom_id, subject_id, day_of_week, period_id, room_id')
+        .select('id, version_id, stream_id, subject_id, day_of_week, period_id, room_id')
         .eq('tenant_id', params.schoolId)
         .eq('teacher_id', params.teacherId),
       supabase
-        .from('teacher_substitutions')
-        .select('timetable_entry_id, sub_date')
+        .from('timetable_substitutions')
+        .select('timetable_entry_id, date')
         .eq('tenant_id', params.schoolId)
         .eq('cover_teacher_id', params.teacherId)
-        .eq('status', 'ACTIVE')
-        .gte('sub_date', weekStart)
-        .lte('sub_date', weekEnd),
+        .eq('status', 'ASSIGNED')
+        .gte('date', weekStart)
+        .lte('date', weekEnd),
       supabase
         .from('timetable_periods')
         .select('id, name, start_time, end_time, sort_order')
@@ -3385,7 +3440,7 @@ export async function getWeeklyLessonSlots(params: {
         .select('id, name')
         .eq('tenant_id', params.schoolId),
       supabase
-        .from('rooms')
+        .from('timetable_rooms')
         .select('id, name')
         .eq('tenant_id', params.schoolId),
       supabase
@@ -3401,6 +3456,9 @@ export async function getWeeklyLessonSlots(params: {
         .order('covered_date', { ascending: false }),
     ]);
 
+  const publishedVersionIds = new Set(
+    ((versionsRes.data ?? []) as Array<{ id: string }>).map((v) => v.id)
+  );
   const periodsMap = new Map(
     ((periodsRes.data ?? []) as Array<{ id: string; name: string; start_time: string; end_time: string; sort_order: number }>).map(
       (p) => [p.id, p]
@@ -3444,23 +3502,28 @@ export async function getWeeklyLessonSlots(params: {
     { key: 'FRIDAY', offset: 4 },
   ];
 
-  const myEntries = (entriesRes.data ?? []) as Array<{
-    id: string;
-    classroom_id: string;
-    subject_id: string;
-    day_of_week: string;
-    period_id: string;
-    room_id: string | null;
-  }>;
+  const myEntries = (
+    (entriesRes.data ?? []) as Array<{
+      id: string;
+      version_id?: string;
+      stream_id: string;
+      subject_id: string;
+      day_of_week: string;
+      period_id: string;
+      room_id: string | null;
+    }>
+  ).filter(
+    (e) => publishedVersionIds.size === 0 || !e.version_id || publishedVersionIds.has(e.version_id)
+  );
 
   // Include active substitutions in this week if any
-  const subRows = (subsRes.data ?? []) as Array<{ timetable_entry_id: string; sub_date: string }>;
+  const subRows = (subsRes.data ?? []) as Array<{ timetable_entry_id: string; date: string }>;
   const subEntryIds = new Set(subRows.map((s) => s.timetable_entry_id));
   let coverEntries: typeof myEntries = [];
   if (subEntryIds.size > 0) {
     const { data: extraEntries } = await supabase
       .from('timetable_entries')
-      .select('id, classroom_id, subject_id, day_of_week, period_id, room_id')
+      .select('id, version_id, stream_id, subject_id, day_of_week, period_id, room_id')
       .in('id', Array.from(subEntryIds));
     coverEntries = (extraEntries ?? []) as typeof myEntries;
   }
@@ -3471,7 +3534,7 @@ export async function getWeeklyLessonSlots(params: {
     const dateIso = addDaysIso(weekStart, dayDef.offset);
     const dayOwnEntries = myEntries.filter((e) => e.day_of_week === dayDef.key);
     const dayCoverEntries = coverEntries.filter((e) =>
-      subRows.some((s) => s.timetable_entry_id === e.id && s.sub_date === dateIso)
+      subRows.some((s) => s.timetable_entry_id === e.id && s.date === dateIso)
     );
 
     const combined = [
@@ -3481,14 +3544,14 @@ export async function getWeeklyLessonSlots(params: {
 
     for (const { entry, isCover } of combined) {
       const period = periodsMap.get(entry.period_id);
-      const cls = classMap.get(entry.classroom_id);
+      const cls = classMap.get(entry.stream_id);
       const startTime = period?.start_time ?? '08:00';
       const endTime = period?.end_time ?? '08:40';
       const matchedPlan =
         plans.find((p) => p.timetable_entry_id === entry.id && p.plan_date === dateIso) ??
         plans.find(
           (p) =>
-            p.classroom_id === entry.classroom_id &&
+            p.classroom_id === entry.stream_id &&
             p.subject_id === entry.subject_id &&
             p.plan_date === dateIso
         ) ??
@@ -3499,7 +3562,7 @@ export async function getWeeklyLessonSlots(params: {
         (matchedPlan ? coveredList.find((w) => w.lesson_plan_id === matchedPlan.id) : undefined) ??
         null;
 
-      const pairKey = `${entry.classroom_id}::${entry.subject_id}`;
+      const pairKey = `${entry.stream_id}::${entry.subject_id}`;
       const carryRow = !matchedDelivery ? unresolvedCarryByPair.get(pairKey) ?? null : null;
 
       const isPast =
@@ -3514,7 +3577,7 @@ export async function getWeeklyLessonSlots(params: {
         start_time: startTime,
         end_time: endTime,
         duration_minutes: minutesBetweenTimes(startTime, endTime),
-        classroom_id: entry.classroom_id,
+        classroom_id: entry.stream_id,
         classroom_name: cls?.name ?? 'Class',
         grade_level_id: cls?.grade_level_id ?? '',
         subject_id: entry.subject_id,
@@ -3727,6 +3790,20 @@ export async function getAttendancePresentCountForClass(params: {
   return rows.filter((r) => r.status === 'PRESENT' || r.status === 'LATE').length;
 }
 
+export async function getClassroomActiveEnrollmentCount(params: {
+  schoolId: string;
+  classroomId: string;
+}): Promise<number | null> {
+  const { data, error } = await supabase
+    .from('enrollments')
+    .select('id')
+    .eq('tenant_id', params.schoolId)
+    .eq('classroom_id', params.classroomId)
+    .eq('is_active', true);
+  if (error) return null;
+  return (data ?? []).length;
+}
+
 export async function recordLessonDelivery(params: {
   schoolId: string;
   teacherId: string;
@@ -3830,17 +3907,23 @@ export async function getHodSupervisionDashboard(params: {
   schoolId: string;
   weekStartIso: string;
   filterTeacherId?: string | null;
+  branchId?: string | null;
 }): Promise<HodSupervisionDashboard> {
   const weekStart = getMondayIso(params.weekStartIso);
   const weekEnd = addDaysIso(weekStart, 4);
   const todayIso = new Date().toISOString().slice(0, 10);
   const nowHhmm = new Date().toTimeString().slice(0, 5);
 
-  const [entriesRes, periodsRes, classesRes, subjectsRes, profilesRes, plansRes, coveredRes, topicsRes, schemesRes] =
+  const [versionsRes, entriesRes, periodsRes, classesRes, subjectsRes, profilesRes, plansRes, coveredRes, topicsRes, schemesRes] =
     await Promise.all([
       supabase
+        .from('timetable_versions')
+        .select('id, status')
+        .eq('tenant_id', params.schoolId)
+        .eq('status', 'PUBLISHED'),
+      supabase
         .from('timetable_entries')
-        .select('id, teacher_id, classroom_id, subject_id, day_of_week, period_id')
+        .select('id, version_id, teacher_id, stream_id, subject_id, day_of_week, period_id')
         .eq('tenant_id', params.schoolId),
       supabase
         .from('timetable_periods')
@@ -3848,7 +3931,7 @@ export async function getHodSupervisionDashboard(params: {
         .eq('tenant_id', params.schoolId),
       supabase
         .from('classrooms')
-        .select('id, name, grade_level_id')
+        .select('id, name, grade_level_id, branch_id')
         .eq('tenant_id', params.schoolId),
       supabase.from('subjects').select('id, name').eq('tenant_id', params.schoolId),
       supabase
@@ -3861,16 +3944,28 @@ export async function getHodSupervisionDashboard(params: {
       supabase.from('schemes_of_work').select('*').eq('tenant_id', params.schoolId),
     ]);
 
+  const publishedVersionIds = new Set(
+    ((versionsRes.data ?? []) as Array<{ id: string }>).map((v) => v.id)
+  );
   const periodMap = new Map(
     ((periodsRes.data ?? []) as Array<{ id: string; start_time: string; end_time: string }>).map(
       (p) => [p.id, p]
     )
   );
   const classMap = new Map(
-    ((classesRes.data ?? []) as Array<{ id: string; name: string; grade_level_id: string }>).map(
+    ((classesRes.data ?? []) as Array<{ id: string; name: string; grade_level_id: string; branch_id?: string | null }>).map(
       (c) => [c.id, c]
     )
   );
+  const activeBranchId = params.branchId && params.branchId !== 'ALL' ? params.branchId : null;
+  const branchClassIds = activeBranchId
+    ? new Set(
+        Array.from(classMap.values())
+          .filter((c) => c.branch_id === activeBranchId)
+          .map((c) => c.id)
+      )
+    : null;
+
   const subjMap = new Map(
     ((subjectsRes.data ?? []) as Array<{ id: string; name: string }>).map((s) => [s.id, s.name])
   );
@@ -3880,23 +3975,34 @@ export async function getHodSupervisionDashboard(params: {
     )
   );
 
-  const entries = (entriesRes.data ?? []) as Array<{
-    id: string;
-    teacher_id: string | null;
-    classroom_id: string;
-    subject_id: string;
-    day_of_week: string;
-    period_id: string;
-  }>;
-  const allPlans = ((plansRes.data ?? []) as LessonPlan[]).map((lp) => ({
-    ...lp,
-    teacher_name: profMap.get(lp.teacher_id)
-      ? `${profMap.get(lp.teacher_id)!.first_name} ${profMap.get(lp.teacher_id)!.last_name}`.trim()
-      : 'Teacher',
-    classroom_name: lp.classroom_id ? classMap.get(lp.classroom_id)?.name ?? 'Class' : 'Class',
-    subject_name: lp.subject_id ? subjMap.get(lp.subject_id) ?? 'Subject' : 'Subject',
-  }));
-  const allCovered = (coveredRes.data ?? []) as WorkCoveredEntry[];
+  const entries = (
+    (entriesRes.data ?? []) as Array<{
+      id: string;
+      version_id?: string;
+      teacher_id: string | null;
+      stream_id: string;
+      subject_id: string;
+      day_of_week: string;
+      period_id: string;
+    }>
+  ).filter(
+    (e) =>
+      (publishedVersionIds.size === 0 || !e.version_id || publishedVersionIds.has(e.version_id)) &&
+      (!branchClassIds || branchClassIds.has(e.stream_id))
+  );
+  const allPlans = ((plansRes.data ?? []) as LessonPlan[])
+    .filter((lp) => !branchClassIds || (lp.classroom_id && branchClassIds.has(lp.classroom_id)))
+    .map((lp) => ({
+      ...lp,
+      teacher_name: profMap.get(lp.teacher_id)
+        ? `${profMap.get(lp.teacher_id)!.first_name} ${profMap.get(lp.teacher_id)!.last_name}`.trim()
+        : 'Teacher',
+      classroom_name: lp.classroom_id ? classMap.get(lp.classroom_id)?.name ?? 'Class' : 'Class',
+      subject_name: lp.subject_id ? subjMap.get(lp.subject_id) ?? 'Subject' : 'Subject',
+    }));
+  const allCovered = ((coveredRes.data ?? []) as WorkCoveredEntry[]).filter(
+    (w) => !branchClassIds || branchClassIds.has(w.classroom_id)
+  );
   const allSchemes = (schemesRes.data ?? []) as SchemeOfWork[];
   const allTopics = (topicsRes.data ?? []) as SchemeTopic[];
 
@@ -3915,10 +4021,14 @@ export async function getHodSupervisionDashboard(params: {
     const scTopics = allTopics.filter((t) => t.scheme_id === sc.id);
     const plannedLessons = scTopics.reduce((sum, t) => sum + Number(t.lessons_allocated ?? 1), 0);
     if (plannedLessons === 0) continue;
-    const gradeClasses = Array.from(classMap.values()).filter((c) => c.grade_level_id === sc.grade_level_id);
+    const gradeClasses = Array.from(classMap.values()).filter(
+      (c) =>
+        c.grade_level_id === sc.grade_level_id &&
+        (!activeBranchId || c.branch_id === activeBranchId)
+    );
     for (const cls of gradeClasses) {
       const hasTimetableSlot = entries.some(
-        (e) => e.classroom_id === cls.id && e.subject_id === sc.subject_id
+        (e) => e.stream_id === cls.id && e.subject_id === sc.subject_id
       );
       const deliveredLessons = allCovered.filter(
         (w) =>
@@ -4141,15 +4251,49 @@ export async function listExamSessions(schoolId: string): Promise<ExamSession[]>
   return (data ?? []) as ExamSession[];
 }
 
+export async function listExamSessionSetupOptions(schoolId: string): Promise<{
+  terms: Array<{ id: string; name: string; start_date: string; end_date: string; is_current: boolean }>;
+  gradingScales: Array<{ id: string; name: string; is_default: boolean }>;
+  rubricScales: RubricScale[];
+}> {
+  const [termsRes, scalesRes, rubricScales] = await Promise.all([
+    supabase
+      .from('academic_terms')
+      .select('id, name, start_date, end_date, is_current')
+      .eq('tenant_id', schoolId)
+      .order('start_date', { ascending: true }),
+    supabase
+      .from('grading_scales')
+      .select('id, name, is_default')
+      .eq('tenant_id', schoolId)
+      .order('name', { ascending: true }),
+    listRubricScales(schoolId).catch(() => [] as RubricScale[]),
+  ]);
+  return {
+    terms: (termsRes.data ?? []) as Array<{
+      id: string;
+      name: string;
+      start_date: string;
+      end_date: string;
+      is_current: boolean;
+    }>,
+    gradingScales: (scalesRes.data ?? []) as Array<{ id: string; name: string; is_default: boolean }>,
+    rubricScales,
+  };
+}
+
 export async function createExamSessionWithPapers(params: {
   schoolId: string;
   branchId?: string | null;
+  academicTermId?: string | null;
   createdBy: string;
   title: string;
   templateKey: string;
   totalMarks: number;
   passMark: number;
   gradingScaleId?: string | null;
+  assessmentMode?: AssessmentMode;
+  rubricScaleId?: string | null;
   startDate: string;
   endDate: string;
   dailyStartTime: string;
@@ -4163,6 +4307,7 @@ export async function createExamSessionWithPapers(params: {
     maxScore: number;
     weightPercent: number;
     examDate: string;
+    examTime?: string | null;
   }>;
 }): Promise<{ session: ExamSession; createdAssessmentCount: number }> {
   if (!params.title.trim()) fail('Exam session name is required.');
@@ -4192,17 +4337,50 @@ export async function createExamSessionWithPapers(params: {
   const mappedType: AssessmentType = typeMap[params.templateKey] ?? 'EXAM';
   const nowIso = new Date().toISOString();
 
+  const rawScale = params.gradingScaleId ?? null;
+  const isRubricSelected =
+    params.assessmentMode === 'RUBRIC' ||
+    rawScale === 'CBC_RUBRIC' ||
+    Boolean(rawScale && rawScale.startsWith('RUBRIC::'));
+
+  let resolvedMode: AssessmentMode = isRubricSelected ? 'RUBRIC' : 'NUMERIC';
+  let resolvedRubricScaleId: string | null = params.rubricScaleId ?? null;
+  let rubricMaxScore = 4;
+
+  if (isRubricSelected) {
+    if (!resolvedRubricScaleId && rawScale?.startsWith('RUBRIC::')) {
+      resolvedRubricScaleId = rawScale.slice('RUBRIC::'.length) || null;
+    }
+    const scales = await listRubricScales(params.schoolId).catch(() => [] as RubricScale[]);
+    const matchedScale = resolvedRubricScaleId
+      ? scales.find((s) => s.id === resolvedRubricScaleId)
+      : scales[0];
+    if (matchedScale) {
+      resolvedRubricScaleId = matchedScale.id;
+      const topScore = Math.max(
+        1,
+        ...(matchedScale.levels ?? []).map((lv) => Number(lv.points || 0))
+      );
+      rubricMaxScore = topScore > 0 ? topScore : 4;
+    } else if (!resolvedRubricScaleId) {
+      resolvedMode = 'RUBRIC';
+    }
+  }
+
+  const normalizedTermId =
+    params.academicTermId && params.academicTermId !== 'NONE' ? params.academicTermId : null;
+
   const { data: sessionData, error: sessionErr } = await supabase
     .from('exam_sessions')
     .insert({
       tenant_id: params.schoolId,
       branch_id: params.branchId ?? null,
-      academic_term_id: null,
+      academic_term_id: normalizedTermId,
       title: params.title.trim(),
       template_key: params.templateKey,
       total_marks: params.totalMarks,
       pass_mark: params.passMark,
-      grading_scale_id: params.gradingScaleId ?? null,
+      grading_scale_id: rawScale,
       start_date: params.startDate,
       end_date: params.endDate,
       daily_start_time: params.dailyStartTime || '08:00',
@@ -4223,19 +4401,25 @@ export async function createExamSessionWithPapers(params: {
     const { error: aErr } = await supabase.from('assessments').insert({
       tenant_id: params.schoolId,
       branch_id: params.branchId ?? null,
-      academic_term_id: null,
+      academic_term_id: normalizedTermId,
       exam_session_id: session.id,
       classroom_id: paper.classroomId,
       subject_id: paper.subjectId,
       title: `${params.title.trim()} — ${paper.paperTitle.trim()}`,
       type: mappedType,
-      mode: 'NUMERIC',
-      rubric_scale_id: null,
+      mode: resolvedMode,
+      rubric_scale_id: resolvedMode === 'RUBRIC' ? resolvedRubricScaleId : null,
       status: 'OPEN',
       version: 1,
-      max_score: paper.maxScore > 0 ? paper.maxScore : params.totalMarks,
+      max_score:
+        resolvedMode === 'RUBRIC'
+          ? rubricMaxScore
+          : paper.maxScore > 0
+            ? paper.maxScore
+            : params.totalMarks,
       weight_percent: paper.weightPercent > 0 ? paper.weightPercent : 20,
       due_date: paper.examDate || params.endDate,
+      exam_time: paper.examTime?.trim() || params.dailyStartTime || null,
       published: true,
       created_by: params.createdBy,
       created_at: nowIso,
@@ -4254,6 +4438,8 @@ export async function createExamSessionWithPapers(params: {
     entityId: session.id,
     newValues: {
       title: session.title,
+      academic_term_id: normalizedTermId,
+      mode: resolvedMode,
       classroom_count: params.classroomIds.length,
       papers_created: createdAssessmentCount,
     },

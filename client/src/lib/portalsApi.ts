@@ -20,6 +20,7 @@ import type {
   StudentBehaviorNote,
   StudentPortalSnapshot,
   TeacherClassRoster,
+  TeachingNote,
 } from '@/types/types';
 
 function fail(message: string): never {
@@ -1134,6 +1135,8 @@ export async function fetchChildAcademicSnapshot(params: {
     libSummary,
     libLoansRes,
     announcements,
+    teachingNotesQuery,
+    profilesQuery,
   ] = await Promise.all([
     supabase
       .from('enrollments')
@@ -1224,6 +1227,17 @@ export async function fetchChildAcademicSnapshot(params: {
       schoolId,
       audiences: ['ALL', 'PARENTS', 'STUDENTS', 'CLASSROOM'],
     }),
+    safeQuery<TeachingNote>(
+      supabase
+        .from('teaching_notes')
+        .select('*')
+        .eq('tenant_id', schoolId)
+        .eq('published', true)
+        .order('created_at', { ascending: false })
+    ),
+    safeQuery<{ id: string; first_name: string; last_name: string }>(
+      supabase.from('profiles').select('id, first_name, last_name').eq('tenant_id', schoolId)
+    ),
   ]);
 
   const activeEnrollment = ((enrollmentsRes.data ?? []) as Array<{ classroom_id: string | null; is_active: boolean }>).find(
@@ -1366,6 +1380,19 @@ export async function fetchChildAcademicSnapshot(params: {
     (a) => a.target_audience !== 'CLASSROOM' || (classroomId && a.classroom_id === classroomId)
   );
 
+  const teacherNameMap = new Map(
+    profilesQuery.rows.map((p) => [p.id, `${p.first_name} ${p.last_name}`.trim() || 'Teacher'])
+  );
+
+  const teachingNotes: TeachingNote[] = (teachingNotesQuery.rows ?? [])
+    .filter((note) => !note.classroom_id || (classroomId && note.classroom_id === classroomId))
+    .map((note) => ({
+      ...note,
+      teacher_name: teacherNameMap.get(note.teacher_id) ?? 'Teacher',
+      classroom_name: note.classroom_id ? classroomMap.get(note.classroom_id) ?? 'Class' : null,
+      subject_name: note.subject_id ? subjectMap.get(note.subject_id) ?? 'General' : null,
+    }));
+
   return {
     studentId,
     attendanceSummary: {
@@ -1389,6 +1416,7 @@ export async function fetchChildAcademicSnapshot(params: {
       loans: libLoansRes.items,
     },
     announcements: scopedAnnouncements,
+    teachingNotes,
   };
 }
 

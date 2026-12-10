@@ -6,6 +6,8 @@ import {
   BookMarked,
   CalendarCheck,
   CalendarClock,
+  ExternalLink,
+  FileText,
   GraduationCap,
   Megaphone,
 } from 'lucide-react';
@@ -328,6 +330,69 @@ export default function StudentDashboardPage() {
                 ))}
               </tbody>
             </table>
+          </div>
+        )}
+      </section>
+
+      <section className="rounded-xl border border-border bg-card">
+        <div className="flex items-center justify-between border-b border-border px-5 py-4">
+          <div className="flex items-center gap-2">
+            <FileText className="h-4 w-4 text-primary" />
+            <div>
+              <h2 className="text-base font-semibold text-foreground">Teaching &amp; Study Notes</h2>
+              <p className="text-xs text-muted-foreground">
+                Revision guides and study links shared by your subject teachers
+              </p>
+            </div>
+          </div>
+          <Link
+            to="/student/academics"
+            className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline whitespace-nowrap shrink-0"
+          >
+            All study notes <ArrowRight className="h-3 w-3" />
+          </Link>
+        </div>
+        {loading ? (
+          <div className="p-6 text-sm text-muted-foreground">Loading study notes…</div>
+        ) : (snapshot?.academics.teachingNotes ?? []).length === 0 ? (
+          <div className="p-6 text-sm text-muted-foreground">
+            No teaching notes or revision resources posted for your class yet.
+          </div>
+        ) : (
+          <div className="divide-y divide-border">
+            {(snapshot?.academics.teachingNotes ?? []).slice(0, 5).map((note) => {
+              const safeUrl =
+                note.resource_url && /^https?:\/\//i.test(note.resource_url)
+                  ? note.resource_url
+                  : null;
+              return (
+                <div key={note.id} className="space-y-1.5 px-5 py-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-sm font-semibold text-foreground">{note.title}</p>
+                    <Badge variant="outline" className="text-[11px]">
+                      {note.subject_name ?? 'General Study'}
+                    </Badge>
+                  </div>
+                  <p className="text-xs leading-relaxed text-muted-foreground">{note.body}</p>
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-[11px] text-muted-foreground">
+                    <span className="tabular-nums">
+                      {note.teacher_name ?? 'Teacher'} · {note.classroom_name ?? 'All Streams'} ·{' '}
+                      {formatDate(note.created_at.slice(0, 10))}
+                    </span>
+                    {safeUrl ? (
+                      <a
+                        href={safeUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
+                      >
+                        Open resource <ExternalLink className="h-3 w-3" />
+                      </a>
+                    ) : null}
+                  </div>
+                </div>
+              );
+            })}
           </div>
         )}
       </section>

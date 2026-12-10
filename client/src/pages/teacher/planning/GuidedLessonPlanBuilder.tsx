@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowLeft,
@@ -130,6 +130,8 @@ export function GuidedLessonPlanBuilder({
   );
   const [reviews, setReviews] = useState<LessonPlanReview[]>([]);
   const [saving, setSaving] = useState(false);
+  const [autoSaving, setAutoSaving] = useState(false);
+  const [autoSavedLabel, setAutoSavedLabel] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
@@ -212,6 +214,108 @@ export function GuidedLessonPlanBuilder({
     toast.success('Copied curriculum fields from scheme topic');
   };
 
+  const draftContent = useMemo(
+    () => ({
+      strand,
+      sub_strand: subStrand,
+      topic: title,
+      specific_focus: specificFocus,
+      objectives,
+      key_inquiry_question: keyInquiryQuestion,
+      resources,
+      assessment,
+      differentiation,
+      homework,
+      activities: stages.map((s) => `${s.label} (${s.minutes}m): ${s.notes}`).join('\n'),
+      flow_stages: stages,
+    }),
+    [
+      strand,
+      subStrand,
+      title,
+      specificFocus,
+      objectives,
+      keyInquiryQuestion,
+      resources,
+      assessment,
+      differentiation,
+      homework,
+      stages,
+    ]
+  );
+
+  const draftSignature = useMemo(
+    () =>
+      JSON.stringify({
+        classroomId,
+        subjectId,
+        schemeTopicId,
+        planDate,
+        durationMinutes,
+        title,
+        draftContent,
+      }),
+    [classroomId, subjectId, schemeTopicId, planDate, durationMinutes, title, draftContent]
+  );
+
+  const lastSavedSignatureRef = useRef<string>(draftSignature);
+
+  useEffect(() => {
+    if (!schoolId || !teacherId || !title.trim()) return;
+    if (planStatus !== 'DRAFT' && planStatus !== 'RETURNED') return;
+    if (saving || submitting) return;
+    if (draftSignature === lastSavedSignatureRef.current) return;
+
+    const timer = window.setTimeout(async () => {
+      setAutoSaving(true);
+      try {
+        const saved = await upsertGuidedLessonPlan({
+          schoolId,
+          planId,
+          teacherId,
+          classroomId: classroomId || null,
+          subjectId: subjectId || null,
+          timetableEntryId: initialSlot?.timetable_entry_id ?? initialPlan?.timetable_entry_id ?? null,
+          schemeTopicId: schemeTopicId || null,
+          planDate,
+          durationMinutes,
+          title,
+          content: draftContent,
+        });
+        lastSavedSignatureRef.current = draftSignature;
+        setPlanId(saved.id);
+        setPlanStatus(saved.status ?? 'DRAFT');
+        setLastSavedAt(saved.updated_at);
+        setAutoSavedLabel(true);
+        await onSaved(saved);
+      } catch {
+        // Silent auto-save failure; manual Save draft surfaces toast errors
+      } finally {
+        setAutoSaving(false);
+      }
+    }, 1500);
+
+    return () => window.clearTimeout(timer);
+  }, [
+    schoolId,
+    teacherId,
+    planId,
+    planStatus,
+    classroomId,
+    subjectId,
+    schemeTopicId,
+    planDate,
+    durationMinutes,
+    title,
+    draftContent,
+    draftSignature,
+    saving,
+    submitting,
+    initialSlot,
+    initialPlan,
+    onSaved,
+  ]);
+
   const handleSaveDraft = async (): Promise<LessonPlan | null> => {
     if (!schoolId || !teacherId) return null;
     setSaving(true);
@@ -227,24 +331,13 @@ export function GuidedLessonPlanBuilder({
         planDate,
         durationMinutes,
         title,
-        content: {
-          strand,
-          sub_strand: subStrand,
-          topic: title,
-          specific_focus: specificFocus,
-          objectives,
-          key_inquiry_question: keyInquiryQuestion,
-          resources,
-          assessment,
-          differentiation,
-          homework,
-          activities: stages.map((s) => `${s.label} (${s.minutes}m): ${s.notes}`).join('\n'),
-          flow_stages: stages,
-        },
+        content: draftContent,
       });
+      lastSavedSignatureRef.current = draftSignature;
       setPlanId(saved.id);
       setPlanStatus(saved.status ?? 'DRAFT');
       setLastSavedAt(saved.updated_at);
+      setAutoSavedLabel(false);
       const rev = await listLessonPlanReviews(schoolId, saved.id).catch(() => []);
       setReviews(rev);
       await onSaved(saved);
@@ -308,8 +401,6 @@ export function GuidedLessonPlanBuilder({
   const activeClassName = rosters.find((r) => r.classroom_id === classroomId)?.classroom_name ?? 'Class';
   const activeSubjectName = subjectOptions.find((s) => s.id === subjectId)?.name ?? 'Subject';
 
-  let runningMinute = 0;
-
   return (
     <div className="space-y-6">
       {/* Top Action Bar */}
@@ -319,8 +410,12 @@ export function GuidedLessonPlanBuilder({
             <ArrowLeft className="mr-1 h-3.5 w-3.5" />
             Back to weekly workspace
           </Button>
-          <span className="text-xs text-muted-foreground">
-            {lastSavedAt ? `Saved ${new Date(lastSavedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : 'Unsaved draft'}
+          <span className="text-xs text-muted-foreground tabular-nums">
+            {autoSaving
+              ? 'Auto-saving…'
+              : lastSavedAt
+                ? `${autoSavedLabel ? 'Auto-saved' : 'Saved'} ${new Date(lastSavedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+                : 'Unsaved draft'}
           </span>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -688,9 +783,10 @@ export function GuidedLessonPlanBuilder({
             {/* Editable stage rows */}
             <div className="space-y-3">
               {stages.map((st, idx) => {
-                const startMin = runningMinute;
+                const startMin = stages
+                  .slice(0, idx)
+                  .reduce((sum, prev) => sum + Math.max(0, Number(prev.minutes) || 0), 0);
                 const endMin = startMin + Math.max(0, Number(st.minutes) || 0);
-                runningMinute = endMin;
                 const palette = STAGE_COLOR_CLASSES[st.color];
 
                 return (

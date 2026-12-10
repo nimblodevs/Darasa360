@@ -27,8 +27,11 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { createExamSessionWithPapers } from '@/lib/teacherPortalApi';
-import type { TeacherClassRoster } from '@/types/types';
+import {
+  createExamSessionWithPapers,
+  listExamSessionSetupOptions,
+} from '@/lib/teacherPortalApi';
+import type { RubricScale, TeacherClassRoster } from '@/types/types';
 
 interface ExamSessionWizardModalProps {
   open: boolean;
@@ -63,6 +66,7 @@ interface DraftPaper {
   maxScore: number;
   weightPercent: number;
   examDate: string;
+  examTime: string;
 }
 
 export function ExamSessionWizardModal({
@@ -76,9 +80,15 @@ export function ExamSessionWizardModal({
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [title, setTitle] = useState('End of Term Examination');
   const [templateKey, setTemplateKey] = useState<string>('END_OF_TERM');
+  const [academicTermId, setAcademicTermId] = useState<string>('NONE');
   const [totalMarks, setTotalMarks] = useState('100');
   const [passMark, setPassMark] = useState('40');
   const [gradingScale, setGradingScale] = useState('KCSE');
+  const [terms, setTerms] = useState<Array<{ id: string; name: string; is_current: boolean }>>([]);
+  const [schoolGradingScales, setSchoolGradingScales] = useState<
+    Array<{ id: string; name: string; is_default: boolean }>
+  >([]);
+  const [rubricScales, setRubricScales] = useState<RubricScale[]>([]);
 
   const today = new Date().toISOString().slice(0, 10);
   const nextWeek = new Date(Date.now() + 4 * 86400000).toISOString().slice(0, 10);
@@ -96,7 +106,26 @@ export function ExamSessionWizardModal({
     if (!open) return;
     setStep(1);
     setSelectedClassroomIds(rosters.map((r) => r.classroom_id));
-  }, [open, rosters]);
+    if (!schoolId) return;
+    let cancelled = false;
+    listExamSessionSetupOptions(schoolId)
+      .then((opts) => {
+        if (cancelled) return;
+        setTerms(opts.terms);
+        setSchoolGradingScales(opts.gradingScales);
+        setRubricScales(opts.rubricScales);
+        const currentTerm = opts.terms.find((t) => t.is_current) ?? opts.terms[0];
+        if (currentTerm) setAcademicTermId(currentTerm.id);
+        const defScale = opts.gradingScales.find((s) => s.is_default);
+        if (defScale) setGradingScale(defScale.id);
+      })
+      .catch(() => {
+        // Keep built-in fallback grading options when setup query is unavailable
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, rosters, schoolId]);
 
   const activeTemplate = useMemo(
     () => TEMPLATES.find((t) => t.key === templateKey) ?? TEMPLATES[6],
@@ -130,8 +159,25 @@ export function ExamSessionWizardModal({
     );
   }, [title, startDate, endDate, totalMarks, passMark]);
 
+  const selectedRubricScale = useMemo(() => {
+    if (gradingScale.startsWith('RUBRIC::')) {
+      const id = gradingScale.slice('RUBRIC::'.length);
+      return rubricScales.find((r) => r.id === id) ?? null;
+    }
+    if (gradingScale === 'CBC_RUBRIC') {
+      return rubricScales[0] ?? null;
+    }
+    return null;
+  }, [gradingScale, rubricScales]);
+
+  const isRubricMode =
+    gradingScale === 'CBC_RUBRIC' || gradingScale.startsWith('RUBRIC::');
+
   const buildPapersFromClasses = (clsIds: string[]) => {
-    const maxVal = Number(totalMarks) || 100;
+    const rubricTop = selectedRubricScale
+      ? Math.max(1, ...(selectedRubricScale.levels ?? []).map((lv) => Number(lv.points || 0)))
+      : 4;
+    const maxVal = isRubricMode ? rubricTop : Number(totalMarks) || 100;
     const generated: DraftPaper[] = [];
     for (const cid of clsIds) {
       const cls = rosters.find((r) => r.classroom_id === cid);
@@ -147,6 +193,7 @@ export function ExamSessionWizardModal({
           maxScore: maxVal,
           weightPercent: 100,
           examDate: startDate,
+          examTime: dailyStartTime || '08:00',
         });
       }
     }
@@ -181,12 +228,15 @@ export function ExamSessionWizardModal({
       const result = await createExamSessionWithPapers({
         schoolId,
         branchId: rosters[0]?.branch_id ?? null,
+        academicTermId: academicTermId === 'NONE' ? null : academicTermId,
         createdBy: teacherId,
         title,
         templateKey,
         totalMarks: Number(totalMarks) || 100,
         passMark: Number(passMark) || 40,
         gradingScaleId: gradingScale,
+        assessmentMode: isRubricMode ? 'RUBRIC' : 'NUMERIC',
+        rubricScaleId: selectedRubricScale?.id ?? null,
         startDate,
         endDate,
         dailyStartTime,
@@ -200,6 +250,7 @@ export function ExamSessionWizardModal({
           maxScore: p.maxScore,
           weightPercent: p.weightPercent,
           examDate: p.examDate,
+          examTime: p.examTime,
         })),
       });
       await onCreated();
@@ -265,16 +316,36 @@ export function ExamSessionWizardModal({
 
         {step === 1 ? (
           <div className="space-y-4">
-            <div className="space-y-1">
-              <label htmlFor="exam-session-name" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                Exam name
-              </label>
-              <Input
-                id="exam-session-name"
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                placeholder="e.g. Term 1 End of Term Examination 2027"
-              />
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <div className="space-y-1 sm:col-span-2">
+                <label htmlFor="exam-session-name" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                  Exam name
+                </label>
+                <Input
+                  id="exam-session-name"
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  placeholder="e.g. Term 1 End of Term Examination 2027"
+                />
+              </div>
+              <div className="space-y-1">
+                <label htmlFor="exam-session-term" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                  Academic term
+                </label>
+                <Select value={academicTermId} onValueChange={setAcademicTermId}>
+                  <SelectTrigger id="exam-session-term">
+                    <SelectValue placeholder="Select term" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="NONE">Unassigned term</SelectItem>
+                    {terms.map((t) => (
+                      <SelectItem key={t.id} value={t.id}>
+                        {t.name}{t.is_current ? ' (Current)' : ''}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
             </div>
 
             <div className="space-y-2">
@@ -333,21 +404,40 @@ export function ExamSessionWizardModal({
                 />
               </div>
               <div className="space-y-1">
-                <label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                <label htmlFor="exam-session-grading" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                   Grading
                 </label>
                 <Select value={gradingScale} onValueChange={setGradingScale}>
-                  <SelectTrigger>
+                  <SelectTrigger id="exam-session-grading">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
+                    {schoolGradingScales.map((gs) => (
+                      <SelectItem key={gs.id} value={gs.id}>
+                        {gs.name}{gs.is_default ? ' (Default)' : ''}
+                      </SelectItem>
+                    ))}
                     <SelectItem value="KCSE">Kenyan KCSE (A–E letter scale)</SelectItem>
                     <SelectItem value="PERCENT">Percentage (%)</SelectItem>
-                    <SelectItem value="CBC_RUBRIC">CBC 4-level Rubric</SelectItem>
+                    {rubricScales.length > 0 ? (
+                      rubricScales.map((rs) => (
+                        <SelectItem key={rs.id} value={`RUBRIC::${rs.id}`}>
+                          {rs.name} (CBC Rubric)
+                        </SelectItem>
+                      ))
+                    ) : (
+                      <SelectItem value="CBC_RUBRIC">CBC 4-level Rubric</SelectItem>
+                    )}
                   </SelectContent>
                 </Select>
               </div>
             </div>
+            {isRubricMode ? (
+              <p className="rounded-lg border border-primary/20 bg-primary/5 px-3 py-2 text-xs text-foreground">
+                Generated assessments will use <strong>CBC Rubric grading</strong>
+                {selectedRubricScale ? ` (${selectedRubricScale.name})` : ''}.
+              </p>
+            ) : null}
 
             <div className="rounded-xl border border-border bg-muted/20 p-4 space-y-3">
               <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
@@ -534,9 +624,10 @@ export function ExamSessionWizardModal({
                       subjectId: sub.subject_id,
                       subjectName: sub.subject_name,
                       paperTitle: `${sub.subject_name} Paper ${prev.length + 1}`,
-                      maxScore: Number(totalMarks) || 100,
+                      maxScore: isRubricMode ? 4 : Number(totalMarks) || 100,
                       weightPercent: 100,
                       examDate: startDate,
+                      examTime: dailyStartTime || '08:00',
                     },
                   ]);
                 }}
@@ -553,7 +644,7 @@ export function ExamSessionWizardModal({
                   key={p.id}
                   className="grid grid-cols-1 gap-2 rounded-lg border border-border bg-background p-3 sm:grid-cols-12 sm:items-center"
                 >
-                  <div className="sm:col-span-4">
+                  <div className="sm:col-span-3">
                     <p className="text-[11px] text-muted-foreground">
                       {p.classroomName} · {p.subjectName}
                     </p>
@@ -575,6 +666,7 @@ export function ExamSessionWizardModal({
                       type="number"
                       min={1}
                       value={p.maxScore}
+                      disabled={isRubricMode}
                       onChange={(e) =>
                         setPapers((prev) =>
                           prev.map((item, i) =>
@@ -604,7 +696,7 @@ export function ExamSessionWizardModal({
                       className="h-8 text-xs tabular-nums"
                     />
                   </div>
-                  <div className="sm:col-span-3">
+                  <div className="sm:col-span-2">
                     <label className="text-[10px] text-muted-foreground">Date</label>
                     <Input
                       type="date"
@@ -613,6 +705,22 @@ export function ExamSessionWizardModal({
                         setPapers((prev) =>
                           prev.map((item, i) =>
                             i === idx ? { ...item, examDate: e.target.value } : item
+                          )
+                        )
+                      }
+                      className="h-8 text-xs tabular-nums"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="text-[10px] text-muted-foreground">Time slot</label>
+                    <Input
+                      type="time"
+                      aria-label={`Time slot for ${p.paperTitle}`}
+                      value={p.examTime}
+                      onChange={(e) =>
+                        setPapers((prev) =>
+                          prev.map((item, i) =>
+                            i === idx ? { ...item, examTime: e.target.value } : item
                           )
                         )
                       }

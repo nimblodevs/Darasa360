@@ -34,16 +34,21 @@ import type { HodSupervisionDashboard } from '@/types/types';
 interface HodSupervisionTabProps {
   schoolId: string;
   currentTeacherId: string;
+  branches?: Array<{ id: string; name: string }>;
+  defaultBranchId?: string | null;
   onReviewed?: () => Promise<void> | void;
 }
 
 export function HodSupervisionTab({
   schoolId,
   currentTeacherId,
+  branches = [],
+  defaultBranchId = null,
   onReviewed,
 }: HodSupervisionTabProps) {
   const [weekStart, setWeekStart] = useState(() => getMondayIso(new Date().toISOString().slice(0, 10)));
   const [filterTeacherId, setFilterTeacherId] = useState<string>('ALL');
+  const [filterBranchId, setFilterBranchId] = useState<string>(defaultBranchId || 'ALL');
   const [subTab, setSubTab] = useState<'teachers' | 'queue' | 'coverage'>('teachers');
   const [dashboard, setDashboard] = useState<HodSupervisionDashboard | null>(null);
   const [loading, setLoading] = useState(true);
@@ -60,12 +65,13 @@ export function HodSupervisionTab({
         schoolId,
         weekStartIso: weekStart,
         filterTeacherId: filterTeacherId === 'ALL' ? null : filterTeacherId,
+        branchId: filterBranchId === 'ALL' ? null : filterBranchId,
       });
       setDashboard(data);
     } finally {
       setLoading(false);
     }
-  }, [schoolId, weekStart, filterTeacherId]);
+  }, [schoolId, weekStart, filterTeacherId, filterBranchId]);
 
   useEffect(() => {
     void loadData();
@@ -203,20 +209,40 @@ export function HodSupervisionTab({
           ))}
         </div>
 
-        <div className="w-56">
-          <Select value={filterTeacherId} onValueChange={setFilterTeacherId}>
-            <SelectTrigger className="h-8 text-xs bg-card">
-              <SelectValue placeholder="All teachers" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="ALL">All teachers</SelectItem>
-              {dashboard?.teachers.map((t) => (
-                <SelectItem key={t.teacher_id} value={t.teacher_id}>
-                  {t.teacher_name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+        <div className="flex flex-wrap items-center gap-2">
+          {branches.length > 0 ? (
+            <div className="w-48">
+              <Select value={filterBranchId} onValueChange={setFilterBranchId}>
+                <SelectTrigger aria-label="Filter supervision by campus" className="h-8 text-xs bg-card">
+                  <SelectValue placeholder="All campuses" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="ALL">All campuses</SelectItem>
+                  {branches.map((b) => (
+                    <SelectItem key={b.id} value={b.id}>
+                      {b.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          ) : null}
+
+          <div className="w-56">
+            <Select value={filterTeacherId} onValueChange={setFilterTeacherId}>
+              <SelectTrigger className="h-8 text-xs bg-card">
+                <SelectValue placeholder="All teachers" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="ALL">All teachers</SelectItem>
+                {dashboard?.teachers.map((t) => (
+                  <SelectItem key={t.teacher_id} value={t.teacher_id}>
+                    {t.teacher_name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
         </div>
       </div>
 

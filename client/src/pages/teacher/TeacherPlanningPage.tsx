@@ -57,8 +57,20 @@ import { RecordLessonModal, type RecordLessonTarget } from './planning/RecordLes
 type PlanningTab = 'this-week' | 'schemes' | 'lessons' | 'covered' | 'supervision';
 
 export default function TeacherPlanningPage() {
-  const { tenant, activeTeacherId, isAdmin, isPlatformAdmin } = useWorkspace();
+  const {
+    tenant,
+    branches,
+    scopedBranches,
+    currentBranchId,
+    activeTeacherId,
+    isAdmin,
+    isPlatformAdmin,
+  } = useWorkspace();
   const { profile } = useAuth();
+  const supervisionBranches = useMemo(
+    () => (scopedBranches && scopedBranches.length > 0 ? scopedBranches : branches ?? []),
+    [scopedBranches, branches]
+  );
 
   const [tab, setTab] = useState<PlanningTab>('this-week');
   const [weekStartIso, setWeekStartIso] = useState(() =>
@@ -843,6 +855,10 @@ export default function TeacherPlanningPage() {
         <HodSupervisionTab
           schoolId={schoolId}
           currentTeacherId={teacherId}
+          branches={supervisionBranches}
+          defaultBranchId={
+            currentBranchId && currentBranchId !== 'ALL' ? currentBranchId : null
+          }
           onReviewed={loadAll}
         />
       )}

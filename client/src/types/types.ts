@@ -3239,6 +3239,8 @@ export interface Assessment {
   max_score: number;
   weight_percent: number;
   due_date: string | null;
+  exam_session_id?: string | null;
+  exam_time?: string | null;
   published: boolean;
   created_by: string | null;
   created_at: string;
@@ -4052,6 +4054,7 @@ export interface ParentChildAcademicSnapshot {
     loans: LibraryLoan[];
   };
   announcements: PortalAnnouncement[];
+  teachingNotes?: TeachingNote[];
 }
 
 export interface StudentPortalSnapshot {

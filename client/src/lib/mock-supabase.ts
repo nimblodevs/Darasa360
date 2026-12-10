@@ -4625,6 +4625,26 @@ export function createMockSupabaseClient(): SupabaseClient {
         filters.push((r) => r[col] !== val);
         return builder;
       },
+      gt(col: string, val: unknown) {
+        filterCols.add(col);
+        filters.push((r) => r[col] !== null && r[col] !== undefined && String(r[col]) > String(val));
+        return builder;
+      },
+      gte(col: string, val: unknown) {
+        filterCols.add(col);
+        filters.push((r) => r[col] !== null && r[col] !== undefined && String(r[col]) >= String(val));
+        return builder;
+      },
+      lt(col: string, val: unknown) {
+        filterCols.add(col);
+        filters.push((r) => r[col] !== null && r[col] !== undefined && String(r[col]) < String(val));
+        return builder;
+      },
+      lte(col: string, val: unknown) {
+        filterCols.add(col);
+        filters.push((r) => r[col] !== null && r[col] !== undefined && String(r[col]) <= String(val));
+        return builder;
+      },
       in(col: string, vals: unknown[]) {
         filterCols.add(col);
         filters.push((r) => vals.includes(r[col]));

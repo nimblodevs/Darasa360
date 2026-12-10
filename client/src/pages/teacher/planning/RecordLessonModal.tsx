@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { AlertTriangle } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import {
@@ -13,6 +14,7 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import {
   getAttendancePresentCountForClass,
+  getClassroomActiveEnrollmentCount,
   recordLessonDelivery,
 } from '@/lib/teacherPortalApi';
 import type { LessonDeliveryOutcome } from '@/types/types';
@@ -55,6 +57,7 @@ export function RecordLessonModal({
   const [challenges, setChallenges] = useState('');
   const [followUp, setFollowUp] = useState('');
   const [carryForward, setCarryForward] = useState(false);
+  const [enrolledCount, setEnrolledCount] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -65,17 +68,38 @@ export function RecordLessonModal({
     setChallenges('');
     setFollowUp('');
     setCarryForward(false);
+    setEnrolledCount(null);
 
-    getAttendancePresentCountForClass({
-      schoolId,
-      classroomId: target.classroomId,
-      date: target.date,
-    })
-      .then((count) => {
-        setLearnersPresent(count !== null ? String(count) : '');
-      })
-      .catch(() => setLearnersPresent(''));
+    Promise.all([
+      getAttendancePresentCountForClass({
+        schoolId,
+        classroomId: target.classroomId,
+        date: target.date,
+      }).catch(() => null),
+      getClassroomActiveEnrollmentCount({
+        schoolId,
+        classroomId: target.classroomId,
+      }).catch(() => null),
+    ]).then(([presentCount, enrolled]) => {
+      setLearnersPresent(presentCount !== null ? String(presentCount) : '');
+      setEnrolledCount(enrolled);
+    });
   }, [open, target, schoolId]);
+
+  const presentNum = learnersPresent.trim() ? Number(learnersPresent) : null;
+  const achievedNum = learnersAchieved.trim() ? Number(learnersAchieved) : null;
+  const overEnrolled =
+    enrolledCount !== null &&
+    enrolledCount > 0 &&
+    presentNum !== null &&
+    Number.isFinite(presentNum) &&
+    presentNum > enrolledCount;
+  const achievedExceedsPresent =
+    presentNum !== null &&
+    achievedNum !== null &&
+    Number.isFinite(presentNum) &&
+    Number.isFinite(achievedNum) &&
+    achievedNum > presentNum;
 
   const handleSave = async () => {
     if (!target) return;
@@ -178,9 +202,16 @@ export function RecordLessonModal({
 
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1">
-              <label htmlFor="rec-present" className="text-xs font-medium text-foreground">
-                Learners present
-              </label>
+              <div className="flex items-center justify-between gap-2">
+                <label htmlFor="rec-present" className="text-xs font-medium text-foreground">
+                  Learners present
+                </label>
+                {enrolledCount !== null ? (
+                  <span className="text-[11px] tabular-nums text-muted-foreground">
+                    Enrolled: {enrolledCount}
+                  </span>
+                ) : null}
+              </div>
               <Input
                 id="rec-present"
                 type="number"
@@ -206,6 +237,27 @@ export function RecordLessonModal({
               />
             </div>
           </div>
+
+          {overEnrolled || achievedExceedsPresent ? (
+            <div
+              role="alert"
+              className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50/70 px-3 py-2 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200"
+            >
+              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+              <div className="space-y-0.5">
+                {overEnrolled ? (
+                  <p>
+                    Entered present count ({presentNum}) exceeds active class enrollment ({enrolledCount}). Please double-check before saving.
+                  </p>
+                ) : null}
+                {achievedExceedsPresent ? (
+                  <p>
+                    Learners achieving outcomes ({achievedNum}) exceeds learners present ({presentNum}).
+                  </p>
+                ) : null}
+              </div>
+            </div>
+          ) : null}
 
           <div className="space-y-1">
             <label htmlFor="rec-challenges" className="text-xs font-medium text-foreground">

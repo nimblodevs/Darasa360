@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import {
   Award,
   CalendarCheck,
+  ExternalLink,
+  FileText,
   GraduationCap,
   LayoutGrid,
   List,
@@ -23,7 +25,7 @@ export default function StudentAcademicsPage() {
   const [snapshot, setSnapshot] = useState<StudentPortalSnapshot | null>(null);
   const [loading, setLoading] = useState(true);
   const [viewMode, setViewMode] = useState<'list' | 'cards'>('list');
-  const [sectionTab, setSectionTab] = useState<'grades' | 'attendance' | 'conduct'>('grades');
+  const [sectionTab, setSectionTab] = useState<'grades' | 'attendance' | 'conduct' | 'notes'>('grades');
 
   const schoolId = tenant?.id ?? student?.tenant_id ?? '';
   const studentId = student?.id ?? '';
@@ -51,6 +53,7 @@ export default function StudentAcademicsPage() {
   const grades = snapshot?.academics.grades ?? [];
   const attendanceRecords = snapshot?.academics.attendanceRecords ?? [];
   const behaviorNotes = snapshot?.academics.behaviorNotes ?? [];
+  const teachingNotes = snapshot?.academics.teachingNotes ?? [];
 
   return (
     <StudentWorkspaceShell
@@ -127,6 +130,7 @@ export default function StudentAcademicsPage() {
                 { id: 'grades', label: `Assessment Results (${grades.length})` },
                 { id: 'attendance', label: `Attendance Log (${attendanceRecords.length})` },
                 { id: 'conduct', label: `Pastoral & Conduct (${behaviorNotes.length})` },
+                { id: 'notes', label: `Study Notes (${teachingNotes.length})` },
               ] as const
             ).map((tab) => (
               <Button
@@ -370,6 +374,91 @@ export default function StudentAcademicsPage() {
                     </CardContent>
                   </Card>
                 ))}
+              </div>
+            )
+          ) : null}
+
+          {sectionTab === 'notes' ? (
+            teachingNotes.length === 0 ? (
+              <EmptyState
+                title="No teaching notes posted yet"
+                description="Revision guides, summaries, and study links published by your teachers will appear here."
+              />
+            ) : viewMode === 'list' ? (
+              <section className="rounded-xl border border-border bg-card overflow-hidden">
+                <div className="divide-y divide-border">
+                  {teachingNotes.map((note) => {
+                    const safeUrl =
+                      note.resource_url && /^https?:\/\//i.test(note.resource_url)
+                        ? note.resource_url
+                        : null;
+                    return (
+                      <div key={note.id} className="space-y-1.5 px-5 py-4">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <FileText className="h-4 w-4 text-primary" />
+                            <h3 className="text-sm font-semibold text-foreground">{note.title}</h3>
+                          </div>
+                          <StatusBadge label={note.subject_name ?? 'General Study'} tone="neutral" />
+                        </div>
+                        <p className="text-xs leading-relaxed text-muted-foreground">{note.body}</p>
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                          <span className="tabular-nums">
+                            {note.teacher_name ?? 'Teacher'} · {note.classroom_name ?? 'All Streams'} ·{' '}
+                            {formatDate(note.created_at.slice(0, 10))}
+                          </span>
+                          {safeUrl ? (
+                            <a
+                              href={safeUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
+                            >
+                              Open resource <ExternalLink className="h-3 w-3" />
+                            </a>
+                          ) : null}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+            ) : (
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                {teachingNotes.map((note) => {
+                  const safeUrl =
+                    note.resource_url && /^https?:\/\//i.test(note.resource_url)
+                      ? note.resource_url
+                      : null;
+                  return (
+                    <Card key={note.id} className="rounded-xl border border-border bg-card">
+                      <CardHeader className="pb-2">
+                        <div className="flex items-start justify-between gap-2">
+                          <CardTitle className="text-base">{note.title}</CardTitle>
+                          <StatusBadge label={note.subject_name ?? 'General'} tone="neutral" />
+                        </div>
+                      </CardHeader>
+                      <CardContent className="space-y-2 text-xs text-muted-foreground">
+                        <p className="text-sm text-foreground">{note.body}</p>
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                          <span className="tabular-nums">
+                            {note.teacher_name ?? 'Teacher'} · {formatDate(note.created_at.slice(0, 10))}
+                          </span>
+                          {safeUrl ? (
+                            <a
+                              href={safeUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
+                            >
+                              Open resource <ExternalLink className="h-3 w-3" />
+                            </a>
+                          ) : null}
+                        </div>
+                      </CardContent>
+                    </Card>
+                  );
+                })}
               </div>
             )
           ) : null}

@@ -10,6 +10,7 @@ import {
   setStoredTeacherLocale,
   translateTeacher,
 } from '@/lib/teacherI18n';
+import { fetchChildAcademicSnapshot } from '@/lib/portalsApi';
 import {
   addDaysIso,
   createExamSessionWithPapers,
@@ -20,8 +21,10 @@ import {
   getMondayIso,
   getPortalSettings,
   getWeeklyLessonSlots,
+  listExamSessionSetupOptions,
   listSchemesWithTopics,
   previewAssessmentImportGrid,
+  previewLessonPlansFromScheme,
   previewLeaveImpact,
   recordLessonDelivery,
   renderRemarkSnippet,
@@ -33,12 +36,15 @@ import {
   updatePortalSettings,
   upsertGuidedLessonPlan,
 } from '@/lib/teacherPortalApi';
+import StudentDashboardPage from '@/pages/student/StudentDashboardPage';
 import TeacherDashboardPage from '@/pages/teacher/TeacherDashboardPage';
 import TeacherGradebookPage from '@/pages/teacher/TeacherGradebookPage';
 import TeacherPlanningPage from '@/pages/teacher/TeacherPlanningPage';
 import TeacherRemarksPage from '@/pages/teacher/TeacherRemarksPage';
 import TeacherSelfServicePage from '@/pages/teacher/TeacherSelfServicePage';
-import type { Assessment, AssessmentScore, TeacherClassRoster } from '@/types/types';
+import { GuidedLessonPlanBuilder } from '@/pages/teacher/planning/GuidedLessonPlanBuilder';
+import { RecordLessonModal } from '@/pages/teacher/planning/RecordLessonModal';
+import type { Assessment, AssessmentScore, Student, TeacherClassRoster } from '@/types/types';
 
 const DEMO_TENANT_ID = '10000001-0000-4000-8000-000000000001';
 const DEMO_TEACHER_1_ID = '30000001-0000-4000-8000-000000000004';
@@ -86,6 +92,7 @@ const mocks = vi.hoisted(() => ({
       },
     ],
     activeTeacherId: '30000001-0000-4000-8000-000000000004',
+    student: null as Student | null,
     isAdmin: false,
     isPlatformAdmin: false,
     can: vi.fn(() => true),
@@ -607,7 +614,7 @@ describe('Teacher Portal Enterprise Upgrade', () => {
     const scheme = await createSchemeOfWork({
       schoolId: DEMO_TENANT_ID,
       teacherId: DEMO_TEACHER_1_ID,
-      subjectId: '64000001-0000-4000-8000-000000000001',
+      subjectId: '54000001-0000-4000-8000-000000000001',
       gradeLevelId: '62000001-0000-4000-8000-000000000001',
       title: 'Grade 4 Mathematics Term 2 Parity Scheme',
     });
@@ -661,7 +668,7 @@ describe('Teacher Portal Enterprise Upgrade', () => {
       schoolId: DEMO_TENANT_ID,
       teacherId: DEMO_TEACHER_1_ID,
       classroomId: '63000001-0000-4000-8000-000000000001',
-      subjectId: '64000001-0000-4000-8000-000000000001',
+      subjectId: '54000001-0000-4000-8000-000000000001',
       schemeTopicId: topic1.id,
       planDate: addDaysIso(week1Monday, 1),
       durationMinutes: 40,
@@ -704,7 +711,7 @@ describe('Teacher Portal Enterprise Upgrade', () => {
       schoolId: DEMO_TENANT_ID,
       teacherId: DEMO_TEACHER_1_ID,
       classroomId: '63000001-0000-4000-8000-000000000001',
-      subjectId: '64000001-0000-4000-8000-000000000001',
+      subjectId: '54000001-0000-4000-8000-000000000001',
       lessonPlanId: guided.id,
       schemeTopicId: topic1.id,
       coveredDate: week1Monday,
@@ -739,7 +746,7 @@ describe('Teacher Portal Enterprise Upgrade', () => {
       schoolId: DEMO_TENANT_ID,
       teacherId: DEMO_TEACHER_1_ID,
       classroomId: '63000001-0000-4000-8000-000000000001',
-      subjectId: '64000001-0000-4000-8000-000000000001',
+      subjectId: '54000001-0000-4000-8000-000000000001',
       title: 'Fraction Strip Practice Sheet',
       body: 'Complete questions 1–8 before Friday.',
       resourceUrl: 'https://example.edu/fractions',
@@ -763,7 +770,7 @@ describe('Teacher Portal Enterprise Upgrade', () => {
       papers: [
         {
           classroomId: '63000001-0000-4000-8000-000000000001',
-          subjectId: '64000001-0000-4000-8000-000000000001',
+          subjectId: '54000001-0000-4000-8000-000000000001',
           paperTitle: 'Mathematics Paper 1',
           maxScore: 30,
           weightPercent: 50,
@@ -798,7 +805,7 @@ describe('Teacher Portal Enterprise Upgrade', () => {
     await waitFor(() => {
       expect(screen.getByText(/Preparation and delivery by teacher/i)).toBeInTheDocument();
     });
-    await user.click(screen.getByRole('button', { name: /This Week/i }));
+    await user.click(screen.getByRole('button', { name: /^This Week$/ }));
     await user.click(screen.getByRole('button', { name: /Guided lesson builder/i }));
     expect(screen.getByText(/Lesson journey/i)).toBeInTheDocument();
     expect(screen.getByText(/Plan readiness/i)).toBeInTheDocument();
@@ -812,9 +819,186 @@ describe('Teacher Portal Enterprise Upgrade', () => {
     });
     await user.click(screen.getByRole('button', { name: /New exam session/i }));
     expect(screen.getByText(/Quick start template/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Academic term/i)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /Continue/i }));
     expect(screen.getByText(/Select all/i)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /Continue/i }));
     expect(screen.getByText(/ready to publish/i)).toBeInTheDocument();
   });
+
+  it('exposes published teaching notes to Student Portal snapshot and StudentDashboardPage', async () => {
+    const snap = await fetchChildAcademicSnapshot({
+      schoolId: DEMO_TENANT_ID,
+      studentId: DEMO_STUDENT_1_ID,
+    });
+    expect(snap.teachingNotes && snap.teachingNotes.length > 0).toBe(true);
+
+    mocks.workspace.student = {
+      id: DEMO_STUDENT_1_ID,
+      tenant_id: DEMO_TENANT_ID,
+      branch_id: '20000001-0000-4000-8000-000000000001',
+      admission_number: 'DEMO-2026-001',
+      first_name: 'Zuri',
+      last_name: 'Kamau',
+      date_of_birth: '2011-04-12',
+      gender: 'FEMALE',
+      status: 'ACTIVE',
+      sensitive_data: {},
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    };
+    try {
+      const studentRender = renderWithRouter(<StudentDashboardPage />, '/student');
+      await waitFor(() => {
+        expect(screen.getByText(/Teaching & Study Notes/i)).toBeInTheDocument();
+      });
+      expect(screen.getByText(/Quadratic Formula & Discriminant Worked Guide/i)).toBeInTheDocument();
+      studentRender.unmount();
+    } finally {
+      mocks.workspace.student = null;
+    }
+  });
+
+  it('supports exam setup options, CBC rubric assessments, academic_term_id, and exam_time', async () => {
+    const setupOpts = await listExamSessionSetupOptions(DEMO_TENANT_ID);
+    expect(setupOpts.terms.length).toBeGreaterThan(0);
+    expect(setupOpts.gradingScales.length).toBeGreaterThan(0);
+    expect(setupOpts.rubricScales.length).toBeGreaterThan(0);
+
+    const rubricSession = await createExamSessionWithPapers({
+      schoolId: DEMO_TENANT_ID,
+      academicTermId: setupOpts.terms[0].id,
+      createdBy: DEMO_TEACHER_1_ID,
+      title: 'CBC Formative Rubric Check',
+      templateKey: 'CAT',
+      totalMarks: 4,
+      passMark: 2,
+      gradingScaleId: `RUBRIC::${setupOpts.rubricScales[0].id}`,
+      assessmentMode: 'RUBRIC',
+      rubricScaleId: setupOpts.rubricScales[0].id,
+      startDate: '2026-09-14',
+      endDate: '2026-09-15',
+      dailyStartTime: '09:00',
+      dailyEndTime: '15:00',
+      examDays: ['Mon', 'Tue'],
+      classroomIds: ['63000001-0000-4000-8000-000000000001'],
+      papers: [
+        {
+          classroomId: '63000001-0000-4000-8000-000000000001',
+          subjectId: '54000001-0000-4000-8000-000000000001',
+          paperTitle: 'Mathematics Oral & Rubric',
+          maxScore: 4,
+          weightPercent: 100,
+          examDate: '2026-09-14',
+          examTime: '09:30',
+        },
+      ],
+    });
+    expect(rubricSession.session.academic_term_id).toBe(setupOpts.terms[0].id);
+    const { data: linkedAssessments } = await supabase
+      .from('assessments')
+      .select('*')
+      .eq('exam_session_id', rubricSession.session.id);
+    expect(linkedAssessments?.[0]?.mode).toBe('RUBRIC');
+    expect(linkedAssessments?.[0]?.rubric_scale_id).toBe(setupOpts.rubricScales[0].id);
+    expect(linkedAssessments?.[0]?.academic_term_id).toBe(setupOpts.terms[0].id);
+    expect(linkedAssessments?.[0]?.exam_time).toBe('09:30');
+  });
+
+  it('supports dry-run scheme preview, HOD branch scoping, and active enrollment warning in RecordLessonModal', async () => {
+    const schemes = await listSchemesWithTopics(DEMO_TENANT_ID);
+    const previewRes = await previewLessonPlansFromScheme({
+      schoolId: DEMO_TENANT_ID,
+      teacherId: DEMO_TEACHER_1_ID,
+      scheme: schemes[0],
+      termStartMondayIso: getMondayIso('2026-10-05'),
+    });
+    expect(previewRes.toCreateCount).toBeGreaterThan(0);
+
+    const branch1Dash = await getHodSupervisionDashboard({
+      schoolId: DEMO_TENANT_ID,
+      weekStartIso: getMondayIso('2026-08-03'),
+      branchId: '20000001-0000-4000-8000-000000000001',
+    });
+    const branch2Dash = await getHodSupervisionDashboard({
+      schoolId: DEMO_TENANT_ID,
+      weekStartIso: getMondayIso('2026-08-03'),
+      branchId: '20000001-0000-4000-8000-000000000002',
+    });
+    expect(branch1Dash.total_scheduled).toBeGreaterThan(0);
+    expect(branch2Dash.total_scheduled).toBe(0);
+
+    const user = userEvent.setup();
+    const recRender = render(
+      <RecordLessonModal
+        open={true}
+        onOpenChange={vi.fn()}
+        schoolId={DEMO_TENANT_ID}
+        teacherId={DEMO_TEACHER_1_ID}
+        target={{
+          classroomId: '63000001-0000-4000-8000-000000000001',
+          classroomName: 'Year 10 Acacia',
+          subjectId: '54000001-0000-4000-8000-000000000001',
+          subjectName: 'Mathematics',
+          date: '2026-08-03',
+        }}
+        onSaved={vi.fn()}
+      />
+    );
+    await waitFor(() => {
+      expect(screen.getByText(/Enrolled: 2/i)).toBeInTheDocument();
+    });
+    const presentInput = screen.getByLabelText(/Learners present/i);
+    await user.clear(presentInput);
+    await user.type(presentInput, '5');
+    expect(screen.getByRole('alert')).toHaveTextContent(/exceeds active class enrollment/i);
+    recRender.unmount();
+  });
+
+  it('auto-saves GuidedLessonPlanBuilder drafts after debounce', async () => {
+    const user = userEvent.setup();
+    const onSavedSpy = vi.fn();
+    render(
+      <GuidedLessonPlanBuilder
+        schoolId={DEMO_TENANT_ID}
+        teacherId={DEMO_TEACHER_1_ID}
+        rosters={[
+          {
+            classroom_id: '63000001-0000-4000-8000-000000000001',
+            classroom_name: 'Year 10 Acacia',
+            grade_level_name: 'Year 10',
+            branch_id: '20000001-0000-4000-8000-000000000001',
+            branch_name: 'Main Campus',
+            capacity: 40,
+            is_class_teacher: true,
+            subjects: [
+              {
+                subject_id: '54000001-0000-4000-8000-000000000001',
+                subject_name: 'Mathematics',
+                subject_code: 'MATH-0580',
+                lessons_per_week: 5,
+              },
+            ],
+            students: [],
+          },
+        ]}
+        schemes={[]}
+        initialPlan={null}
+        initialSlot={null}
+        deliveryRecord={null}
+        onBack={vi.fn()}
+        onSaved={onSavedSpy}
+        onOpenRecordModal={vi.fn()}
+      />
+    );
+    const titleInput = screen.getByLabelText(/Lesson topic \/ title/i);
+    await user.type(titleInput, 'Quadratics Lesson Draft');
+    await waitFor(
+      () => {
+        expect(onSavedSpy).toHaveBeenCalled();
+        expect(screen.getByText(/^Auto-saved /i)).toBeInTheDocument();
+      },
+      { timeout: 5000 }
+    );
+  }, 10000);
 });

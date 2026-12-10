@@ -34,6 +34,7 @@ import {
   createSchemeOfWork,
   generateLessonPlansFromScheme,
   getMondayIso,
+  previewLessonPlansFromScheme,
   saveSchemeTopic,
   updateSchemeLifecycleStatus,
   updateSchemeStatus,
@@ -98,6 +99,13 @@ export function CbcSchemeManager({
 
   const [termWeek1Date, setTermWeek1Date] = useState(getMondayIso(new Date().toISOString().slice(0, 10)));
   const [generating, setGenerating] = useState(false);
+  const [previewing, setPreviewing] = useState(false);
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [previewSummary, setPreviewSummary] = useState<{
+    toCreateCount: number;
+    skippedCount: number;
+    previewItems: Array<{ date: string; topic: string; classroomId: string }>;
+  } | null>(null);
 
   const subjectOptions = useMemo(() => {
     const map = new Map<string, string>();
@@ -187,7 +195,26 @@ export function CbcSchemeManager({
     }
   };
 
-  const handleGeneratePlans = async () => {
+  const handlePreviewGeneratePlans = async () => {
+    if (!activeScheme) return;
+    setPreviewing(true);
+    try {
+      const preview = await previewLessonPlansFromScheme({
+        schoolId,
+        teacherId,
+        scheme: activeScheme,
+        termStartMondayIso: termWeek1Date,
+      });
+      setPreviewSummary(preview);
+      setPreviewOpen(true);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Unable to preview lesson plans');
+    } finally {
+      setPreviewing(false);
+    }
+  };
+
+  const handleConfirmGeneratePlans = async () => {
     if (!activeScheme) return;
     setGenerating(true);
     try {
@@ -197,6 +224,7 @@ export function CbcSchemeManager({
         scheme: activeScheme,
         termStartMondayIso: termWeek1Date,
       });
+      setPreviewOpen(false);
       toast.success(
         `Generated ${res.createdCount} draft lesson plan(s) onto your timetable${
           res.skippedCount > 0 ? ` (${res.skippedCount} existing skipped)` : ''
@@ -345,12 +373,12 @@ export function CbcSchemeManager({
                   type="button"
                   size="sm"
                   variant="outline"
-                  onClick={() => void handleGeneratePlans()}
-                  disabled={generating || (activeScheme.topics.length === 0 && activeScheme.weeks.length === 0)}
+                  onClick={() => void handlePreviewGeneratePlans()}
+                  disabled={previewing || generating || (activeScheme.topics.length === 0 && activeScheme.weeks.length === 0)}
                   className="h-8 px-2.5 text-xs"
                 >
                   <Sparkles className="mr-1 h-3.5 w-3.5" />
-                  {generating ? 'Generating…' : 'Generate lesson plans'}
+                  {previewing ? 'Checking timetable…' : 'Generate lesson plans'}
                 </Button>
                 <Button
                   type="button"
@@ -763,6 +791,67 @@ export function CbcSchemeManager({
               disabled={savingTopic || !tTopic.trim()}
             >
               {savingTopic ? 'Saving…' : 'Save topic'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Generation Preview Confirmation Modal */}
+      <Dialog open={previewOpen} onOpenChange={setPreviewOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Preview lesson plan generation</DialogTitle>
+            <DialogDescription>
+              Review how many draft lesson plans will be created onto your recurring timetable slots before saving.
+            </DialogDescription>
+          </DialogHeader>
+          {previewSummary ? (
+            <div className="space-y-3">
+              <div className="grid grid-cols-2 gap-3">
+                <div className="rounded-lg border border-border bg-muted/20 p-3">
+                  <p className="text-[11px] uppercase tracking-wider text-muted-foreground">New drafts</p>
+                  <p className="mt-1 text-xl font-bold tabular-nums text-foreground">
+                    {previewSummary.toCreateCount}
+                  </p>
+                </div>
+                <div className="rounded-lg border border-border bg-muted/20 p-3">
+                  <p className="text-[11px] uppercase tracking-wider text-muted-foreground">Already planned</p>
+                  <p className="mt-1 text-xl font-bold tabular-nums text-muted-foreground">
+                    {previewSummary.skippedCount}
+                  </p>
+                </div>
+              </div>
+              {previewSummary.previewItems.length > 0 ? (
+                <div className="max-h-48 space-y-1.5 overflow-y-auto rounded-lg border border-border p-2.5">
+                  {previewSummary.previewItems.slice(0, 8).map((item, idx) => (
+                    <div key={`${item.date}-${idx}`} className="flex items-center justify-between gap-2 text-xs">
+                      <span className="truncate font-medium text-foreground">{item.topic}</span>
+                      <span className="shrink-0 tabular-nums text-muted-foreground">{item.date}</span>
+                    </div>
+                  ))}
+                  {previewSummary.previewItems.length > 8 ? (
+                    <p className="text-[11px] text-muted-foreground">
+                      + {previewSummary.previewItems.length - 8} more scheduled lesson(s)
+                    </p>
+                  ) : null}
+                </div>
+              ) : (
+                <p className="rounded-lg border border-border bg-muted/20 p-3 text-xs text-muted-foreground">
+                  All matching timetable slots already have lesson plans for these dates.
+                </p>
+              )}
+            </div>
+          ) : null}
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setPreviewOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              onClick={() => void handleConfirmGeneratePlans()}
+              disabled={generating || !previewSummary || previewSummary.toCreateCount === 0}
+            >
+              {generating ? 'Generating…' : 'Confirm & generate'}
             </Button>
           </DialogFooter>
         </DialogContent>
