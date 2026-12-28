@@ -1,0 +1,8 @@
+# Local environment files; keep the template available for source control.
+.env
+.env.*
+!.env.example
+
+# API dependencies and compiled output
+/node_modules/
+/dist/

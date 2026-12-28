@@ -1,0 +1,11 @@
+apiVersion: 1
+
+providers:
+  - name: Darasa360
+    orgId: 1
+    folder: Darasa360
+    type: file
+    disableDeletion: true
+    editable: false
+    options:
+      path: /var/lib/grafana/dashboards
